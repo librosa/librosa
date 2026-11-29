@@ -121,19 +121,17 @@ def __match_intervals(
             # Numba only lets us use compile-time constants in exception messages
             raise ParameterValueError
         else:
-            # Find the closest interval
-            # (start_index[after_query] - query[1]) is the distance to the next interval
-            # (query[0] - end_index[before_query])
+            # after_query already points to the first target starting after this query.
             dist_before = np.inf
             dist_after = np.inf
-            if search_starts[i] > 0:
-                dist_before = query[0] - end_sorted[search_starts[i] - 1]
-            if search_ends[i] + 1 < len(intervals_to):
-                dist_after = start_sorted[search_ends[i] + 1] - query[1]
+            if before_query > 0:
+                dist_before = query[0] - end_sorted[before_query - 1]
+            if after_query < len(intervals_to):
+                dist_after = start_sorted[after_query] - query[1]
             if dist_before < dist_after:
-                output[i] = end_index[search_starts[i] - 1]
+                output[i] = end_index[before_query - 1]
             else:
-                output[i] = start_index[search_ends[i] + 1]
+                output[i] = start_index[after_query]
     return output
 
 
