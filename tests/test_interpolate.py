@@ -361,6 +361,10 @@ def test_internal_gather_axis_negative_axis(rng):
             assert got.dtype == np.float32
             assert np.array_equal(got, expected)
 
+    for bad_ax in (3, -4):
+        with pytest.raises(ParameterShapeError, match="out of bounds"):
+            _gather_axis(arr, np.array([0]), axis=bad_ax, dtype=np.dtype(np.float32))
+
 
 def test_internal_interp1d_adversarial(rng):
     # 0. Descending tempo frequencies in interp_harmonics (1D freqs)
@@ -539,6 +543,23 @@ def test_internal_interp1d_validation_and_caller_parity(rng):
         _interp1d(x, y, x, bounds_error=False, fill_value="invalid")
     with pytest.raises(ParameterValueError, match="length 2"):
         _interp1d(x, y, x, bounds_error=False, fill_value=(1.0, 2.0, 3.0))
+
+    # n_coords == 1 with 0-D scalar x_new
+    r_n1_oob = _interp1d([2.0], [7.0], 1.0, kind="linear", bounds_error=False, fill_value=-1.0)
+    assert r_n1_oob.shape == () and np.isclose(r_n1_oob, -1.0)
+    r_n1_ext = _interp1d([2.0], [7.0], 3.0, kind="linear", fill_value="extrapolate")
+    assert r_n1_ext.shape == () and np.isclose(r_n1_ext, 7.0)
+
+    # 1-D NumPy array fill_value with bounds_error=None (no warning/comparison issue)
+    arr_fill = np.array([100.0])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ParameterValueError, match="outside the interpolation range"):
+            _interp1d(x, y[0], np.array([-1.0, 2.0]), axis=-1, bounds_error=None, fill_value=arr_fill)
+        got_arr_in = _interp1d(x, y[0], np.array([1.0, 2.0]), axis=-1, bounds_error=None, fill_value=arr_fill)
+        assert np.allclose(got_arr_in, y[0, [1, 2]])
+        got_arr_oob = _interp1d(x, y[0], np.array([-1.0, 2.0, 5.0]), axis=-1, bounds_error=False, fill_value=arr_fill)
+        assert np.allclose(got_arr_oob, [100.0, 2.0, 100.0])
 
     # Direct caller parity against scipy.interpolate.interp1d
     # 1. path_to_steps on descending DTW path with duplicate column indices

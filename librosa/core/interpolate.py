@@ -176,10 +176,9 @@ def _interp_axis(
 
     _validate_coords(coords, n_in, ax, name=coord_name)
 
-    fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
-
     # Fast path: 1D source and 1D target coordinates with fully finite coordinates
     if coords.ndim == 1 and target_coords.ndim == 1 and np.all(np.isfinite(coords)):
+        fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
         res = _interp1d(
             coords,
             x,
