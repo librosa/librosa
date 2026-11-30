@@ -255,32 +255,25 @@ def _interp_axis(
     else:
         t_b = np.broadcast_to(target_aligned, full_out)
 
-    x_s = np.moveaxis(x_b, norm_ax, -1)
-    c_s = np.moveaxis(c_b, norm_ax, -1)
-    t_s = np.moveaxis(t_b, norm_ax, -1)
+    x_s = np.swapaxes(x_b, norm_ax, -1)
+    c_s = np.swapaxes(c_b, norm_ax, -1)
+    t_s = np.swapaxes(t_b, norm_ax, -1)
 
-    batch_shape = c_s.shape[:-1]
-    b_size = int(np.prod(batch_shape)) if batch_shape else 1
-    if b_size == 0:
-        res_s = np.empty((*batch_shape, n_out), dtype=x.dtype)
-    else:
-        c_2d = c_s.reshape(b_size, n_in)
-        x_2d = x_s.reshape(b_size, n_in)
-        t_2d = t_s.reshape(b_size, n_out)
-        rows = [
-            _interp_slice(
-                c_2d[i],
-                x_2d[i],
-                t_2d[i],
-                kind=kind,
-                fill_value=fill_value,
-                assume_sorted=assume_sorted,
-            )
-            for i in range(b_size)
-        ]
-        res_s = np.stack(rows, axis=0).reshape(*batch_shape, n_out)
+    def _curried_slice(_c: np.ndarray, _v: np.ndarray, _t: np.ndarray) -> np.ndarray:
+        return _interp_slice(
+            _c,
+            _v,
+            _t,
+            kind=kind,
+            fill_value=fill_value,
+            assume_sorted=assume_sorted,
+        )
 
-    return np.moveaxis(res_s, -1, norm_ax)
+    # Array API note: np.vectorize (and data-dependent filtering in _interp_slice) is
+    # NumPy-only; replace with a 1-D-coords batched gather path or _fallback_to_numpy in v2.0 (Milestone M3).
+    vfunc = np.vectorize(_curried_slice, signature="(n),(n),(m)->(m)")
+    res_s = vfunc(c_s, x_s, t_s)
+    return np.swapaxes(res_s, norm_ax, -1)
 
 
 def interp_time(

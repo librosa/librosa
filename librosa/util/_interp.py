@@ -153,12 +153,10 @@ def _output_dtype(
     Returns
     -------
     out_dtype : np.dtype
-        Result dtype matching ``scipy.interpolate.interp1d`` while preserving
-        ``float32`` precision on ``"zero"`` step interpolation.
+        Result dtype for linear or step interpolation, matching
+        ``scipy.interpolate.interp1d`` while preserving ``float32`` precision
+        on ``"zero"`` step interpolation.
     """
-    if kind in _SPLINE_ORDERS:
-        return np.dtype(np.complex128 if np.issubdtype(y_dtype, np.complexfloating) else np.float64)
-
     y_inexact = y_dtype if np.issubdtype(y_dtype, np.inexact) else np.dtype(np.float64)
     if kind == "linear":
         if np.issubdtype(x_dtype, np.floating) and np.issubdtype(x_new_dtype, np.floating):

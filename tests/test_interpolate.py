@@ -535,6 +535,8 @@ def test_internal_interp1d_validation_and_caller_parity(rng):
         _interp1d(np.ones((2, 2)), y, x)
     with pytest.raises(ParameterValueError, match="at least 1 element"):
         _interp1d(np.array([]), np.empty((2, 0)), x)
+    with pytest.raises(ParameterShapeError, match="at least 1 dimension"):
+        _interp1d([0.0], 1.0, [0.0])
     with pytest.raises(ParameterShapeError, match="out of bounds"):
         _interp1d(x, y, x, axis=5)
     with pytest.raises(ParameterShapeError, match="does not match"):

@@ -295,32 +295,23 @@ def interp_harmonics(
     elif freqs.shape == x.shape:
         # If we have time-varying frequencies, then it must match exactly the shape of the input
         norm_axis = axis % x.ndim
-        harmonics_arr = np.asarray(harmonics)
-        freqs_moved = np.moveaxis(freqs, norm_axis, -1)
-        x_moved = np.moveaxis(x, norm_axis, -1)
-        batch_shape = freqs_moved.shape[:-1]
-        n_freqs = freqs_moved.shape[-1]
-        n_slices = int(np.prod(batch_shape)) if batch_shape else 1
-        if n_slices == 0:
-            return np.empty(
-                (*x.shape[:norm_axis], len(harmonics_arr), n_freqs, *x.shape[norm_axis + 1 :]),
-                dtype=np.result_type(x.dtype, freqs.dtype, harmonics_arr.dtype),
-            )
-        freqs_slices = freqs_moved.reshape(n_slices, n_freqs)
-        x_slices = x_moved.reshape(n_slices, n_freqs)
-        rows = [
-            _interp1d(
-                freqs_slices[i],
-                x_slices[i],
-                np.multiply.outer(harmonics_arr, freqs_slices[i]),
+
+        def _f_interp(_a: np.ndarray, _b: np.ndarray) -> np.ndarray:
+            return _interp1d(
+                _a,
+                _b,
+                np.multiply.outer(harmonics, _a),
                 axis=0,
-                kind=kind,
                 bounds_error=False,
+                kind=kind,
                 fill_value=fill_value,
             )
-            for i in range(n_slices)
-        ]
-        out = np.stack(rows, axis=0).reshape(*batch_shape, len(harmonics_arr), n_freqs)
+
+        # Array API note: np.vectorize is NumPy-only; replace with backend vmap, batched
+        # gather, or _fallback_to_numpy for non-NumPy backends in v2.0 (Milestone M3).
+        # Signature expands frequency into (harmonics, frequency)
+        xfunc = np.vectorize(_f_interp, signature="(f),(f)->(h,f)")
+        out = xfunc(np.moveaxis(freqs, norm_axis, -1), np.moveaxis(x, norm_axis, -1))
         return np.moveaxis(out, (-2, -1), (norm_axis, norm_axis + 1))
     else:
         raise ParameterShapeError(f"freqs.shape={freqs.shape} is incompatible with input shape={x.shape}")
