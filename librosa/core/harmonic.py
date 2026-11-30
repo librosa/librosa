@@ -9,6 +9,7 @@ import numpy as np
 
 from .._cache import cache
 from ..exceptions import ParameterShapeError
+from ..util._interp import _interp1d
 from ..util.deprecation import _warn_interp_kind
 from .interpolate import _validate_coords, interp_frequency
 
@@ -274,61 +275,44 @@ def interp_harmonics(
     >>> librosa.display.colorbar_db(img, ax=ax)
     >>> plt.show()
     """
-    import scipy.interpolate
-
     _warn_interp_kind(kind, stacklevel=3)
     _validate_coords(freqs, x.shape[axis], axis, name="Frequencies")
 
     if freqs.ndim == 1:
         # Build the 1-D interpolator.
         # All frames have a common domain, so we only need one interpolator here.
-        f_interp = scipy.interpolate.interp1d(
+        f_out = np.multiply.outer(harmonics, freqs)
+        return _interp1d(
             freqs,
             x,
+            f_out,
             axis=axis,
             bounds_error=False,
-            copy=False,
             kind=kind,
             fill_value=fill_value,
         )
 
-        # Set the interpolation points
-        f_out = np.multiply.outer(harmonics, freqs)
-
-        # Interpolate; suppress type checks
-        return f_interp(f_out)
-
     elif freqs.shape == x.shape:
         # If we have time-varying frequencies, then it must match exactly the shape of the input
+        norm_axis = axis % x.ndim
 
-        # We'll define a frame-wise interpolator helper function that we will vectorize over
-        # the entire input array
-        def _f_interp(_a, _b):
-            interp = scipy.interpolate.interp1d(
-                _a, _b, bounds_error=False, copy=False, kind=kind, fill_value=fill_value
+        def _f_interp(_a: np.ndarray, _b: np.ndarray) -> np.ndarray:
+            return _interp1d(
+                _a,
+                _b,
+                np.multiply.outer(harmonics, _a),
+                axis=0,
+                bounds_error=False,
+                kind=kind,
+                fill_value=fill_value,
             )
 
-            return interp(np.multiply.outer(_a, harmonics))
-
-        # Signature is expanding frequency into a new dimension
-        xfunc = np.vectorize(_f_interp, signature="(f),(f)->(f,h)")
-
-        # Rotate the vectorizing axis to the tail so that we get parallelism over frames
-        # Afterward, we're swapping (-1, axis-1) instead of (-1,axis)
-        # because a new dimension has been inserted
-        return (  # type: ignore
-            xfunc(freqs.swapaxes(axis, -1), x.swapaxes(axis, -1))
-            .swapaxes(
-                # Return the original target axis to its place
-                -2,
-                axis,
-            )
-            .swapaxes(
-                # Put the new harmonic axis directly in front of the target axis
-                -1,
-                axis - 1,
-            )
-        )
+        # Array API note: np.vectorize is NumPy-only; replace with backend vmap, batched
+        # gather, or _fallback_to_numpy for non-NumPy backends in v2.0 (Milestone M3).
+        # Signature expands frequency into (harmonics, frequency)
+        xfunc = np.vectorize(_f_interp, signature="(f),(f)->(h,f)")
+        out = xfunc(np.moveaxis(freqs, norm_axis, -1), np.moveaxis(x, norm_axis, -1))
+        return np.moveaxis(out, (-2, -1), (norm_axis, norm_axis + 1))
     else:
         raise ParameterShapeError(f"freqs.shape={freqs.shape} is incompatible with input shape={x.shape}")
 

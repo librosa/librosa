@@ -8,6 +8,7 @@ import numpy as np
 
 from .._typing import _InterpKind
 from ..exceptions import ParameterShapeError
+from ..util._interp import _interp1d
 from ..util.deprecation import _warn_interp_kind
 from ..util.utils import is_unique
 from .convert import times_like
@@ -72,7 +73,7 @@ def _interp_slice(
     fill_value: float | tuple[float, float] | Literal["extrapolate"],
     assume_sorted: bool,
 ) -> np.ndarray:
-    """Interpolate a single 1D slice using scipy.interpolate.interp1d.
+    """Interpolate a single 1D slice with NaN filtering and duplicate-coordinate averaging.
 
     Parameters
     ----------
@@ -94,8 +95,6 @@ def _interp_slice(
     res : np.ndarray
         Interpolated values at target coordinates.
     """
-    import scipy.interpolate
-
     idx = np.isfinite(c) & np.isfinite(v)
     if np.count_nonzero(idx) < 1:
         fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
@@ -116,16 +115,16 @@ def _interp_slice(
     fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
     try:
         with np.errstate(divide="ignore", invalid="ignore"):
-            interp = scipy.interpolate.interp1d(
+            res = _interp1d(
                 c_clean,
                 v_clean,
+                t,
+                axis=0,
                 bounds_error=False,
                 fill_value=fill_value,
                 assume_sorted=assume_sorted,
                 kind=kind,
-                copy=False,
             )
-            res = interp(t)
     except (ValueError, FloatingPointError):
         return np.full(len(t), fill, dtype=v.dtype)
 
@@ -179,20 +178,17 @@ def _interp_axis(
 
     # Fast path: 1D source and 1D target coordinates with fully finite coordinates
     if coords.ndim == 1 and target_coords.ndim == 1 and np.all(np.isfinite(coords)):
-        import scipy.interpolate
-
-        interp = scipy.interpolate.interp1d(
+        fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
+        res = _interp1d(
             coords,
             x,
+            target_coords,
             axis=ax,
             kind=kind,
             fill_value=fill_value,
             bounds_error=False,
             assume_sorted=assume_sorted,
-            copy=False,
         )
-        res = interp(target_coords)
-        fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
         return np.asarray(np.nan_to_num(res, copy=False, nan=fill))
 
     # General path: multidimensional coordinates, multidimensional targets, or NaNs
@@ -273,6 +269,8 @@ def _interp_axis(
             assume_sorted=assume_sorted,
         )
 
+    # Array API note: np.vectorize (and data-dependent filtering in _interp_slice) is
+    # NumPy-only; replace with a 1-D-coords batched gather path or _fallback_to_numpy in v2.0 (Milestone M3).
     vfunc = np.vectorize(_curried_slice, signature="(n),(n),(m)->(m)")
     res_s = vfunc(c_s, x_s, t_s)
     return np.swapaxes(res_s, norm_ax, -1)
