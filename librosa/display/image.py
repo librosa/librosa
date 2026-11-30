@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 # Module imports for image formatting and coordinate handling
 from .formatting import (
     _check_axes,
+    _chroma_fifths_order,
     _coord_chroma,
     _coord_cqt_hz,
     _coord_fft_hz,
@@ -80,6 +81,7 @@ def specshow(
     tuning: float = 0.0,
     bins_per_octave: int = 12,
     key: str = "C:maj",
+    fifths_base: int | np.integer | str = "C",
     Sa: float | None = None,
     mela: str | int | None = None,
     thaat: str | None = None,
@@ -173,6 +175,16 @@ def specshow(
         - 'chroma' : pitches are determined by the chroma filters.
           Pitch classes are arranged at integer locations (0-11) according to
           a given key.
+
+        - 'chroma_fifths' : 12-dimensional chroma bins (assumed C-based) are
+          permuted into ascending circle-of-fifths order starting from
+          ``fifths_base`` (default ``'C'``), with all 12 pitch classes labeled
+          according to ``key``.  Requires ``data.shape[axis] == 12``, and is
+          unaffected by ``bins_per_octave``.
+
+          .. note::
+              Sharing axes between ``'chroma'`` and ``'chroma_fifths'`` (or across
+              different ``fifths_base`` values) will not align pitch classes.
 
         - `chroma_h`, `chroma_c`: pitches are determined by chroma filters,
           and labeled as svara in the Hindustani (`chroma_h`) or Carnatic (`chroma_c`)
@@ -294,7 +306,14 @@ def specshow(
         Number of bins per octave.  Used for CQT frequency scale.
 
     key : str
-        The reference key to use when using note axes (`cqt_note`, `chroma`).
+        The reference key to use when using note axes (`cqt_note`, `chroma`, `chroma_fifths`).
+
+    fifths_base : str or int
+        The starting pitch class at coordinate ``0`` when using ``'chroma_fifths'``,
+        specified either as a pitch class string (e.g., ``'C'``, ``'F'``, ``'Eb'``, ``'F♯'``)
+        or an integer chromatic note number (reduced modulo 12, where ``0`` is C).
+        Ignored unless ``x_axis`` or ``y_axis`` is ``'chroma_fifths'``.
+        Default is ``'C'``.
 
     Sa : float or int
         If using Hindustani or Carnatic svara axis decorations, specify Sa.
@@ -454,6 +473,12 @@ def specshow(
         unison=unison,
     )
 
+    if y_axis == "chroma_fifths" and data.shape[0] != 12:
+        raise ParameterShapeError(f"y_axis='chroma_fifths' requires data.shape[0] == 12, got {data.shape[0]}")
+    if x_axis == "chroma_fifths" and data.shape[1] != 12:
+        raise ParameterShapeError(f"x_axis='chroma_fifths' requires data.shape[1] == 12, got {data.shape[1]}")
+    fifths_order = _chroma_fifths_order(fifths_base) if "chroma_fifths" in (x_axis, y_axis) else None
+
     # Get the x and y coordinates
     y_coords = _mesh_coords(y_axis, y_coords, data.shape[0], **all_params)
     x_coords = _mesh_coords(x_axis, x_coords, data.shape[1], **all_params)
@@ -533,6 +558,12 @@ def specshow(
 
     axes = _check_axes(ax)
 
+    if fifths_order is not None:
+        if y_axis == "chroma_fifths":
+            data = data[fifths_order, :]
+        if x_axis == "chroma_fifths":
+            data = data[:, fifths_order]
+
     out = axes.pcolormesh(x_coords, y_coords, data, **kwargs)
 
     _set_current_image(ax, out)
@@ -555,6 +586,7 @@ def specshow(
         intervals=intervals,
         bins_per_octave=bins_per_octave,
         n_bins=len(x_coords),
+        fifths_base=fifths_base,
     )
     _decorate_axis(
         axes.yaxis,
@@ -569,6 +601,7 @@ def specshow(
         intervals=intervals,
         bins_per_octave=bins_per_octave,
         n_bins=len(y_coords),
+        fifths_base=fifths_base,
     )
 
     # If the plot is a self-similarity/covariance etc. plot, square it
@@ -626,6 +659,7 @@ def _mesh_coords(ax_type, coords, n, **kwargs):
         "vqt_note": _coord_vqt_hz,
         "vqt_oct3": _coord_vqt_hz,
         "chroma": _coord_chroma,
+        "chroma_fifths": _coord_n,
         "chroma_c": _coord_chroma,
         "chroma_h": _coord_chroma,
         "chroma_fjs": _coord_n,  # We can't use a 12-normalized tick locator here

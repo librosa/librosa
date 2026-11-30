@@ -935,6 +935,86 @@ class ChromaFormatter(mplticker.Formatter):
         return core.midi_to_note(int(x), octave=False, cents=False, key=self.key, unicode=self.unicode)
 
 
+def _chroma_fifths_order(fifths_base: int | np.integer | str = "C") -> _Array1D[np.int_]:
+    """Return the 12 chromatic pitch-class indices in ascending circle-of-fifths order."""
+    base_pc = util._ensure_pitch_class(fifths_base, name="fifths_base")
+    return (base_pc + 7 * np.arange(12, dtype=int)) % 12
+
+
+class ChromaFifthsFormatter(ChromaFormatter):
+    """A formatter for chroma axes ordered by the circle of fifths.
+
+    Maps display coordinates ``0..11`` to pitch classes in ascending
+    circle-of-fifths order starting from ``fifths_base`` (default ``'C'``).
+
+    Parameters
+    ----------
+    key : str
+        The key in which to display pitch class labels.
+        See `core.midi_to_note` for supported values.
+
+    unicode : bool
+        If ``True``, use unicode symbols for accidentals.
+
+        If ``False``, use ASCII symbols for accidentals.
+
+    fifths_base : str or int
+        The starting pitch class at coordinate ``0``, specified either as
+        a pitch class string (e.g., ``'C'``, ``'F'``, ``'Eb'``, ``'F♯'``)
+        or an integer chromatic note number (reduced modulo 12, where ``0`` is C).
+        Default is ``'C'``.
+
+    Attributes
+    ----------
+    fifths_base : int
+        Normalized starting chromatic pitch class in ``[0, 11]`` (where ``0`` is C).
+
+    order_ : np.ndarray [shape=(12,), dtype=int]
+        Chromatic pitch-class indices ordered by ascending fifths starting from
+        ``fifths_base``.
+
+    See Also
+    --------
+    ChromaFormatter
+    matplotlib.ticker.Formatter
+
+    Examples
+    --------
+    Format positions in ascending circle-of-fifths order starting from ``'C'``
+
+    >>> fmt = librosa.display.ChromaFifthsFormatter()
+    >>> [fmt(i) for i in range(12)]
+    ['C', 'G', 'D', 'A', 'E', 'B', 'F♯', 'C♯', 'G♯', 'D♯', 'A♯', 'F']
+
+    Start from ``'F'`` and spell enharmonic accidentals in ``'F:maj'``
+
+    >>> fmt = librosa.display.ChromaFifthsFormatter(key="F:maj", fifths_base="F")
+    >>> [fmt(i) for i in range(12)]
+    ['F', 'C', 'G', 'D', 'A', 'E', 'B', 'G♭', 'D♭', 'A♭', 'E♭', 'B♭']
+    """
+
+    fifths_base: int
+    order_: _Array1D[np.int_]
+
+    def __init__(
+        self,
+        key: str = "C:maj",
+        unicode: bool = True,
+        fifths_base: int | np.integer | str = "C",
+    ):
+        super().__init__(key=key, unicode=unicode)
+        self.order_ = _chroma_fifths_order(fifths_base)
+        self.fifths_base = int(self.order_[0])
+
+    def __call__(self, x: float, pos: int | None = None) -> str:  # noqa: ARG002
+        # pos is required by matplotlib's Formatter.__call__ interface and is unused in this method
+        """Format for circle-of-fifths chroma positions"""
+        if not np.isfinite(x):
+            return ""
+        pitch_class = int(self.order_[int(np.round(x)) % 12])
+        return core.midi_to_note(pitch_class, octave=False, cents=False, key=self.key, unicode=self.unicode)
+
+
 class ChromaSvaraFormatter(mplticker.Formatter):
     """A formatter for chroma axes with svara instead of notes.
 
@@ -1304,6 +1384,7 @@ def infer_cmap(
 
 _chroma_ax_types = (
     "chroma",
+    "chroma_fifths",
     "chroma_h",
     "chroma_c",
     "chroma_fjs",
@@ -1513,6 +1594,7 @@ def _decorate_axis(
     intervals=None,
     bins_per_octave=None,
     n_bins=None,
+    fifths_base="C",
 ):
     """Configure axis tickers, locators, and labels"""
     if ax_type is None or (isinstance(ax_type, str) and ax_type.lower() in ("none", "off")):
@@ -1540,6 +1622,11 @@ def _decorate_axis(
                 )
             )
         )
+        axis.set_label_text("Pitch class")
+
+    elif ax_type == "chroma_fifths":
+        axis.set_major_formatter(ChromaFifthsFormatter(key=key, unicode=unicode, fifths_base=fifths_base))
+        axis.set_major_locator(mplticker.FixedLocator(np.arange(12, dtype=float)))  # type: ignore[arg-type]
         axis.set_label_text("Pitch class")
 
     elif ax_type == "chroma_h":

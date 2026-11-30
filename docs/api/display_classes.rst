@@ -11,6 +11,7 @@ Display object reference
     FJSFormatter
     LogHzFormatter
     ChromaFormatter
+    ChromaFifthsFormatter
     ChromaSvaraFormatter
     ChromaFJSFormatter
     TonnetzFormatter

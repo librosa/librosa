@@ -1018,6 +1018,8 @@ def test_display_fourier_tempo_odd():
         ("time", "linear", (0.0, 1.0), (0.0, 1.0), False),
         ("time", "time", (0.0, 1.0), (0.0, 2.0), False),
         ("chroma", "chroma", (0.0, 1.0), (0.0, 1.0), True),
+        ("chroma_fifths", "chroma_fifths", (0.0, 1.0), (0.0, 1.0), True),
+        ("chroma", "chroma_fifths", (0.0, 1.0), (0.0, 1.0), True),
         ("s", "ms", (0.0, 1.0), (0.0, 1.0), True),
     ],
 )
@@ -3585,3 +3587,284 @@ def test_adaptive_formatter_base_not_implemented():
 def test_chroma_svara_formatter_default_sa():
     csf = librosa.display.formatting.ChromaSvaraFormatter(Sa=None)
     assert csf.Sa == 0
+
+
+def test_chroma_fifths_y_axis_default():
+    data = np.arange(12 * 5, dtype=float).reshape(12, 5)
+    data_orig = data.copy()
+
+    fig, ax = plt.subplots()
+    mesh = librosa.display.specshow(data, y_axis="chroma_fifths", x_axis="time", ax=ax)
+
+    # Caller input must not be mutated
+    assert np.array_equal(data, data_orig)
+
+    expected_order = np.array([0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5])
+    assert np.array_equal(np.asarray(mesh.get_array()).reshape(12, 5), data[expected_order, :])
+
+    fig.canvas.draw()
+    assert np.allclose(ax.get_yticks(), np.arange(12))
+    labels = [tick.get_text() for tick in ax.get_yticklabels()]
+    assert labels == ["C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯", "F"]
+    assert ax.get_ylabel() == "Pitch class"
+    plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    "fifths_base,expected_pc0,expected_labels",
+    [
+        ("C", 0, ["C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯", "F"]),
+        ("c", 0, ["C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯", "F"]),
+        ("C4", 0, ["C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯", "F"]),
+        (0, 0, ["C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯", "F"]),
+        (60, 0, ["C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯", "F"]),
+        ("F", 5, ["F", "C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯"]),
+        (5, 5, ["F", "C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯"]),
+        (65, 5, ["F", "C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯"]),
+        (-7, 5, ["F", "C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯"]),
+        ("F#", 6, ["F♯", "C♯", "G♯", "D♯", "A♯", "F", "C", "G", "D", "A", "E", "B"]),
+        ("F♯", 6, ["F♯", "C♯", "G♯", "D♯", "A♯", "F", "C", "G", "D", "A", "E", "B"]),
+        ("Gb", 6, ["F♯", "C♯", "G♯", "D♯", "A♯", "F", "C", "G", "D", "A", "E", "B"]),
+        (6, 6, ["F♯", "C♯", "G♯", "D♯", "A♯", "F", "C", "G", "D", "A", "E", "B"]),
+        ("Eb", 3, ["D♯", "A♯", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯"]),
+        (11, 11, ["B", "F♯", "C♯", "G♯", "D♯", "A♯", "F", "C", "G", "D", "A", "E"]),
+        (np.int64(5), 5, ["F", "C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯"]),
+    ],
+)
+def test_chroma_fifths_base_options(fifths_base, expected_pc0, expected_labels):
+    data = np.arange(12, dtype=float)[:, None] * np.ones((1, 3))
+    expected_order = (expected_pc0 + 7 * np.arange(12)) % 12
+
+    fig, ax = plt.subplots()
+    mesh = librosa.display.specshow(data, y_axis="chroma_fifths", fifths_base=fifths_base, ax=ax)
+    assert np.array_equal(np.asarray(mesh.get_array()).reshape(12, 3), data[expected_order, :])
+
+    fig.canvas.draw()
+    labels = [tick.get_text() for tick in ax.get_yticklabels()]
+    assert labels == expected_labels
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("bad_base", [True, False, np.bool_(True), np.bool_(False), 5.0, None])
+def test_chroma_fifths_bad_base_type(bad_base):
+    data = np.zeros((12, 4))
+    fig, ax = plt.subplots()
+    with pytest.raises(librosa.ParameterTypeError):
+        librosa.display.specshow(data, y_axis="chroma_fifths", fifths_base=bad_base, ax=ax)
+    with pytest.raises(librosa.ParameterTypeError):
+        librosa.display.specshow(data.T, x_axis="chroma_fifths", fifths_base=bad_base, ax=ax)
+    with pytest.raises(librosa.ParameterTypeError):
+        librosa.display.ChromaFifthsFormatter(fifths_base=bad_base)
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("bad_base", ["", "H", "C:maj"])
+def test_chroma_fifths_bad_base_value(bad_base):
+    data = np.zeros((12, 4))
+    fig, ax = plt.subplots()
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.display.specshow(data, y_axis="chroma_fifths", fifths_base=bad_base, ax=ax)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.display.specshow(data.T, x_axis="chroma_fifths", fifths_base=bad_base, ax=ax)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.display.ChromaFifthsFormatter(fifths_base=bad_base)
+    plt.close(fig)
+
+
+def test_chroma_fifths_x_axis_and_both_axes():
+    order = np.array([5, 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10])
+
+    # x_axis only
+    data_t = np.arange(4 * 12, dtype=float).reshape(4, 12)
+    fig, ax = plt.subplots()
+    mesh = librosa.display.specshow(data_t, x_axis="chroma_fifths", y_axis="time", fifths_base="F", ax=ax)
+    assert np.array_equal(np.asarray(mesh.get_array()).reshape(4, 12), data_t[:, order])
+    fig.canvas.draw()
+    assert [t.get_text() for t in ax.get_xticklabels()] == [
+        "F",
+        "C",
+        "G",
+        "D",
+        "A",
+        "E",
+        "B",
+        "F♯",
+        "C♯",
+        "G♯",
+        "D♯",
+        "A♯",
+    ]
+    assert ax.get_xlabel() == "Pitch class"
+    plt.close(fig)
+
+    # Both axes on a symmetric 12x12 matrix
+    rng = np.random.default_rng(0)
+    raw = rng.random((12, 12))
+    sym = raw + raw.T
+    fig, ax = plt.subplots()
+    mesh_2d = librosa.display.specshow(
+        sym,
+        x_axis="chroma_fifths",
+        y_axis="chroma_fifths",
+        fifths_base="F",
+        ax=ax,
+    )
+    arr_2d = np.asarray(mesh_2d.get_array()).reshape(12, 12)
+    assert np.allclose(arr_2d, sym[order, :][:, order])
+    assert np.allclose(arr_2d, arr_2d.T)
+    assert ax.get_aspect() == 1.0
+    plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    "key,unicode,expected",
+    [
+        ("C:maj", True, ["C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯", "F"]),
+        ("C:maj", False, ["C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#", "F"]),
+        ("F:maj", True, ["C", "G", "D", "A", "E", "B", "G♭", "D♭", "A♭", "E♭", "B♭", "F"]),
+        ("Eb:maj", False, ["C", "G", "D", "A", "E", "B", "Gb", "Db", "Ab", "Eb", "Bb", "F"]),
+        ("F#:maj", True, ["C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯", "E♯"]),
+        ("Gb:maj", True, ["C", "G", "D", "A", "E", "C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F"]),
+    ],
+)
+def test_chroma_fifths_key_and_unicode(key, unicode, expected):
+    data = np.zeros((12, 4))
+    fig, ax = plt.subplots()
+    librosa.display.specshow(data, y_axis="chroma_fifths", key=key, unicode=unicode, ax=ax)
+    fig.canvas.draw()
+    assert [t.get_text() for t in ax.get_yticklabels()] == expected
+    plt.close(fig)
+
+
+def test_chroma_fifths_formatter_rounding_and_wrap():
+    fmt = librosa.display.ChromaFifthsFormatter(key="C:maj", fifths_base="C")
+    assert fmt.fifths_base == 0
+    assert np.array_equal(fmt.order_, np.array([0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5]))
+    assert fmt(0.4) == "C"
+    assert fmt(0.6) == "G"
+    assert fmt(-0.3) == "C"
+    assert fmt(-1.0) == "F"
+    assert fmt(12.0) == "C"
+    assert fmt(np.nan) == ""
+    assert fmt(np.inf) == ""
+    assert fmt(-np.inf) == ""
+
+
+@pytest.mark.parametrize("n_bins", [6, 24, 36])
+def test_chroma_fifths_bad_shape(n_bins):
+    fig, ax = plt.subplots()
+    with pytest.raises(librosa.ParameterShapeError):
+        librosa.display.specshow(np.zeros((n_bins, 5)), y_axis="chroma_fifths", ax=ax)
+    with pytest.raises(librosa.ParameterShapeError):
+        librosa.display.specshow(
+            np.zeros((n_bins, 5)),
+            y_axis="chroma_fifths",
+            y_coords=np.arange(n_bins),
+            ax=ax,
+        )
+    with pytest.raises(librosa.ParameterShapeError):
+        librosa.display.specshow(np.zeros((5, n_bins)), x_axis="chroma_fifths", ax=ax)
+    with pytest.raises(librosa.ParameterShapeError):
+        librosa.display.specshow(
+            np.zeros((5, n_bins)),
+            x_axis="chroma_fifths",
+            x_coords=np.arange(n_bins),
+            ax=ax,
+        )
+    plt.close(fig)
+
+
+def test_chroma_fifths_mixed_with_chroma_and_ignored_base():
+    data = np.arange(144, dtype=float).reshape(12, 12)
+    order = np.array([5, 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10])
+
+    # Mixed x_axis="chroma" and y_axis="chroma_fifths": permute rows only and square aspect
+    fig, ax = plt.subplots()
+    mesh = librosa.display.specshow(data, x_axis="chroma", y_axis="chroma_fifths", fifths_base="F", ax=ax)
+    assert np.array_equal(np.asarray(mesh.get_array()).reshape(12, 12), data[order, :])
+    assert ax.get_aspect() == 1.0
+    plt.close(fig)
+
+    # fifths_base is ignored when neither axis is "chroma_fifths"
+    fig, ax = plt.subplots()
+    librosa.display.specshow(data, y_axis="chroma", fifths_base="not_a_note", ax=ax)
+    plt.close(fig)
+
+
+def test_chroma_fifths_mixed_cqt_bpo():
+    # Mixed axis with bins_per_octave=36 must keep chroma y-limits at (-0.5, 11.5)
+    fig, ax = plt.subplots()
+    fb = np.zeros((12, 84))
+    librosa.display.specshow(fb, y_axis="chroma_fifths", x_axis="cqt_note", bins_per_octave=36, ax=ax)
+    assert np.allclose(ax.get_ylim(), (-0.5, 11.5))
+    plt.close(fig)
+
+
+def test_chroma_fifths_explicit_edges():
+    fig, ax = plt.subplots()
+    data = np.arange(12 * 4, dtype=float).reshape(12, 4)
+    librosa.display.specshow(
+        data,
+        y_axis="chroma_fifths",
+        x_coords=np.arange(5, dtype=float),
+        y_coords=np.arange(13, dtype=float),
+        ax=ax,
+    )
+    assert np.allclose(ax.get_ylim(), (0.0, 12.0))
+    plt.close(fig)
+
+
+def test_chroma_fifths_masked_array():
+    mask = np.zeros((12, 3), dtype=bool)
+    mask[0, 1] = True
+    mask[7, 2] = True
+    masked = np.ma.masked_array(np.arange(36, dtype=float).reshape(12, 3), mask=mask)
+    order = np.array([5, 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10])
+
+    fig, ax = plt.subplots()
+    mesh = librosa.display.specshow(masked, y_axis="chroma_fifths", fifths_base="F", cmap="magma", ax=ax)
+    mesh_arr = mesh.get_array().reshape(12, 3)  # type: ignore[union-attr]
+    assert np.ma.isMaskedArray(mesh_arr)
+    assert np.array_equal(mesh_arr.mask, mask[order, :])
+    plt.close(fig)
+
+
+def test_chroma_fifths_vscale_highlight_multiplot():
+    fig, ax = plt.subplots()
+    pos = np.ones((12, 4))
+    librosa.display.specshow(pos, y_axis="chroma_fifths", x_axis="time", vscale="dB", ax=ax)
+    effects = librosa.display.highlight(ax=ax)
+    assert len(effects) > 0
+    plt.close(fig)
+
+    stack = np.ones((2, 12, 4))
+    imgs = librosa.display.multiplot(
+        "specshow",
+        stack,
+        y_axis="chroma_fifths",
+        x_axis="time",
+        fifths_base="F",
+    )
+    assert imgs.shape == (2,)
+    plt.close(cast("Any", imgs.flat[0]).figure)
+
+
+def test_chroma_fifths_decorate_axis_standalone():
+    fig, ax = plt.subplots()
+    librosa.display.formatting._decorate_axis(ax.yaxis, "chroma_fifths", fifths_base="F")
+    fig.canvas.draw()
+    assert [t.get_text() for t in ax.get_yticklabels()] == [
+        "F",
+        "C",
+        "G",
+        "D",
+        "A",
+        "E",
+        "B",
+        "F♯",
+        "C♯",
+        "G♯",
+        "D♯",
+        "A♯",
+    ]
+    plt.close(fig)

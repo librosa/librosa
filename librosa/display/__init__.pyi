@@ -1,3 +1,4 @@
+from .formatting import ChromaFifthsFormatter as ChromaFifthsFormatter
 from .formatting import ChromaFJSFormatter as ChromaFJSFormatter
 from .formatting import ChromaFormatter as ChromaFormatter
 from .formatting import ChromaSvaraFormatter as ChromaSvaraFormatter
