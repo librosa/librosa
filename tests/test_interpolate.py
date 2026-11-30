@@ -12,7 +12,7 @@ import scipy.interpolate
 
 import librosa
 from librosa.display.formatting import Transformf0
-from librosa.util._interp import _interp1d, _interp1d_batched
+from librosa.util._interp import _gather_axis, _interp1d
 from librosa.util.exceptions import ParameterShapeError, ParameterValueError
 
 if TYPE_CHECKING:
@@ -347,30 +347,23 @@ def test_internal_interp1d_special_cases():
         _interp1d(x_grid, y_nan, np.array([-1.0]), bounds_error=True)
 
 
-def test_internal_interp1d_batched(rng):
-    x = np.linspace(0, 10, 12)[None, None, :] + rng.uniform(-0.2, 0.2, (2, 4, 12))
-    x = np.sort(x, axis=-1).astype(np.float32)
-    y = rng.standard_normal((2, 4, 12)).astype(np.float32)
-    xq = np.linspace(-1, 11, 15)[None, None, :] + rng.uniform(-0.1, 0.1, (2, 4, 15))
-    xq = xq.astype(np.float32)
+def test_internal_gather_axis_negative_axis(rng):
+    arr = rng.standard_normal((4, 5, 6)).astype(np.float32)
 
-    all_kinds: tuple[_InterpKind, ...] = ("linear", "nearest", "nearest-up", "zero", "previous", "next", "cubic")
-    for k in all_kinds:
-        got = _interp1d_batched(x, y, xq, kind=k, bounds_error=False, fill_value=-5.0)
-        ref = np.stack(
-            [
-                scipy.interpolate.interp1d(x[i, j], y[i, j], kind=k, bounds_error=False, fill_value=-5.0)(xq[i, j])
-                for i in range(2)
-                for j in range(4)
-            ],
-            axis=0,
-        ).reshape(2, 4, 15)
-        assert got.shape == ref.shape
-        expected_dtype = np.float64 if k == "cubic" else y.dtype
-        assert got.dtype == expected_dtype
-        assert np.allclose(got, ref, rtol=1e-5, atol=1e-5)
+    for ax in (-1, -2, 0, 1, 2):
+        hi = arr.shape[ax] - 1
+        idx_1d = np.array([hi, 0, 2, 2], dtype=np.int64)
+        idx_2d = np.array([[0, 2], [hi, 1]], dtype=np.int32)
+        for idx in (idx_1d, idx_2d):
+            got = _gather_axis(arr, idx, axis=ax, dtype=np.dtype(np.float32))
+            expected = np.take(arr, idx, axis=ax)
+            assert got.shape == expected.shape
+            assert got.dtype == np.float32
+            assert np.array_equal(got, expected)
 
-    # Descending tempo frequencies in interp_harmonics
+
+def test_internal_interp1d_adversarial(rng):
+    # 0. Descending tempo frequencies in interp_harmonics (1D freqs)
     f_tempo = librosa.tempo_frequencies(32, sr=22050)
     y_tempo = np.abs(rng.standard_normal(len(f_tempo)))
     harms = [0.5, 1.0, 2.0]
@@ -380,9 +373,7 @@ def test_internal_interp1d_batched(rng):
     got_h = librosa.interp_harmonics(y_tempo, freqs=f_tempo, harmonics=harms, axis=0)
     assert np.allclose(got_h, ref_h)
 
-
-def test_internal_interp1d_adversarial(rng):
-    # 1. interp_harmonics with axis=0 on varying 2D freqs -> (H, F, T)
+    # 1. interp_harmonics with axis=0 on varying 2D freqs, stereo 3D freqs (axis=1), and empty batch (16, 0)
     f_2d = np.linspace(100, 1000, 16)[:, None] + rng.uniform(-5.0, 5.0, (16, 4))
     y_2d = np.abs(rng.standard_normal((16, 4))).astype(np.float32)
     h_vals = [0.5, 1.0, 2.0]
@@ -393,6 +384,34 @@ def test_internal_interp1d_adversarial(rng):
             np.multiply.outer(h_vals, f_2d[:, t])
         )
         assert np.allclose(got_h2d[:, :, t], ref_t, rtol=1e-5, atol=1e-5)
+
+    f_3d = np.stack([f_2d, f_2d * 1.1]).transpose(0, 1, 2).astype(np.float32)
+    y_3d = np.stack([y_2d, y_2d * 0.5]).astype(np.float32)
+    got_h3d = librosa.interp_harmonics(y_3d, freqs=f_3d, harmonics=h_vals, axis=1)
+    assert got_h3d.shape == (2, 3, 16, 4)
+    for ch in range(2):
+        for t in range(4):
+            ref_st = scipy.interpolate.interp1d(f_3d[ch, :, t], y_3d[ch, :, t], bounds_error=False, fill_value=0.0)(
+                np.multiply.outer(h_vals, f_3d[ch, :, t])
+            )
+            assert np.allclose(got_h3d[ch, :, :, t], ref_st, rtol=1e-5, atol=1e-5)
+
+    empty_h = librosa.interp_harmonics(
+        np.empty((16, 0), dtype=np.float32),
+        freqs=np.linspace(100, 1000, 16, dtype=np.float32),
+        harmonics=h_vals,
+        axis=0,
+    )
+    assert empty_h.shape == (3, 16, 0)
+    empty_1d = _interp1d(
+        np.linspace(0.0, 1.0, 16, dtype=np.float32),
+        np.empty((0, 16), dtype=np.float32),
+        np.linspace(0.0, 1.0, 5, dtype=np.float32),
+        axis=-1,
+        kind="linear",
+        bounds_error=False,
+    )
+    assert empty_1d.shape == (0, 5)
 
     # 2. High dynamic-range geometric coordinates
     x_geo = np.geomspace(1e-6, 1e6, 200)
@@ -454,127 +473,33 @@ def test_internal_interp1d_adversarial(rng):
         got_col = librosa.interp_harmonics(S_t2d[:, col], freqs=f_t2d, harmonics=harms_t, axis=0)
         assert np.allclose(got_t2d[:, :, col], got_col)
 
-
-def test_internal_interp1d_batched_coverage(rng):
-    # Shared 1D x across all 9 kinds with ascending, strictly descending, and unsorted coordinates
-    y = rng.standard_normal((2, 3, 10)).astype(np.float32)
-    xq = np.linspace(-1.0, 11.0, 14)[None, None, :] + rng.uniform(-0.2, 0.2, (2, 3, 14))
-    xq = xq.astype(np.float32)
-
-    all_9_kinds: tuple[_InterpKind, ...] = (
-        "linear",
-        "slinear",
-        "nearest",
-        "nearest-up",
-        "zero",
-        "previous",
-        "next",
-        "quadratic",
-        "cubic",
-    )
+    # 8. Negative axes, ascending/descending/unsorted x, complex64, tuple fill, extrapolate, NaN in x_new
+    y_c64 = (rng.standard_normal((2, 10, 3)) + 1j * rng.standard_normal((2, 10, 3))).astype(np.complex64)
+    xq_edge = np.array([-1.5, 0.0, 2.5, np.nan, 11.5], dtype=np.float32)
     x_variants = [
         np.linspace(0.0, 10.0, 10, dtype=np.float32),
         np.linspace(10.0, 0.0, 10, dtype=np.float32),
-        np.array([0.0, 5.0, 2.0, 8.0, 1.0, 9.0, 3.0, 7.0, 4.0, 10.0], dtype=np.float32),
+        rng.permutation(10).astype(np.float32),
     ]
-    for x_1d in x_variants:
-        for k in all_9_kinds:
+    edge_kinds: tuple[_InterpKind, ...] = ("linear", "nearest", "previous", "next", "quadratic")
+    for x_var in x_variants:
+        for k in edge_kinds:
             for fv in ((-1.5, 2.5), "extrapolate"):
-                got = _interp1d_batched(x_1d, y, xq, kind=k, bounds_error=False, fill_value=fv)
-                ref = np.stack(
-                    [
-                        scipy.interpolate.interp1d(x_1d, y[i, j], kind=k, bounds_error=False, fill_value=fv)(xq[i, j])
-                        for i in range(2)
-                        for j in range(3)
-                    ],
-                    axis=0,
-                ).reshape(2, 3, 14)
-                assert got.shape == ref.shape
-                assert np.allclose(got, ref, rtol=1e-4, atol=1e-4, equal_nan=True)
+                got_m2 = _interp1d(x_var, y_c64, xq_edge, axis=-2, kind=k, bounds_error=False, fill_value=fv)
+                ref_m2 = scipy.interpolate.interp1d(x_var, y_c64, axis=-2, kind=k, bounds_error=False, fill_value=fv)(
+                    xq_edge
+                )
+                assert got_m2.shape == ref_m2.shape
+                assert np.allclose(got_m2, ref_m2, rtol=1e-4, atol=1e-4, equal_nan=True)
 
-    # Multi-D unsorted and strictly descending x, complex64, NaNs, n==1, 1D batch_shape==(), empty batch (0, 10)
-    x_unsorted = rng.uniform(0.0, 10.0, (2, 8)).astype(np.float64)
-    y_c64 = (rng.standard_normal((2, 8)) + 1j * rng.standard_normal((2, 8))).astype(np.complex64)
-    xq_2d = np.linspace(-1.0, 11.0, 10)[None, :] + np.zeros((2, 10))
-    multidim_kinds: tuple[_InterpKind, ...] = ("linear", "nearest", "previous", "next", "quadratic")
-    for k in multidim_kinds:
-        got_u = _interp1d_batched(x_unsorted, y_c64, xq_2d, kind=k, bounds_error=False, fill_value=(-1.0, 1.0))
-        ref_u = np.stack(
-            [
-                scipy.interpolate.interp1d(
-                    x_unsorted[i], y_c64[i], kind=k, bounds_error=False, fill_value=(-1.0, 1.0)
-                )(xq_2d[i])
-                for i in range(2)
-            ]
-        )
-        assert np.allclose(got_u, ref_u, rtol=1e-5, atol=1e-5)
-
-    # Descending multi-D x with n==1 and n==5, bounds_error=True, NaN in x_new/y
-    x_desc = np.tile(np.array([5.0, 4.0, 3.0, 2.0, 1.0]), (2, 1))
-    y_desc = rng.standard_normal((2, 5))
-    y_desc[0, 2] = np.nan
-    xq_nan_2d = np.array([[1.0, np.nan, 3.5, 5.0], [0.5, 2.5, 4.5, 5.5]])
-    got_dn = _interp1d_batched(x_desc, y_desc, xq_nan_2d, kind="linear", bounds_error=False, fill_value=0.0)
-    ref_dn = np.stack(
-        [
-            scipy.interpolate.interp1d(x_desc[i], y_desc[i], kind="linear", bounds_error=False, fill_value=0.0)(
-                xq_nan_2d[i]
-            )
-            for i in range(2)
-        ]
-    )
-    assert np.allclose(got_dn, ref_dn, equal_nan=True)
-
-    with pytest.raises(ParameterValueError, match="outside the interpolation range"):
-        _interp1d_batched(x_desc, y_desc, xq_nan_2d, kind="linear", bounds_error=True)
-    with pytest.raises(ParameterValueError, match="outside the interpolation range"):
-        _interp1d_batched(x_desc[0], y_desc, xq_nan_2d, kind="linear", bounds_error=True)
-
-    # n==1 batched (both 1D x and multi-D x), 1D batch_shape==(), empty batch (0, 10)
-    x_n1 = np.array([[2.0], [3.0]])
-    y_n1 = np.array([[10.0], [20.0]])
-    xq_n1 = np.array([[1.0, 2.0, 3.0], [2.0, 3.0, 4.0]])
-    assert np.allclose(
-        _interp1d_batched(x_n1, y_n1, xq_n1, bounds_error=False, fill_value=-1.0),
-        [[-1.0, 10.0, -1.0], [-1.0, 20.0, -1.0]],
-    )
-    assert np.allclose(
-        _interp1d_batched(np.array([2.0]), y_n1, xq_n1, bounds_error=False, fill_value=-1.0),
-        [[-1.0, 10.0, -1.0], [20.0, -1.0, -1.0]],
-    )
-    assert np.allclose(
-        _interp1d_batched(x_desc[0], y_desc[0], np.array([1.5, 3.5])),
-        [0.5 * (y_desc[0, 3] + y_desc[0, 4]), 0.5 * (y_desc[0, 1] + y_desc[0, 2])],
-        equal_nan=True,
-    )
-
-    empty_kinds: tuple[_InterpKind, ...] = ("linear", "cubic")
-    for k in empty_kinds:
-        empty_out = _interp1d_batched(np.linspace(0, 1, 10), np.empty((0, 10)), np.empty((0, 5)), kind=k)
-        assert empty_out.shape == (0, 5)
-
-    # Multi-chunk batch (b_size=128, m=512 > _MAX_MEM_BLOCK=256KB -> chunk_rows=64)
-    # Exercises both shared 1D x and unsorted multi-D x across chunk boundaries.
-    x_chunk_1d = rng.permutation(32).astype(np.float32)
-    y_chunk = rng.standard_normal((128, 32)).astype(np.float32)
-    xq_chunk = rng.uniform(-2.0, 33.0, size=(128, 512)).astype(np.float32)
-
-    got_chunk_1d = _interp1d_batched(x_chunk_1d, y_chunk, xq_chunk, kind="linear", bounds_error=False, fill_value=0.0)
-    ref_chunk_1d = scipy.interpolate.interp1d(
-        x_chunk_1d, y_chunk, axis=-1, kind="linear", bounds_error=False, fill_value=0.0
-    )
-    for row in (0, 63, 64, 127):
-        assert np.allclose(got_chunk_1d[row], ref_chunk_1d(xq_chunk[row])[row], rtol=1e-5, atol=1e-5)
-
-    x_chunk_md = np.vstack([rng.permutation(32).astype(np.float32) for _ in range(128)])
-    got_chunk_md = _interp1d_batched(
-        x_chunk_md, y_chunk, xq_chunk, kind="linear", bounds_error=False, fill_value="extrapolate"
-    )
-    for row in (0, 63, 64, 127):
-        ref_row = scipy.interpolate.interp1d(
-            x_chunk_md[row], y_chunk[row], kind="linear", bounds_error=False, fill_value="extrapolate"
-        )(xq_chunk[row])
-        assert np.allclose(got_chunk_md[row], ref_row, rtol=1e-4, atol=1e-4)
+                got_m1 = _interp1d(
+                    x_var, y_c64.swapaxes(-2, -1), xq_edge, axis=-1, kind=k, bounds_error=False, fill_value=fv
+                )
+                ref_m1 = scipy.interpolate.interp1d(
+                    x_var, y_c64.swapaxes(-2, -1), axis=-1, kind=k, bounds_error=False, fill_value=fv
+                )(xq_edge)
+                assert got_m1.shape == ref_m1.shape
+                assert np.allclose(got_m1, ref_m1, rtol=1e-4, atol=1e-4, equal_nan=True)
 
 
 def test_internal_interp1d_validation_and_caller_parity(rng):

@@ -10,36 +10,86 @@ import numpy as np
 from ..exceptions import ParameterShapeError, ParameterValueError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from typing import Any, Literal
 
     from numpy.typing import ArrayLike, DTypeLike
 
     from .._typing import _InterpKind
 
-_STEP_AND_LINEAR_KINDS = frozenset({"linear", "nearest", "nearest-up", "zero", "previous", "next"})
+    type _FillValue = float | tuple[float, float] | Literal["extrapolate"] | ArrayLike
+
+_STEP_AND_LINEAR_KINDS: frozenset[_InterpKind] = frozenset(
+    {"linear", "nearest", "nearest-up", "zero", "previous", "next"}
+)
 # DEPRECATED: remove "slinear" from _SPLINE_ORDERS once kind="slinear" is removed in 2.0.0.
-_SPLINE_ORDERS: dict[str, int] = {"slinear": 1, "quadratic": 2, "cubic": 3}
-# Match util.MAX_MEM_BLOCK (256 KB) without introducing a circular import.
-_MAX_MEM_BLOCK = 2**8 * 2**10
+_SPLINE_ORDERS: dict[_InterpKind, int] = {"slinear": 1, "quadratic": 2, "cubic": 3}
 
 
-def _validate_kind(kind: str) -> None:
-    """Validate that ``kind`` is a supported interpolation mode."""
+def _validate_kind(kind: _InterpKind) -> None:
+    """Validate that ``kind`` names a supported interpolation mode.
+
+    Parameters
+    ----------
+    kind : _InterpKind
+        Interpolation mode identifier to validate.
+
+    Raises
+    ------
+    ParameterValueError
+        If ``kind`` is not in the supported linear, step, or spline modes.
+    """
     if kind not in _STEP_AND_LINEAR_KINDS and kind not in _SPLINE_ORDERS:
         raise ParameterValueError(f"Unsupported interpolation kind={kind!r}")
 
 
-def _searchsorted_side(kind: str) -> Literal["left", "right"]:
-    """Return ``searchsorted`` tie-breaking side matching ``scipy.interpolate.interp1d``."""
+def _searchsorted_side(kind: _InterpKind) -> Literal["left", "right"]:
+    """Return the ``searchsorted`` tie-breaking side for ``kind``.
+
+    Parameters
+    ----------
+    kind : _InterpKind
+        Interpolation mode identifier.
+
+    Returns
+    -------
+    side : {'left', 'right'}
+        Tie-breaking side matching ``scipy.interpolate.interp1d``.
+    """
     return "right" if kind in ("linear", "zero", "previous") else "left"
 
 
 def _resolve_fill_value(
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] | ArrayLike,
+    fill_value: _FillValue,
     bounds_error: bool | None,
-) -> tuple[bool, bool, Any, Any]:
-    """Resolve out-of-bounds behavior into ``(extrapolate, check_bounds, fill_below, fill_above)``."""
+) -> tuple[bool, bool, ArrayLike, ArrayLike]:
+    """Parse out-of-bounds fill behavior into normalized flags and endpoints.
+
+    Parameters
+    ----------
+    fill_value : float, tuple of (float, float), 'extrapolate', or ArrayLike
+        Out-of-bounds specification passed by the caller.
+    bounds_error : bool or None
+        Whether to raise when query points fall outside the domain. If ``None``,
+        defaults to ``False`` for ``fill_value == 'extrapolate'`` and ``True``
+        otherwise.
+
+    Returns
+    -------
+    extrapolate : bool
+        ``True`` if out-of-bounds queries should extrapolate rather than fill.
+    check_bounds : bool
+        ``True`` if out-of-bounds queries should raise ``ParameterValueError``.
+    fill_below : ArrayLike
+        Fill value for query coordinates strictly below ``x[0]``.
+    fill_above : ArrayLike
+        Fill value for query coordinates strictly above ``x[-1]``.
+
+    Raises
+    ------
+    ParameterValueError
+        If ``fill_value`` is an unknown string, a sequence whose length is not 2,
+        or ``'extrapolate'`` combined with ``bounds_error=True``.
+    """
     if bounds_error is None:
         bounds_error = fill_value != "extrapolate"
 
@@ -61,7 +111,22 @@ def _resolve_fill_value(
 
 
 def _check_bounds(below: np.ndarray, above: np.ndarray, check_bounds: bool) -> None:
-    """Raise ``ParameterValueError`` if any query point lies outside the domain."""
+    """Raise if domain checking is enabled and any query coordinate is out of bounds.
+
+    Parameters
+    ----------
+    below : np.ndarray of bool
+        Boolean mask where query points satisfy ``x_new < x[0]``.
+    above : np.ndarray of bool
+        Boolean mask where query points satisfy ``x_new > x[-1]``.
+    check_bounds : bool
+        If ``True``, raise when either mask contains a ``True`` entry.
+
+    Raises
+    ------
+    ParameterValueError
+        If ``check_bounds`` is ``True`` and at least one query point is out of bounds.
+    """
     if check_bounds and (np.any(below) or np.any(above)):
         raise ParameterValueError("A value in x_new is outside the interpolation range.")
 
@@ -70,9 +135,27 @@ def _output_dtype(
     x_dtype: np.dtype[Any],
     y_dtype: np.dtype[Any],
     x_new_dtype: np.dtype[Any],
-    kind: str,
+    kind: _InterpKind,
 ) -> np.dtype[Any]:
-    """Match ``scipy.interpolate.interp1d`` output dtype rules while preserving ``float32`` step modes."""
+    """Determine output dtype for interpolation given input coordinate and value dtypes.
+
+    Parameters
+    ----------
+    x_dtype : np.dtype
+        Dtype of the source coordinate array ``x``.
+    y_dtype : np.dtype
+        Dtype of the source value array ``y``.
+    x_new_dtype : np.dtype
+        Dtype of the query coordinate array ``x_new``.
+    kind : _InterpKind
+        Interpolation mode identifier.
+
+    Returns
+    -------
+    out_dtype : np.dtype
+        Result dtype matching ``scipy.interpolate.interp1d`` while preserving
+        ``float32`` precision on ``"zero"`` step interpolation.
+    """
     if kind in _SPLINE_ORDERS:
         return np.dtype(np.complex128 if np.issubdtype(y_dtype, np.complexfloating) else np.float64)
 
@@ -87,243 +170,302 @@ def _output_dtype(
     return np.dtype(y_inexact)
 
 
-def _sort_1d_along_axis(x: np.ndarray, y: np.ndarray, ax: int) -> tuple[np.ndarray, np.ndarray]:
-    """Sort 1D coordinate array ``x`` ascending and permute ``y`` along axis ``ax`` to match."""
+def _sort_1d_along_axis(x: np.ndarray, y: np.ndarray, axis: int) -> tuple[np.ndarray, np.ndarray]:
+    """Sort 1-D coordinate array ``x`` ascending and permute ``y`` along ``axis`` to match.
+
+    Parameters
+    ----------
+    x : np.ndarray [shape=(n_coords,)]
+        1-D source coordinates.
+    y : np.ndarray [shape=(..., n_coords, ...)]
+        N-D array of function values aligned with ``x`` along ``axis``.
+    axis : int
+        Axis of ``y`` corresponding to ``x`` (supports negative indexing).
+
+    Returns
+    -------
+    x_sorted : np.ndarray [shape=(n_coords,)]
+        Monotonically non-decreasing copy or reversed view of ``x``.
+    y_sorted : np.ndarray [shape=(..., n_coords, ...)]
+        ``y`` reordered along ``axis`` to match ``x_sorted``.
+    """
+    norm_axis = axis % y.ndim
     if x.shape[0] <= 1 or np.all(x[1:] >= x[:-1]):
         return x, y
     if np.all(x[1:] < x[:-1]):
         # Strictly decreasing (e.g., tempo_frequencies): O(1) view reversal with no duplicate ties
         rev_slice: list[slice] = [slice(None)] * y.ndim
-        rev_slice[ax] = slice(None, None, -1)
+        rev_slice[norm_axis] = slice(None, None, -1)
         return x[::-1], y[tuple(rev_slice)]
     ind = np.argsort(x, stable=True)
-    return np.take(x, ind, axis=0), np.take(y, ind, axis=ax)
+    return np.take(x, ind, axis=0), np.take(y, ind, axis=norm_axis)
 
 
 def _gather_axis(
-    y: np.ndarray,
-    idx: np.ndarray,
+    values: np.ndarray,
+    indices: np.ndarray,
     *,
-    ax: int,
+    axis: int,
     dtype: np.dtype[Any],
 ) -> np.ndarray:
-    """Gather elements along ``ax`` into a newly allocated array cast to ``dtype``."""
-    # np.take only accepts 1D indices per the Array API standard, so flatten idx then reshape back
-    out_shape = y.shape[:ax] + idx.shape + y.shape[ax + 1 :]
-    gathered = np.take(y, np.reshape(idx, (-1,)), axis=ax)
+    """Gather slices of ``values`` along ``axis`` using an N-D index array.
+
+    Parameters
+    ----------
+    values : np.ndarray [shape=(..., n_coords, ...)]
+        Input array from which slices are indexed along ``axis``.
+    indices : np.ndarray [shape=query_shape]
+        Integer index array (of arbitrary shape ``query_shape``) selecting
+        entries along ``axis``.
+    axis : int
+        Axis of ``values`` along which to gather (supports negative indexing).
+    dtype : np.dtype
+        Desired output dtype of the gathered result.
+
+    Returns
+    -------
+    gathered : np.ndarray [shape=(*values.shape[:norm_axis], *indices.shape, *values.shape[norm_axis + 1:])]
+        Newly allocated array formed by substituting ``indices.shape`` at
+        normalized ``axis``, cast to ``dtype``.
+    """
+    norm_axis = axis % values.ndim
+    # np.take only accepts 1-D indices per the Array API standard, so flatten indices then reshape back.
+    out_shape = values.shape[:norm_axis] + indices.shape + values.shape[norm_axis + 1 :]
+    gathered = np.take(values, np.reshape(indices, (-1,)), axis=norm_axis)
     return np.reshape(gathered, out_shape).astype(dtype, copy=False)
 
 
-def _set_mask_inplace(
-    out: np.ndarray,
+def _apply_mask(
+    values: np.ndarray,
     mask: np.ndarray,
-    val: Any,
+    fill_value: ArrayLike,
     *,
-    ax: int | None = None,
-) -> None:
-    """Assign ``val`` in-place on freshly allocated ``out`` where ``mask`` is True."""
+    broadcast_shape: tuple[int, ...],
+) -> np.ndarray:
+    """Replace elements of ``values`` where ``mask`` is True using ``np.where``.
+
+    Parameters
+    ----------
+    values : np.ndarray
+        Interpolated output array of shape matching ``broadcast_shape`` after broadcasting.
+    mask : np.ndarray of bool [shape=query_shape]
+        Boolean mask defined over query coordinates ``x_new``.
+    fill_value : ArrayLike
+        Replacement value(s) broadcastable to ``values`` and cast to ``values.dtype``.
+    broadcast_shape : tuple of int
+        Shape obtained by padding ``query_shape`` with singleton dimensions to
+        align with ``values`` along the non-interpolation axes.
+
+    Returns
+    -------
+    masked : np.ndarray
+        ``values`` with masked positions replaced by ``fill_value``, or
+        ``values`` unchanged if ``mask`` contains no ``True`` entries.
+    """
     if not np.any(mask):
-        return
-    fill = np.asarray(val, dtype=out.dtype)
-    # Array API note: in-place assignment avoids a full-array copy on NumPy;
-    # replace with functional xp.where when porting to immutable/autograd backends.
-    if mask.ndim == 0:
-        out[...] = fill
-    elif ax is None:
-        out[mask] = fill
-    else:
-        out[(slice(None),) * ax + (mask,)] = fill
+        return values
+    mask_broadcast = np.reshape(mask, broadcast_shape)
+    fill = np.asarray(fill_value, dtype=values.dtype)
+    return np.where(mask_broadcast, fill, values)
 
 
-def _apply_oob_and_nan_inplace(
-    out: np.ndarray,
+def _apply_oob_and_nan(
+    values: np.ndarray,
     *,
     x_new: np.ndarray,
     below: np.ndarray,
     above: np.ndarray,
     extrapolate: bool,
-    fill_below: Any,
-    fill_above: Any,
-    kind: str,
-    ax: int | None,
+    fill_below: ArrayLike,
+    fill_above: ArrayLike,
+    kind: _InterpKind,
+    broadcast_shape: tuple[int, ...],
 ) -> np.ndarray:
-    """Apply out-of-bounds fill values or extrapolation NaN edge masks on ``out``."""
+    """Apply out-of-bounds fill values, edge NaNs, and query-NaN propagation.
+
+    Parameters
+    ----------
+    values : np.ndarray
+        Interpolated array before out-of-bounds and NaN post-processing.
+    x_new : np.ndarray [shape=query_shape]
+        Query coordinates.
+    below : np.ndarray of bool [shape=query_shape]
+        Mask where ``x_new < x[0]``.
+    above : np.ndarray of bool [shape=query_shape]
+        Mask where ``x_new > x[-1]``.
+    extrapolate : bool
+        If ``True``, retain extrapolated values except step-mode edges where SciPy
+        returns ``NaN`` (``"previous"`` below ``x[0]``, ``"next"`` above ``x[-1]``).
+    fill_below : ArrayLike
+        Fill value for ``below`` when ``extrapolate`` is ``False``.
+    fill_above : ArrayLike
+        Fill value for ``above`` when ``extrapolate`` is ``False``.
+    kind : _InterpKind
+        Interpolation mode identifier.
+    broadcast_shape : tuple of int
+        Shape aligning ``query_shape`` masks with ``values``.
+
+    Returns
+    -------
+    result : np.ndarray
+        Post-processed output array matching ``values.shape`` and ``values.dtype``.
+    """
     if extrapolate:
         # Match scipy.interpolate.interp1d constant extrapolation for step modes:
         # "previous" is NaN below x[0]; "next" is NaN above x[-1].
         if kind == "previous":
-            _set_mask_inplace(out, below, np.nan, ax=ax)
+            values = _apply_mask(values, below, np.nan, broadcast_shape=broadcast_shape)
         elif kind == "next":
-            _set_mask_inplace(out, above, np.nan, ax=ax)
+            values = _apply_mask(values, above, np.nan, broadcast_shape=broadcast_shape)
+    elif fill_below is fill_above:
+        values = _apply_mask(values, below | above, fill_below, broadcast_shape=broadcast_shape)
     else:
-        _set_mask_inplace(out, below, fill_below, ax=ax)
-        _set_mask_inplace(out, above, fill_above, ax=ax)
+        values = _apply_mask(values, below, fill_below, broadcast_shape=broadcast_shape)
+        values = _apply_mask(values, above, fill_above, broadcast_shape=broadcast_shape)
 
     if kind in ("linear", "zero"):
-        _set_mask_inplace(out, np.isnan(x_new), np.nan, ax=ax)
-    return out
+        values = _apply_mask(values, np.isnan(x_new), np.nan, broadcast_shape=broadcast_shape)
+    return values
 
 
 def _linear_blend(
-    xq: np.ndarray,
-    x_lo: np.ndarray,
-    x_hi: np.ndarray,
-    out: np.ndarray,
-    y_hi: np.ndarray,
+    x_new: np.ndarray,
+    x_left: np.ndarray,
+    x_right: np.ndarray,
+    y_left: np.ndarray,
+    y_right: np.ndarray,
     *,
     out_dtype: np.dtype[Any],
-    check_nonfinite_y: bool,
-    bc_shape: tuple[int, ...] | None = None,
+    has_nonfinite_y: bool,
+    broadcast_shape: tuple[int, ...],
 ) -> np.ndarray:
-    """Evaluate vectorized linear interpolation from bracket bounds ``(x_lo, x_hi, out=y_lo, y_hi)``."""
-    dx = x_hi - x_lo
-    hit_lo = xq == x_lo
-    hit_hi = xq == x_hi
-    # Zero out dx==0 and exact endpoint hits before dividing so inf boundaries (e.g., tempo_frequencies)
-    # and duplicate coordinates do not yield inf/inf or 0/0 NaNs.
-    safe_dx = np.where(dx == 0, 1.0, dx)
-    safe_num = np.where(hit_lo | hit_hi, 0.0, xq - x_lo)
+    """Compute vectorized linear interpolation from bracketing coordinates and values.
+
+    Parameters
+    ----------
+    x_new : np.ndarray [shape=query_shape]
+        Query coordinates.
+    x_left : np.ndarray [shape=query_shape]
+        Left bracketing grid coordinates.
+    x_right : np.ndarray [shape=query_shape]
+        Right bracketing grid coordinates.
+    y_left : np.ndarray
+        Freshly gathered function values at ``x_left`` with dtype ``out_dtype``.
+    y_right : np.ndarray
+        Freshly gathered function values at ``x_right`` with dtype ``out_dtype``.
+    out_dtype : np.dtype
+        Floating or complex result dtype.
+    has_nonfinite_y : bool
+        If ``True``, guard exact grid-coordinate matches against non-finite
+        neighbor values (e.g., ``inf`` or ``nan`` at the opposite endpoint).
+    broadcast_shape : tuple of int
+        Shape obtained by padding ``query_shape`` with singleton dimensions to
+        broadcast slope and endpoint masks across ``y_left`` and ``y_right``.
+
+    Returns
+    -------
+    interpolated : np.ndarray
+        Linearly blended values with dtype ``out_dtype``.
+    """
+    interval_width = x_right - x_left
+    exact_left = x_new == x_left
+    exact_right = x_new == x_right
+    # Zero out width==0 and exact endpoint hits before dividing so inf boundaries
+    # (e.g., tempo_frequencies) and duplicate coordinates do not produce 0/0 or inf/inf NaNs.
+    safe_width = np.where(interval_width == 0, 1.0, interval_width)
+    safe_offset = np.where(exact_left | exact_right, 0.0, x_new - x_left)
     slope_dtype = np.finfo(cast("DTypeLike", out_dtype)).dtype
-    slope = np.where(hit_hi, 1.0, np.where(hit_lo, 0.0, safe_num / safe_dx)).astype(slope_dtype, copy=False)
-    slope_b = slope.reshape(bc_shape) if bc_shape is not None else slope
+    slope = np.where(
+        exact_right,
+        1.0,
+        np.where(exact_left, 0.0, safe_offset / safe_width),
+    ).astype(slope_dtype, copy=False)
+    slope_broadcast = np.reshape(slope, broadcast_shape)
 
-    if not check_nonfinite_y:
-        # Array API note: both `out` (y_lo) and `y_hi` are freshly gathered buffers, so blending
-        # in-place saves three temporary array allocations on NumPy; use `out + slope_b * (y_hi - out)` on xp.
-        y_hi -= out
-        y_hi *= slope_b
-        out += y_hi
-        return out
+    if not has_nonfinite_y:
+        # Array API note: both `y_left` and `y_right` are freshly gathered buffers, so blending
+        # in-place saves temporary allocations on NumPy; use `y_left + slope_broadcast * (y_right - y_left)` on xp.
+        y_right -= y_left
+        y_right *= slope_broadcast
+        y_left += y_right
+        return y_left
 
-    # Preserve exact grid-point values even when the adjacent grid value is non-finite
-    hit_lo_b = hit_lo.reshape(bc_shape) if bc_shape is not None else hit_lo
-    hit_hi_b = hit_hi.reshape(bc_shape) if bc_shape is not None else hit_hi
-    blended = out + slope_b * (y_hi - out)
-    res = np.where(hit_lo_b, out, blended)
-    return np.where(hit_hi_b, y_hi, res)
+    # Preserve exact grid-point values even when the adjacent grid value is non-finite.
+    exact_left_broadcast = np.reshape(exact_left, broadcast_shape)
+    exact_right_broadcast = np.reshape(exact_right, broadcast_shape)
+    blended = y_left + slope_broadcast * (y_right - y_left)
+    res = np.where(exact_left_broadcast, y_left, blended)
+    return np.where(exact_right_broadcast, y_right, res)
 
 
 def _eval_from_pos(
-    xq: np.ndarray,
-    pos: np.ndarray,
+    x: np.ndarray,
+    y: np.ndarray,
+    x_new: np.ndarray,
+    insert_idx: np.ndarray,
     *,
-    n: int,
-    kind: str,
-    gather_x: Callable[[np.ndarray], np.ndarray],
-    gather_y: Callable[[np.ndarray], np.ndarray],
+    axis: int,
+    kind: _InterpKind,
     out_dtype: np.dtype[Any],
-    check_nonfinite_y: bool,
-    bc_shape: tuple[int, ...] | None = None,
+    has_nonfinite_y: bool,
+    broadcast_shape: tuple[int, ...],
 ) -> np.ndarray:
-    """Evaluate linear or step interpolation from ``searchsorted`` bracket positions."""
+    """Evaluate linear or step interpolation given ``searchsorted`` insertion indices.
+
+    Parameters
+    ----------
+    x : np.ndarray [shape=(n_coords,)]
+        Monotonically non-decreasing 1-D source coordinates with ``n_coords >= 2``.
+    y : np.ndarray [shape=(..., n_coords, ...)]
+        N-D source values aligned with ``x`` along ``axis``.
+    x_new : np.ndarray [shape=query_shape]
+        Query coordinates.
+    insert_idx : np.ndarray [shape=query_shape]
+        Insertion indices returned by ``np.searchsorted(x, x_new, side=...)``.
+    axis : int
+        Normalized interpolation axis of ``y``.
+    kind : _InterpKind
+        Linear or step interpolation mode.
+    out_dtype : np.dtype
+        Resolved output dtype.
+    has_nonfinite_y : bool
+        Whether ``y`` contains any non-finite values.
+    broadcast_shape : tuple of int
+        Shape aligning ``query_shape`` masks and slopes with ``y`` along ``axis``.
+
+    Returns
+    -------
+    interpolated : np.ndarray
+        Interpolated values prior to out-of-bounds fill handling.
+    """
+    n_coords = x.shape[0]
     if kind == "linear":
-        hi = np.clip(pos, 1, n - 1)
-        lo = hi - 1
+        right_idx = np.clip(insert_idx, 1, n_coords - 1)
+        left_idx = right_idx - 1
         return _linear_blend(
-            xq,
-            gather_x(lo),
-            gather_x(hi),
-            gather_y(lo),
-            gather_y(hi),
+            x_new,
+            _gather_axis(x, left_idx, axis=0, dtype=x.dtype),
+            _gather_axis(x, right_idx, axis=0, dtype=x.dtype),
+            _gather_axis(y, left_idx, axis=axis, dtype=out_dtype),
+            _gather_axis(y, right_idx, axis=axis, dtype=out_dtype),
             out_dtype=out_dtype,
-            check_nonfinite_y=check_nonfinite_y,
-            bc_shape=bc_shape,
+            has_nonfinite_y=has_nonfinite_y,
+            broadcast_shape=broadcast_shape,
         )
     if kind in ("nearest", "nearest-up"):
-        hi = np.clip(pos, 1, n - 1)
-        lo = hi - 1
-        d_lo = xq - gather_x(lo)
-        d_hi = gather_x(hi) - xq
+        right_idx = np.clip(insert_idx, 1, n_coords - 1)
+        left_idx = right_idx - 1
+        dist_left = x_new - _gather_axis(x, left_idx, axis=0, dtype=x.dtype)
+        dist_right = _gather_axis(x, right_idx, axis=0, dtype=x.dtype) - x_new
         # "nearest" breaks midpoint ties toward the lower neighbor; "nearest-up" breaks upward
-        idx = np.where((d_lo <= d_hi) if kind == "nearest" else (d_lo < d_hi), lo, hi)
-        return gather_y(idx)
+        chosen_idx = np.where(
+            (dist_left <= dist_right) if kind == "nearest" else (dist_left < dist_right), left_idx, right_idx
+        )
+        return _gather_axis(y, chosen_idx, axis=axis, dtype=out_dtype)
     if kind in ("zero", "previous"):
-        return gather_y(np.clip(pos - 1, 0, n - 1))
+        return _gather_axis(y, np.clip(insert_idx - 1, 0, n_coords - 1), axis=axis, dtype=out_dtype)
     # kind == "next"
-    return gather_y(np.clip(pos, 0, n - 1))
-
-
-def _batched_searchsorted(
-    x: np.ndarray,
-    xq: np.ndarray,
-    *,
-    side: Literal["left", "right"],
-) -> np.ndarray:
-    """Find sorted insertion indices for 1D or batched ``x`` against ``xq`` along ``-1``."""
-    idx_dtype = np.int32 if x.shape[-1] < 2**31 - 1 else np.int64
-    if x.ndim == 1:
-        return np.searchsorted(x, xq, side=side).astype(idx_dtype, copy=False)
-    # Array API note: np.searchsorted requires 1D sorted inputs. Replace this per-row C loop
-    # with vectorized batched binary search when porting non-NumPy backends in v2.0.
-    b_size = int(np.prod(x.shape[:-1]))
-    x_2d = np.reshape(x, (b_size, x.shape[-1]))
-    xq_2d = np.reshape(xq, (b_size, xq.shape[-1]))
-    pos_2d = np.empty(xq_2d.shape, dtype=idx_dtype)
-    for b in range(b_size):
-        pos_2d[b] = np.searchsorted(x_2d[b], xq_2d[b], side=side)
-    return np.reshape(pos_2d, xq.shape)
-
-
-def _eval_batched_linear_step(
-    x_arr: np.ndarray,
-    y_arr: np.ndarray,
-    xq_arr: np.ndarray,
-    *,
-    kind: str,
-    out_dtype: np.dtype,
-    extrapolate: bool,
-    check_bounds: bool,
-    fill_below: np.ndarray | complex,
-    fill_above: np.ndarray | complex,
-    assume_sorted: bool,
-) -> np.ndarray:
-    """Evaluate batched 1D linear/step interpolation without chunking."""
-    n = y_arr.shape[-1]
-    if not assume_sorted and n > 1:
-        if x_arr.ndim == 1:
-            x_arr, y_arr = _sort_1d_along_axis(x_arr, y_arr, y_arr.ndim - 1)
-        elif not np.all(x_arr[..., 1:] >= x_arr[..., :-1]):
-            idx_sort = np.argsort(x_arr, axis=-1, stable=True)
-            x_arr = np.take_along_axis(x_arr, idx_sort, axis=-1)
-            y_arr = np.take_along_axis(y_arr, idx_sort, axis=-1)
-
-    x_min = x_arr[:1] if x_arr.ndim == 1 else x_arr[..., :1]
-    x_max = x_arr[-1:] if x_arr.ndim == 1 else x_arr[..., -1:]
-    below = xq_arr < x_min
-    above = xq_arr > x_max
-    _check_bounds(below, above, check_bounds)
-
-    if n == 1:
-        out = np.broadcast_to(y_arr[..., :1], xq_arr.shape).astype(out_dtype, copy=True)
-    else:
-        pos = _batched_searchsorted(x_arr, xq_arr, side=_searchsorted_side(kind))
-        gather_x: Callable[[np.ndarray], np.ndarray] = (
-            (lambda idx: _gather_axis(x_arr, idx, ax=0, dtype=x_arr.dtype))
-            if x_arr.ndim == 1
-            else (lambda idx: np.take_along_axis(x_arr, idx, axis=-1))
-        )
-        out = _eval_from_pos(
-            xq_arr,
-            pos,
-            n=n,
-            kind=kind,
-            gather_x=gather_x,
-            gather_y=lambda idx: np.take_along_axis(y_arr, idx, axis=-1).astype(out_dtype, copy=False),
-            out_dtype=out_dtype,
-            check_nonfinite_y=not np.all(np.isfinite(y_arr)),
-        )
-
-    return _apply_oob_and_nan_inplace(
-        out,
-        x_new=xq_arr,
-        below=below,
-        above=above,
-        extrapolate=extrapolate,
-        fill_below=fill_below,
-        fill_above=fill_above,
-        kind=kind,
-        ax=None,
-    )
+    return _gather_axis(y, np.clip(insert_idx, 0, n_coords - 1), axis=axis, dtype=out_dtype)
 
 
 def _interp1d_spline(
@@ -331,26 +473,59 @@ def _interp1d_spline(
     y: np.ndarray,
     x_new: np.ndarray,
     *,
-    ax: int,
-    kind: str,
+    axis: int,
+    kind: _InterpKind,
     extrapolate: bool,
     below: np.ndarray,
     above: np.ndarray,
-    fill_below: Any,
-    fill_above: Any,
+    fill_below: ArrayLike,
+    fill_above: ArrayLike,
+    broadcast_shape: tuple[int, ...],
 ) -> np.ndarray:
-    """Evaluate spline interpolation modes via ``scipy.interpolate.make_interp_spline``."""
+    """Evaluate spline interpolation modes via ``scipy.interpolate.make_interp_spline``.
+
+    Parameters
+    ----------
+    x : np.ndarray [shape=(n_coords,)]
+        Sorted 1-D source coordinates.
+    y : np.ndarray [shape=(..., n_coords, ...)]
+        N-D source values along ``axis``.
+    x_new : np.ndarray [shape=query_shape]
+        Query coordinates.
+    axis : int
+        Normalized interpolation axis of ``y``.
+    kind : _InterpKind
+        Spline mode name in ``_SPLINE_ORDERS``.
+    extrapolate : bool
+        If ``True``, evaluate the fitted spline outside ``[x[0], x[-1]]``.
+    below : np.ndarray of bool [shape=query_shape]
+        Mask where ``x_new < x[0]``.
+    above : np.ndarray of bool [shape=query_shape]
+        Mask where ``x_new > x[-1]``.
+    fill_below : ArrayLike
+        Replacement value below ``x[0]`` when ``extrapolate`` is ``False``.
+    fill_above : ArrayLike
+        Replacement value above ``x[-1]`` when ``extrapolate`` is ``False``.
+    broadcast_shape : tuple of int
+        Shape aligning ``below`` and ``above`` masks with the spline output.
+
+    Returns
+    -------
+    interpolated : np.ndarray
+        Spline-evaluated values with out-of-bounds fill applied.
+    """
     # Array API note: spline modes ("quadratic", "cubic") remain SciPy-backed in v2.0
     # (native on NumPy/CPU; routed via ArrayAPIFallbackWarning fallback on GPU/JIT/autograd).
     import scipy.interpolate
 
-    spline = scipy.interpolate.make_interp_spline(x, y, k=_SPLINE_ORDERS[kind], axis=ax)
+    spline = scipy.interpolate.make_interp_spline(x, y, k=_SPLINE_ORDERS[kind], axis=axis)
     out = np.asarray(spline(x_new))
-    if x_new.ndim == 0 and out.ndim == 0:
-        out = out.copy()
     if not extrapolate:
-        _set_mask_inplace(out, below, fill_below, ax=ax)
-        _set_mask_inplace(out, above, fill_above, ax=ax)
+        if fill_below is fill_above:
+            out = _apply_mask(out, below | above, fill_below, broadcast_shape=broadcast_shape)
+        else:
+            out = _apply_mask(out, below, fill_below, broadcast_shape=broadcast_shape)
+            out = _apply_mask(out, above, fill_above, broadcast_shape=broadcast_shape)
     return out
 
 
@@ -362,7 +537,7 @@ def _interp1d(
     axis: int = -1,
     kind: _InterpKind = "linear",
     bounds_error: bool | None = None,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] | ArrayLike = np.nan,
+    fill_value: _FillValue = np.nan,
     assume_sorted: bool = False,
     copy: bool = False,  # noqa: ARG001  # DEPRECATED: remove copy once hybrid_tempogram(**kwargs) is removed in 2.0.0.
 ) -> np.ndarray:
@@ -375,16 +550,16 @@ def _interp1d(
 
     Parameters
     ----------
-    x : np.ndarray [shape=(n,)]
+    x : np.ndarray [shape=(n_coords,)]
         1-D array of real coordinates.
-    y : np.ndarray [shape=(..., n, ...)]
+    y : np.ndarray [shape=(..., n_coords, ...)]
         N-D array of function values matching ``len(x)`` along ``axis``.
     x_new : np.ndarray or scalar
         Points at which to evaluate the interpolant. Output inserts ``x_new.shape``
         in place of ``axis``.
     axis : int
         Axis of ``y`` along which to interpolate. Defaults to ``-1``.
-    kind : str
+    kind : _InterpKind
         Interpolation kind. Defaults to ``"linear"``.
     bounds_error : bool or None
         If ``True``, raise ``ParameterValueError`` for out-of-bounds queries.
@@ -417,58 +592,59 @@ def _interp1d(
 
     if x_arr.ndim != 1:
         raise ParameterShapeError(f"x must be 1-dimensional, got shape={x_arr.shape}")
-    n = x_arr.shape[0]
-    if n < 1:
+    n_coords = x_arr.shape[0]
+    if n_coords < 1:
         raise ParameterValueError("x must contain at least 1 element")
     if y_arr.ndim < 1:
         raise ParameterShapeError(f"y must have at least 1 dimension, got ndim={y_arr.ndim}")
     if axis < -y_arr.ndim or axis >= y_arr.ndim:
         raise ParameterShapeError(f"axis={axis} is out of bounds for y.ndim={y_arr.ndim}")
-    ax = axis % y_arr.ndim
-    if y_arr.shape[ax] != n:
-        raise ParameterShapeError(f"len(x)={n} does not match y.shape[{ax}]={y_arr.shape[ax]}")
+    norm_axis = axis % y_arr.ndim
+    if y_arr.shape[norm_axis] != n_coords:
+        raise ParameterShapeError(f"len(x)={n_coords} does not match y.shape[{norm_axis}]={y_arr.shape[norm_axis]}")
 
     if not assume_sorted:
-        x_arr, y_arr = _sort_1d_along_axis(x_arr, y_arr, ax)
+        x_arr, y_arr = _sort_1d_along_axis(x_arr, y_arr, norm_axis)
 
     extrapolate, check_bounds, fill_below, fill_above = _resolve_fill_value(fill_value, bounds_error)
     below = x_new_arr < x_arr[0]
     above = x_new_arr > x_arr[-1]
     _check_bounds(below, above, check_bounds)
+    broadcast_shape = (1,) * norm_axis + x_new_arr.shape + (1,) * (y_arr.ndim - 1 - norm_axis)
 
     if kind in _SPLINE_ORDERS:
         return _interp1d_spline(
             x_arr,
             y_arr,
             x_new_arr,
-            ax=ax,
+            axis=norm_axis,
             kind=kind,
             extrapolate=extrapolate,
             below=below,
             above=above,
             fill_below=fill_below,
             fill_above=fill_above,
+            broadcast_shape=broadcast_shape,
         )
 
     out_dtype = _output_dtype(x_arr.dtype, y_arr.dtype, x_new_arr.dtype, kind)
-    if n == 1:
-        out = _gather_axis(y_arr, np.zeros(x_new_arr.shape, dtype=np.int64), ax=ax, dtype=out_dtype)
+    if n_coords == 1:
+        out = _gather_axis(y_arr, np.zeros(x_new_arr.shape, dtype=np.int64), axis=norm_axis, dtype=out_dtype)
     else:
-        pos = np.searchsorted(x_arr, x_new_arr, side=_searchsorted_side(kind))
-        bc_shape = (1,) * ax + x_new_arr.shape + (1,) * (y_arr.ndim - 1 - ax)
+        insert_idx = np.searchsorted(x_arr, x_new_arr, side=_searchsorted_side(kind))
         out = _eval_from_pos(
+            x_arr,
+            y_arr,
             x_new_arr,
-            pos,
-            n=n,
+            insert_idx,
+            axis=norm_axis,
             kind=kind,
-            gather_x=lambda idx: _gather_axis(x_arr, idx, ax=0, dtype=x_arr.dtype),
-            gather_y=lambda idx: _gather_axis(y_arr, idx, ax=ax, dtype=out_dtype),
             out_dtype=out_dtype,
-            check_nonfinite_y=not np.all(np.isfinite(y_arr)),
-            bc_shape=bc_shape,
+            has_nonfinite_y=not np.all(np.isfinite(y_arr)),
+            broadcast_shape=broadcast_shape,
         )
 
-    return _apply_oob_and_nan_inplace(
+    return _apply_oob_and_nan(
         out,
         x_new=x_new_arr,
         below=below,
@@ -477,157 +653,5 @@ def _interp1d(
         fill_below=fill_below,
         fill_above=fill_above,
         kind=kind,
-        ax=ax,
+        broadcast_shape=broadcast_shape,
     )
-
-
-def _interp1d_batched(
-    x: ArrayLike,
-    y: ArrayLike,
-    x_new: ArrayLike,
-    *,
-    kind: _InterpKind = "linear",
-    bounds_error: bool | None = None,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] | ArrayLike = np.nan,
-    assume_sorted: bool = False,
-) -> np.ndarray:
-    """Evaluate batched 1-D interpolation along the trailing axis ``-1``.
-
-    Parameters
-    ----------
-    x : np.ndarray [shape=(..., n) or (n,)]
-        Source coordinates. Either shared 1-D coordinates or per-slice coordinates
-        matching the leading batch shape of ``y`` and ``x_new``.
-    y : np.ndarray [shape=(..., n)]
-        Source values along ``axis=-1``.
-    x_new : np.ndarray [shape=(..., m)]
-        Target query coordinates along ``axis=-1``. Must share the leading batch
-        dimensions of ``y`` (and of ``x`` when ``x`` is multi-dimensional).
-    kind : str
-        Interpolation kind. Defaults to ``"linear"``.
-    bounds_error : bool or None
-        Whether to raise on out-of-bounds queries.
-    fill_value : float, tuple of (float, float), 'extrapolate', or ArrayLike
-        Out-of-bounds fill value or extrapolation behavior. Defaults to ``np.nan``.
-    assume_sorted : bool
-        If ``True``, ``x`` is assumed sorted ascending along ``axis=-1``.
-
-    Returns
-    -------
-    y_new : np.ndarray [shape=(..., m)]
-        Interpolated values matching the leading batch dimensions and ``x_new.shape[-1]``.
-
-    Raises
-    ------
-    ParameterShapeError
-        If input dimensions or leading batch shapes are incompatible.
-    ParameterValueError
-        If ``kind`` or ``fill_value`` is invalid, ``x`` is empty, or out-of-bounds
-        queries occur when ``bounds_error=True``.
-    """
-    _validate_kind(kind)
-
-    x_arr = np.asarray(x)
-    y_arr = np.asarray(y)
-    xq_arr = np.asarray(x_new)
-
-    if y_arr.ndim < 1 or xq_arr.ndim < 1:
-        raise ParameterShapeError("y and x_new must have at least 1 dimension")
-    if x_arr.ndim == 1:
-        if x_arr.shape[0] != y_arr.shape[-1]:
-            raise ParameterShapeError(f"len(x)={x_arr.shape[0]} does not match y.shape[-1]={y_arr.shape[-1]}")
-    elif x_arr.shape != y_arr.shape:
-        raise ParameterShapeError(f"x.shape={x_arr.shape} must match y.shape={y_arr.shape}")
-    if xq_arr.shape[:-1] != y_arr.shape[:-1]:
-        raise ParameterShapeError(f"Batch shape mismatch between y={y_arr.shape} and x_new={xq_arr.shape}")
-
-    batch_shape = y_arr.shape[:-1]
-    n = y_arr.shape[-1]
-    m = xq_arr.shape[-1]
-    if n < 1:
-        raise ParameterValueError("x must contain at least 1 element")
-
-    out_dtype = _output_dtype(x_arr.dtype, y_arr.dtype, xq_arr.dtype, kind)
-    b_size = int(np.prod(batch_shape)) if batch_shape else 1
-    if b_size == 0:
-        return np.empty((*batch_shape, m), dtype=out_dtype)
-
-    if not batch_shape:
-        return _interp1d(
-            x_arr,
-            y_arr,
-            xq_arr,
-            axis=-1,
-            kind=kind,
-            bounds_error=bounds_error,
-            fill_value=fill_value,
-            assume_sorted=assume_sorted,
-        )
-
-    if kind in _SPLINE_ORDERS:
-        y_2d = np.reshape(y_arr, (b_size, n))
-        xq_2d = np.reshape(xq_arr, (b_size, m))
-        x_is_1d = x_arr.ndim == 1
-        if x_is_1d and not assume_sorted:
-            x_arr, y_2d = _sort_1d_along_axis(x_arr, y_2d, 1)
-        x_2d = None if x_is_1d else np.reshape(x_arr, (b_size, n))
-        rows = [
-            _interp1d(
-                x_arr if x_2d is None else x_2d[i],
-                y_2d[i],
-                xq_2d[i],
-                axis=0,
-                kind=kind,
-                bounds_error=bounds_error,
-                fill_value=fill_value,
-                assume_sorted=True if x_is_1d else assume_sorted,
-            )
-            for i in range(b_size)
-        ]
-        return np.reshape(np.stack(rows, axis=0), (*batch_shape, m))
-
-    extrapolate, check_bounds, fill_below, fill_above = _resolve_fill_value(fill_value, bounds_error)
-
-    # Chunk batch rows to cap temporary allocation peaks (~12 intermediate arrays per chunk).
-    chunk_rows = max(1, _MAX_MEM_BLOCK // max(1, m * max(out_dtype.itemsize, 8)))
-    if b_size <= chunk_rows:
-        return _eval_batched_linear_step(
-            x_arr,
-            y_arr,
-            xq_arr,
-            kind=kind,
-            out_dtype=out_dtype,
-            extrapolate=extrapolate,
-            check_bounds=check_bounds,
-            fill_below=fill_below,
-            fill_above=fill_above,
-            assume_sorted=assume_sorted,
-        )
-
-    y_2d = np.reshape(y_arr, (b_size, n))
-    xq_2d = np.reshape(xq_arr, (b_size, m))
-    x_2d = x_arr if x_arr.ndim == 1 else np.reshape(x_arr, (b_size, n))
-    chunk_sorted = assume_sorted
-    if x_2d.ndim == 1 and not assume_sorted and n > 1:
-        x_2d, y_2d = _sort_1d_along_axis(x_2d, y_2d, 1)
-        chunk_sorted = True
-
-    # Array API note: out_2d[start:end] mutates a pre-allocated buffer; collect chunks and
-    # join with xp.concat(..., axis=0) when targeting immutable/autograd backends in v2.0.
-    out_2d = np.empty((b_size, m), dtype=out_dtype)
-    for start in range(0, b_size, chunk_rows):
-        end = min(start + chunk_rows, b_size)
-        x_chunk = x_2d if x_2d.ndim == 1 else x_2d[start:end]
-        out_2d[start:end] = _eval_batched_linear_step(
-            x_chunk,
-            y_2d[start:end],
-            xq_2d[start:end],
-            kind=kind,
-            out_dtype=out_dtype,
-            extrapolate=extrapolate,
-            check_bounds=check_bounds,
-            fill_below=fill_below,
-            fill_above=fill_above,
-            assume_sorted=chunk_sorted,
-        )
-    return np.reshape(out_2d, (*batch_shape, m))

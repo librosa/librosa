@@ -9,7 +9,7 @@ import numpy as np
 
 from .._cache import cache
 from ..exceptions import ParameterShapeError
-from ..util._interp import _interp1d, _interp1d_batched
+from ..util._interp import _interp1d
 from ..util.deprecation import _warn_interp_kind
 from .interpolate import _validate_coords, interp_frequency
 
@@ -298,16 +298,29 @@ def interp_harmonics(
         harmonics_arr = np.asarray(harmonics)
         c_s = np.moveaxis(freqs, ax, -1)
         x_s = np.moveaxis(x, ax, -1)
-        q = (harmonics_arr[:, None] * c_s[..., None, :]).reshape(*c_s.shape[:-1], -1)
-        res = _interp1d_batched(
-            c_s,
-            x_s,
-            q,
-            kind=kind,
-            bounds_error=False,
-            fill_value=fill_value,
-        )
-        out = res.reshape(*c_s.shape[:-1], len(harmonics_arr), c_s.shape[-1])
+        batch_shape = c_s.shape[:-1]
+        n_freqs = c_s.shape[-1]
+        b_size = int(np.prod(batch_shape)) if batch_shape else 1
+        if b_size == 0:
+            return np.empty(
+                (*x.shape[:ax], len(harmonics_arr), n_freqs, *x.shape[ax + 1 :]),
+                dtype=np.result_type(x.dtype, freqs.dtype, harmonics_arr.dtype),
+            )
+        c_2d = c_s.reshape(b_size, n_freqs)
+        x_2d = x_s.reshape(b_size, n_freqs)
+        rows = [
+            _interp1d(
+                c_2d[i],
+                x_2d[i],
+                np.multiply.outer(harmonics_arr, c_2d[i]),
+                axis=0,
+                kind=kind,
+                bounds_error=False,
+                fill_value=fill_value,
+            )
+            for i in range(b_size)
+        ]
+        out = np.stack(rows, axis=0).reshape(*batch_shape, len(harmonics_arr), n_freqs)
         return np.moveaxis(out, (-2, -1), (ax, ax + 1))
     else:
         raise ParameterShapeError(f"freqs.shape={freqs.shape} is incompatible with input shape={x.shape}")

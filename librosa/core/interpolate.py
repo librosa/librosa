@@ -8,7 +8,7 @@ import numpy as np
 
 from .._typing import _InterpKind
 from ..exceptions import ParameterShapeError
-from ..util._interp import _STEP_AND_LINEAR_KINDS, _interp1d, _interp1d_batched
+from ..util._interp import _interp1d
 from ..util.deprecation import _warn_interp_kind
 from ..util.utils import is_unique
 from .convert import times_like
@@ -260,48 +260,26 @@ def _interp_axis(
     c_s = np.moveaxis(c_b, norm_ax, -1)
     t_s = np.moveaxis(t_b, norm_ax, -1)
 
-    can_batch = (
-        kind in _STEP_AND_LINEAR_KINDS
-        and np.all(np.isfinite(x_s))
-        and (np.all(np.isfinite(coords)) if coords.ndim == 1 else np.all(np.isfinite(c_s)))
-        and (
-            assume_sorted
-            or (np.all(np.diff(coords) > 0) if coords.ndim == 1 else np.all(c_s[..., 1:] > c_s[..., :-1]))
-        )
-    )
-    if can_batch:
-        c_in = coords if coords.ndim == 1 else c_s
-        res_b = _interp1d_batched(
-            c_in,
-            x_s,
-            t_s,
-            kind=kind,
-            bounds_error=False,
-            fill_value=fill_value,
-            assume_sorted=True,
-        )
-        res_s = np.asarray(np.nan_to_num(res_b, copy=False, nan=fill))
+    batch_shape = c_s.shape[:-1]
+    b_size = int(np.prod(batch_shape)) if batch_shape else 1
+    if b_size == 0:
+        res_s = np.empty((*batch_shape, n_out), dtype=x.dtype)
     else:
-        batch_shape = c_s.shape[:-1]
-        b_size = int(np.prod(batch_shape)) if batch_shape else 1
-        if b_size == 0:
-            res_s = np.empty((*batch_shape, n_out), dtype=x.dtype)
-        else:
-            c_2d = c_s.reshape(b_size, n_in)
-            x_2d = x_s.reshape(b_size, n_in)
-            t_2d = t_s.reshape(b_size, n_out)
-            rows = [
-                _interp_slice(
-                    c_2d[i],
-                    x_2d[i],
-                    t_2d[i],
-                    kind=kind,
-                    fill_value=fill_value,
-                    assume_sorted=assume_sorted,
-                )
-                for i in range(b_size)
-            ]
-            res_s = np.stack(rows, axis=0).reshape(*batch_shape, n_out)
+        c_2d = c_s.reshape(b_size, n_in)
+        x_2d = x_s.reshape(b_size, n_in)
+        t_2d = t_s.reshape(b_size, n_out)
+        rows = [
+            _interp_slice(
+                c_2d[i],
+                x_2d[i],
+                t_2d[i],
+                kind=kind,
+                fill_value=fill_value,
+                assume_sorted=assume_sorted,
+            )
+            for i in range(b_size)
+        ]
+        res_s = np.stack(rows, axis=0).reshape(*batch_shape, n_out)
 
     return np.moveaxis(res_s, -1, norm_ax)
 
