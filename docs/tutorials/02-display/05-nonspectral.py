@@ -29,7 +29,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from IPython.display import HTML
 
-# sphinx_gallery_thumbnail_number = 5
+# sphinx_gallery_thumbnail_number = 6
 y, sr = librosa.loadx("trumpet")
 HTML(librosa.util.example_info("trumpet", html=True))
 
@@ -60,6 +60,24 @@ librosa.display.specshow(
 # The data here is unchanged - the only difference in the resulting plot is that the
 # vertical tick positions and corresponding labels have been shifted to match that
 # of the specified key.
+
+# %%
+# When analyzing harmony or key changes, it can also be helpful to arrange the 12 pitch classes
+# in ascending circle-of-fifths order rather than chromatic order, so that harmonically related
+# pitches appear adjacent.  Setting `y_axis='chroma_fifths'` permutes the 12 chroma rows into
+# circle-of-fifths order and labels all 12 pitch classes according to `key`.  The starting pitch
+# class at the bottom of the axis defaults to `'C'`, and can be rotated via `fifths_base`
+# (using either a pitch class name or chromatic note number).
+
+fig, ax = plt.subplots(figsize=(6, 4))
+librosa.display.specshow(
+    chroma,
+    y_axis="chroma_fifths",
+    x_axis="time",
+    key="F:dorian",
+    fifths_base="Ab",
+    ax=ax,
+)
 
 # %%
 # Tempograms

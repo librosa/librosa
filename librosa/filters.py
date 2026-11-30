@@ -21,7 +21,6 @@ from .core.convert import (
     mel_frequencies,
     midi_to_hz,
     note_to_hz,
-    note_to_midi,
 )
 from .core.intervals import interval_frequencies
 from .exceptions import (
@@ -1514,7 +1513,7 @@ def pitch_to_chroma(
     n_chroma: int = 12,
     fmin: _FloatLike_co | str | None = None,
     window: np.ndarray | None = None,
-    base: str | int = "C",
+    base: int | np.integer | str = "C",
     dtype: DTypeLike = np.float32,
 ) -> np.ndarray:
     """Construct a linear transformation matrix to map pitch/Constant-Q bins onto chroma bins.
@@ -1602,12 +1601,7 @@ def pitch_to_chroma(
     # What's the note number of the first bin?
     midi_0 = np.mod(hz_to_midi(fmin_), 12)
 
-    if isinstance(base, str):
-        base_midi = np.mod(note_to_midi(base), 12)
-    elif isinstance(base, (int, np.integer)):
-        base_midi = int(base) % 12
-    else:
-        raise ParameterTypeError(f"base={base} must be a string or integer")
+    base_midi = util._ensure_pitch_class(base, name="base")
 
     roll = int(np.round((midi_0 - base_midi) * (n_chroma / 12.0)))
 

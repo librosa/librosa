@@ -15,6 +15,7 @@ __all__ = [
     "AdaptiveWaveplot",
     "_AdaptiveWaveplotHandler",
     "ChromaFJSFormatter",
+    "ChromaFifthsFormatter",
     "ChromaFormatter",
     "ChromaSvaraFormatter",
     "colorbar_db",

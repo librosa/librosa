@@ -19,6 +19,7 @@ def test_public_api_surface():
         "FJSFormatter",
         "LogHzFormatter",
         "ChromaFormatter",
+        "ChromaFifthsFormatter",
         "ChromaSvaraFormatter",
         "ChromaFJSFormatter",
         "TonnetzFormatter",

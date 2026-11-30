@@ -72,6 +72,35 @@ def _ensure_hz(value: _FloatLike_co | str | None) -> float | None:
     return float(value)
 
 
+def _ensure_pitch_class(value: int | np.integer | str, *, name: str = "value") -> int:
+    """Normalize a pitch class name or chromatic note number into [0, 11].
+
+    Parameters
+    ----------
+    value : int or str
+        Pitch class name (e.g., ``'C'``, ``'F#'``, ``'Eb'``) or chromatic
+        integer note number (reduced modulo 12).
+    name : str, optional
+        Parameter name used in error messages.
+
+    Returns
+    -------
+    pitch_class : int
+        Normalized chromatic pitch class in ``[0, 11]``.
+    """
+    if isinstance(value, bool):
+        raise ParameterTypeError(f"{name}={value!r} must be a pitch class string or integer, not bool")
+    if isinstance(value, str):
+        if value == "":
+            raise ParameterValueError(f"{name} cannot be an empty string")
+        from ..core.convert import note_to_midi
+
+        return int(note_to_midi(value, round_midi=True)) % 12
+    if isinstance(value, (int, np.integer)):
+        return int(value) % 12
+    raise ParameterTypeError(f"{name}={value!r} must be a pitch class string or integer")
+
+
 # Constrain STFT block sizes to 256 KB
 MAX_MEM_BLOCK = 2**8 * 2**10
 

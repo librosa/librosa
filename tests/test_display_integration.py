@@ -8,7 +8,7 @@ from matplotlib.collections import PatchCollection, QuadMesh
 from matplotlib.ticker import ScalarFormatter
 
 import librosa
-from librosa.display.formatting import ChromaFormatter, NoteFormatter, TimeFormatter
+from librosa.display.formatting import ChromaFifthsFormatter, ChromaFormatter, NoteFormatter, TimeFormatter
 from librosa.display.signal import AdaptiveWaveplot
 
 
@@ -67,6 +67,24 @@ def test_pipeline_chroma_to_specshow(audio_data):
     assert ax.get_ylabel() == "Pitch class"
     assert isinstance(ax.yaxis.get_major_formatter(), ChromaFormatter)
     assert isinstance(ax.xaxis.get_major_formatter(), TimeFormatter)
+
+    plt.close(fig)
+
+
+@pytest.mark.filterwarnings("ignore:n_fft=1024 is too large")
+def test_pipeline_chroma_fifths_to_specshow(audio_data):
+    """Test feature.chroma_cqt -> display.specshow with ChromaFifths formatting."""
+    y, sr = audio_data
+    chroma = librosa.feature.chroma_cqt(y=y, sr=sr)
+
+    fig, ax = plt.subplots()
+    mesh = librosa.display.specshow(chroma, y_axis="chroma_fifths", x_axis="time", fifths_base="F", ax=ax)
+
+    assert isinstance(mesh, QuadMesh)
+    assert ax.get_ylabel() == "Pitch class"
+    assert isinstance(ax.yaxis.get_major_formatter(), ChromaFifthsFormatter)
+    assert isinstance(ax.xaxis.get_major_formatter(), TimeFormatter)
+    assert len(ax.get_yticks()) == 12
 
     plt.close(fig)
 
@@ -147,6 +165,7 @@ def test_display_namespace_fidelity():
         "NoteFormatter",
         "LogHzFormatter",
         "ChromaFormatter",
+        "ChromaFifthsFormatter",
         "TonnetzFormatter",
         "FJSFormatter",
         "AdaptiveWaveplot",
