@@ -879,6 +879,7 @@ def hybrid_tempogram(
             stacklevel=2,
         )
 
+    # DEPRECATED: simplify to explicit kind/fill_value kwargs once hybrid_tempogram(**kwargs) is removed in 2.0.0.
     interp_kwargs_dict: dict[str, Any] = dict(kwargs)
     interp_kwargs_dict["kind"] = kind
     interp_kwargs_dict["fill_value"] = fill_value

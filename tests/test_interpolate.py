@@ -277,9 +277,8 @@ def test_interp_slinear_deprecated_and_valid_kinds():
     ["linear", "slinear", "nearest", "nearest-up", "zero", "previous", "next", "quadratic", "cubic"],
 )
 @pytest.mark.parametrize("fill_value", [0.0, (-1.0, 2.0), np.nan, "extrapolate"])
-def test_internal_interp1d_kinds_and_fill(kind, fill_value):
+def test_internal_interp1d_kinds_and_fill(rng, kind, fill_value):
     x = np.linspace(0.0, 4.0, 9)
-    rng = np.random.default_rng(123)
     y = rng.standard_normal((2, 9, 3))
     x_new = np.array([-0.5, 0.0, 0.25, 0.5, 1.25, 2.0, 3.5, 4.0, 4.75])
 
@@ -553,6 +552,29 @@ def test_internal_interp1d_batched_coverage(rng):
     for k in empty_kinds:
         empty_out = _interp1d_batched(np.linspace(0, 1, 10), np.empty((0, 10)), np.empty((0, 5)), kind=k)
         assert empty_out.shape == (0, 5)
+
+    # Multi-chunk batch (b_size=128, m=512 > _MAX_MEM_BLOCK=256KB -> chunk_rows=64)
+    # Exercises both shared 1D x and unsorted multi-D x across chunk boundaries.
+    x_chunk_1d = rng.permutation(32).astype(np.float32)
+    y_chunk = rng.standard_normal((128, 32)).astype(np.float32)
+    xq_chunk = rng.uniform(-2.0, 33.0, size=(128, 512)).astype(np.float32)
+
+    got_chunk_1d = _interp1d_batched(x_chunk_1d, y_chunk, xq_chunk, kind="linear", bounds_error=False, fill_value=0.0)
+    ref_chunk_1d = scipy.interpolate.interp1d(
+        x_chunk_1d, y_chunk, axis=-1, kind="linear", bounds_error=False, fill_value=0.0
+    )
+    for row in (0, 63, 64, 127):
+        assert np.allclose(got_chunk_1d[row], ref_chunk_1d(xq_chunk[row])[row], rtol=1e-5, atol=1e-5)
+
+    x_chunk_md = np.vstack([rng.permutation(32).astype(np.float32) for _ in range(128)])
+    got_chunk_md = _interp1d_batched(
+        x_chunk_md, y_chunk, xq_chunk, kind="linear", bounds_error=False, fill_value="extrapolate"
+    )
+    for row in (0, 63, 64, 127):
+        ref_row = scipy.interpolate.interp1d(
+            x_chunk_md[row], y_chunk[row], kind="linear", bounds_error=False, fill_value="extrapolate"
+        )(xq_chunk[row])
+        assert np.allclose(got_chunk_md[row], ref_row, rtol=1e-4, atol=1e-4)
 
 
 def test_internal_interp1d_validation_and_caller_parity(rng):
