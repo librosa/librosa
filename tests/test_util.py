@@ -374,6 +374,13 @@ def test_match_intervals_nonstrict(int_from, int_to, matches):
     assert np.array_equal(matches, test_matches)
 
 
+def test_match_intervals_nonstrict_disjoint():
+    targets = np.asarray([[20, 21], [2, 3], [8, 9]])
+    queries = np.asarray([[0, 1], [6, 7], [10, 11], [18, 19], [25, 26]])
+    matches = librosa.util.match_intervals(queries, targets, strict=False)
+    np.testing.assert_array_equal(matches, [1, 2, 2, 0, 0])
+
+
 @pytest.mark.parametrize("dtype", [np.float32, np.float64, np.int32, np.int64])
 @pytest.mark.parametrize("strict", [False, True])
 @pytest.mark.parametrize(
