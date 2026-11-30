@@ -592,3 +592,113 @@ def test_internal_interp1d_validation_and_caller_parity(rng):
     rt = tf.inverted().transform_non_affine(tf.transform_non_affine(pts))
     assert np.allclose(rt[[0, 2]], pts[[0, 2]])
     assert np.isnan(rt[1, 1]) and np.isnan(rt[3, 1])
+
+
+def test_internal_interp1d_scipy_parity_gaps(rng):
+    # 1. kind="zero" on float32 preserves float32 (fixing SciPy's float64 spline upcast)
+    x_f32 = np.linspace(0.0, 4.0, 5, dtype=np.float32)
+    y_f32 = np.arange(5, dtype=np.float32)
+    xq_f32 = np.array([-0.5, 0.0, 1.5, 4.0, 4.5], dtype=np.float32)
+    got_zero = _interp1d(x_f32, y_f32, xq_f32, kind="zero", bounds_error=False, fill_value=-1.0)
+    ref_zero = scipy.interpolate.interp1d(x_f32, y_f32, kind="zero", bounds_error=False, fill_value=-1.0)(xq_f32)
+    assert got_zero.dtype == np.float32
+    assert np.allclose(got_zero, ref_zero)
+
+    # 2. Non-uniform grid extrapolation across all linear/step/spline modes
+    x_nu = np.array([0.0, 0.25, 1.5, 4.0, 10.0])
+    y_nu = np.array([1.0, 2.0, 0.5, 3.0, -2.0])
+    xq_nu = np.array([-2.0, -0.1, 0.0, 0.1, 1.0, 10.0, 12.5])
+    nu_kinds: tuple[_InterpKind, ...] = (
+        "linear",
+        "nearest",
+        "nearest-up",
+        "zero",
+        "previous",
+        "next",
+        "quadratic",
+        "cubic",
+    )
+    for k in nu_kinds:
+        got_nu = _interp1d(x_nu, y_nu, xq_nu, kind=k, fill_value="extrapolate")
+        ref_nu = scipy.interpolate.interp1d(x_nu, y_nu, kind=k, fill_value="extrapolate")(xq_nu)
+        assert np.allclose(got_nu, ref_nu, equal_nan=True)
+
+    # 3. 2-D x_new on 3-D y along axis=1 (tuple fill) and NaN in x_new for quadratic/cubic
+    y_3d = rng.standard_normal((2, 5, 3))
+    xq_2d = np.array([[-1.0, 0.5, 2.5], [1.5, 4.0, 5.5]])
+    middle_kinds: tuple[_InterpKind, ...] = ("linear", "nearest", "cubic")
+    for k in middle_kinds:
+        got_3d = _interp1d(x_nu, y_3d, xq_2d, axis=1, kind=k, bounds_error=False, fill_value=(-10.0, 10.0))
+        ref_3d = scipy.interpolate.interp1d(x_nu, y_3d, axis=1, kind=k, bounds_error=False, fill_value=(-10.0, 10.0))(
+            xq_2d
+        )
+        assert got_3d.shape == ref_3d.shape
+        assert np.allclose(got_3d, ref_3d)
+
+    spline_kinds: tuple[_InterpKind, ...] = ("quadratic", "cubic")
+    for k in spline_kinds:
+        xq_sp_nan = np.array([0.5, np.nan, 5.0])
+        got_sp_nan = _interp1d(x_nu, y_nu, xq_sp_nan, kind=k, bounds_error=False, fill_value=0.0)
+        ref_sp_nan = scipy.interpolate.interp1d(x_nu, y_nu, kind=k, bounds_error=False, fill_value=0.0)(xq_sp_nan)
+        assert np.allclose(got_sp_nan, ref_sp_nan, equal_nan=True)
+
+    # 4. Integer source coords with float32 y and x_new (phase_vocoder pattern)
+    x_int = np.arange(5)
+    xq_in = np.array([0.5, 1.5, 2.5], dtype=np.float32)
+    int_kinds: tuple[_InterpKind, ...] = ("linear", "nearest", "cubic")
+    for k in int_kinds:
+        got_int = _interp1d(x_int, y_f32, xq_in, kind=k)
+        ref_int = scipy.interpolate.interp1d(x_int, y_f32, kind=k)(xq_in)
+        assert got_int.dtype == ref_int.dtype
+        assert np.allclose(got_int, ref_int)
+
+    # 5. bounds_error=True above x[-1] and deprecated copy=True passthrough
+    with pytest.raises(ParameterValueError, match="outside the interpolation range"):
+        _interp1d(x_f32, y_f32, np.array([4.5], dtype=np.float32), bounds_error=True)
+    assert np.allclose(
+        _interp1d(x_f32, y_f32, xq_f32, kind="linear", bounds_error=False, fill_value=0.0, copy=True),
+        _interp1d(x_f32, y_f32, xq_f32, kind="linear", bounds_error=False, fill_value=0.0, copy=False),
+    )
+
+    # 6. Duplicate x parity across interior, triple, left-edge, and right-edge duplicates
+    dup_cases = [
+        (
+            np.array([0.0, 1.0, 1.0, 2.0, 3.0]),
+            np.array([10.0, 20.0, 30.0, 40.0, 50.0]),
+            np.array([-1.0, 0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0]),
+        ),
+        (
+            np.array([0.0, 1.0, 1.0, 1.0, 2.0]),
+            np.array([10.0, 20.0, 30.0, 40.0, 50.0]),
+            np.array([0.0, 0.5, 1.0, 1.5, 2.0]),
+        ),
+        (
+            np.array([1.0, 1.0, 2.0, 3.0]),
+            np.array([10.0, 20.0, 30.0, 40.0]),
+            np.array([0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5]),
+        ),
+        (
+            np.array([0.0, 1.0, 2.0, 2.0]),
+            np.array([10.0, 20.0, 30.0, 40.0]),
+            np.array([-0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5]),
+        ),
+    ]
+    step_dup_kinds: tuple[_InterpKind, ...] = ("nearest", "nearest-up", "previous", "next")
+    for x_d, y_d, xq_d in dup_cases:
+        for k in step_dup_kinds:
+            for fv in (-1.0, "extrapolate"):
+                got_d = _interp1d(x_d, y_d, xq_d, kind=k, bounds_error=False, fill_value=fv)
+                ref_d = scipy.interpolate.interp1d(x_d, y_d, kind=k, bounds_error=False, fill_value=fv)(xq_d)
+                assert np.allclose(got_d, ref_d, equal_nan=True)
+
+        # Linear with numeric fill matches SciPy/np.interp across all duplicate cases
+        got_lin = _interp1d(x_d, y_d, xq_d, kind="linear", bounds_error=False, fill_value=-1.0)
+        ref_lin = scipy.interpolate.interp1d(x_d, y_d, kind="linear", bounds_error=False, fill_value=-1.0)(xq_d)
+        assert np.allclose(got_lin, ref_lin, equal_nan=True)
+
+    # Interior duplicates under extrapolate remain self-consistent with numeric fill in-bounds
+    x_int_d, y_int_d, xq_int_d = dup_cases[0]
+    in_bounds = (xq_int_d >= x_int_d[0]) & (xq_int_d <= x_int_d[-1])
+    got_ext = _interp1d(x_int_d, y_int_d, xq_int_d, kind="linear", fill_value="extrapolate")
+    got_num = _interp1d(x_int_d, y_int_d, xq_int_d, kind="linear", bounds_error=False, fill_value=-1.0)
+    assert np.allclose(got_ext[in_bounds], got_num[in_bounds])

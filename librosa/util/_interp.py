@@ -55,7 +55,7 @@ def _searchsorted_side(kind: _InterpKind) -> Literal["left", "right"]:
     side : {'left', 'right'}
         Tie-breaking side matching ``scipy.interpolate.interp1d``.
     """
-    return "right" if kind in ("linear", "zero", "previous") else "left"
+    return "right" if kind in ("linear", "nearest-up", "zero", "previous") else "left"
 
 
 def _resolve_fill_value(
