@@ -18,6 +18,8 @@ from ..exceptions import (
 if TYPE_CHECKING:
     from typing import Any, Literal
 
+    import numpy.typing as npt
+
 __all__ = ["delta", "stack_memory"]
 
 
@@ -30,7 +32,7 @@ def delta(
     axis: int = -1,
     mode: Literal["interp", "nearest", "mirror", "constant", "wrap"] = "interp",
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     r"""Compute delta features: local estimate of the derivative of the input data along the selected axis.
 
     Delta features are computed Savitsky-Golay filtering.
@@ -130,12 +132,16 @@ def delta(
     kwargs.setdefault("polyorder", order)
     import scipy.signal
 
-    result: np.ndarray = scipy.signal.savgol_filter(data, width, deriv=order, axis=axis, mode=mode, **kwargs)
+    result: npt.NDArray[np.floating[Any]] = scipy.signal.savgol_filter(
+        data, width, deriv=order, axis=axis, mode=mode, **kwargs
+    )
     return result
 
 
 @cache(level=40)
-def stack_memory(data: np.ndarray, *, n_steps: int = 2, delay: int = 1, **kwargs: Any) -> np.ndarray:
+def stack_memory[ScalarT: np.generic](
+    data: npt.NDArray[ScalarT], *, n_steps: int = 2, delay: int = 1, **kwargs: Any
+) -> npt.NDArray[ScalarT]:
     """Short-term history embedding: concatenate an array with delayed copies of itself.
 
     Each column ``data[:, i]`` is mapped to::

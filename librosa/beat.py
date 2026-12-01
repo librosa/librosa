@@ -24,8 +24,6 @@ if TYPE_CHECKING:
     import numpy.typing as npt
     import scipy.stats
 
-    from ._typing import _Array1D
-
     type _BpmLike = float | np.floating[Any] | np.integer[Any] | npt.NDArray[np.floating[Any]]
 
     # Python 3.13 adds support for type parameter defaults (PEP 696).
@@ -474,14 +472,18 @@ def plp[FloatT: np.floating[Any]](
     """
     # Step 1: get the onset envelope
     if onset_envelope is None:
-        onset_envelope = onset.onset_strength(y=y, sr=sr, hop_length=hop_length, aggregate=np.median)
+        oenv: npt.NDArray[np.floating[Any]] = onset.onset_strength(
+            y=y, sr=sr, hop_length=hop_length, aggregate=np.median
+        )
+    else:
+        oenv = onset_envelope
 
     if tempo_min is not None and tempo_max is not None and tempo_max <= tempo_min:
         raise ParameterValueError(f"tempo_max={tempo_max} must be larger than tempo_min={tempo_min}")
 
     # Step 2: get the fourier tempogram
     ftgram = fourier_tempogram(
-        onset_envelope=onset_envelope,
+        onset_envelope=oenv,
         sr=sr,
         hop_length=hop_length,
         win_length=win_length,
@@ -510,7 +512,7 @@ def plp[FloatT: np.floating[Any]](
     ftgram /= util.tiny(ftgram) ** 0.5 + np.abs(ftgram.max(axis=-2, keepdims=True))
 
     # Step 5: invert the Fourier tempogram to get the pulse
-    pulse = core.istft(ftgram, hop_length=1, n_fft=win_length, length=onset_envelope.shape[-1])
+    pulse = core.istft(ftgram, hop_length=1, n_fft=win_length, length=oenv.shape[-1])
 
     # Step 6: retain only the positive part of the pulse cycle
     pulse = np.clip(pulse, 0, None, pulse)
@@ -521,7 +523,7 @@ def plp[FloatT: np.floating[Any]](
 
 def __beat_tracker(
     onset_envelope: np.ndarray, bpm: np.ndarray, frame_rate: float, tightness: float, trim: bool
-) -> _Array1D[np.bool]:
+) -> npt.NDArray[np.bool]:
     """Track beats in an onset strength envelope.
 
     Parameters

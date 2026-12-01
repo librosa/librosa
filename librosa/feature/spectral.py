@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import itertools
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection
     from typing import Any, Literal
 
-    from numpy.typing import DTypeLike
+    import numpy.typing as npt
 
     from .._typing import _DCTNorm, _DCTType, _FloatLike_co, _PadMode, _PadModeSTFT, _WindowSpec
 
@@ -63,7 +63,7 @@ def spectral_centroid(
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute the spectral centroid.
 
     Each frame of a magnitude spectrogram is normalized and treated as a
@@ -189,7 +189,7 @@ def spectral_centroid(
         freq = util.expand_to(freq, ndim=S.ndim, axes=-2)
 
     # Column-normalize S
-    centroid: np.ndarray = np.sum(freq * util.normalize(S, norm=1, axis=-2), axis=-2, keepdims=True)
+    centroid: npt.NDArray[np.floating[Any]] = np.sum(freq * util.normalize(S, norm=1, axis=-2), axis=-2, keepdims=True)
     return centroid
 
 
@@ -208,7 +208,7 @@ def spectral_bandwidth(
     centroid: np.ndarray | None = None,
     norm: bool = True,
     p: float = 2,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute p'th-order spectral bandwidth.
 
        The spectral bandwidth [#]_ at frame ``t`` is computed by::
@@ -350,7 +350,7 @@ def spectral_bandwidth(
     if norm:
         S = util.normalize(S, norm=1, axis=-2)
 
-    bw: np.ndarray = np.sum(S * deviation**p, axis=-2, keepdims=True) ** (1.0 / p)
+    bw: npt.NDArray[np.floating[Any]] = np.sum(S * deviation**p, axis=-2, keepdims=True) ** (1.0 / p)
     return bw
 
 
@@ -372,7 +372,7 @@ def spectral_contrast(
     ref: float | Callable = 1.0,
     top_db: float | None = 80.0,
     linear: bool = False,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute spectral contrast
 
     Each frame of a spectrogram ``S`` is divided into sub-bands.
@@ -552,7 +552,7 @@ def spectral_contrast(
         valley[..., k, :] = np.mean(sortedr[..., :idx, :], axis=-2)
         peak[..., k, :] = np.mean(sortedr[..., -idx:, :], axis=-2)
 
-    contrast: np.ndarray
+    contrast: npt.NDArray[np.floating[Any]]
     if linear:
         contrast = peak - valley
     else:
@@ -573,7 +573,7 @@ def spectral_rolloff(
     pad_mode: _PadModeSTFT = "constant",
     freq: np.ndarray | None = None,
     roll_percent: float = 0.85,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute roll-off frequency.
 
     The roll-off frequency is defined for each frame as the center frequency
@@ -714,7 +714,7 @@ def spectral_rolloff(
     ind = np.ones_like(total_energy)
     ind[total_energy < threshold] = np.nan
 
-    rolloff: np.ndarray = np.nanmin(ind * freq, axis=-2, keepdims=True)
+    rolloff: npt.NDArray[np.floating[Any]] = np.nanmin(ind * freq, axis=-2, keepdims=True)
     return rolloff
 
 
@@ -730,7 +730,7 @@ def spectral_flatness(
     pad_mode: _PadModeSTFT = "constant",
     amin: float = 1e-10,
     power: float = 2.0,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute spectral flatness
 
     Spectral flatness (or tonality coefficient) is a measure to
@@ -830,10 +830,11 @@ def spectral_flatness(
     S_thresh = np.maximum(amin, S**power)
     gmean = np.exp(np.mean(np.log(S_thresh), axis=-2, keepdims=True))
     amean = np.mean(S_thresh, axis=-2, keepdims=True)
-    flatness: np.ndarray = gmean / amean
+    flatness: npt.NDArray[np.floating[Any]] = gmean / amean
     return flatness
 
 
+@overload
 def rms(
     *,
     y: np.ndarray | None = None,
@@ -842,8 +843,40 @@ def rms(
     hop_length: int = 512,
     center: bool = True,
     pad_mode: _PadMode = "constant",
-    dtype: DTypeLike = np.float32,
-) -> np.ndarray:
+    dtype: type[np.float32] | np.dtype[np.float32] = np.float32,
+) -> npt.NDArray[np.float32]: ...
+@overload
+def rms[FloatT: np.floating[Any]](
+    *,
+    y: np.ndarray | None = None,
+    S: np.ndarray | None = None,
+    frame_length: int = 2048,
+    hop_length: int = 512,
+    center: bool = True,
+    pad_mode: _PadMode = "constant",
+    dtype: type[FloatT] | np.dtype[FloatT],
+) -> npt.NDArray[FloatT]: ...
+@overload
+def rms(
+    *,
+    y: np.ndarray | None = None,
+    S: np.ndarray | None = None,
+    frame_length: int = 2048,
+    hop_length: int = 512,
+    center: bool = True,
+    pad_mode: _PadMode = "constant",
+    dtype: npt.DTypeLike = np.float32,
+) -> npt.NDArray[np.floating[Any]]: ...
+def rms(
+    *,
+    y: np.ndarray | None = None,
+    S: np.ndarray | None = None,
+    frame_length: int = 2048,
+    hop_length: int = 512,
+    center: bool = True,
+    pad_mode: _PadMode = "constant",
+    dtype: npt.DTypeLike = np.float32,
+) -> npt.NDArray[np.floating[Any]]:
     """Compute root-mean-square (RMS) value for each frame.
 
     Input can be given either as a time series ``y`` or as a
@@ -943,7 +976,7 @@ def rms(
     else:
         raise ParameterValueError("Either `y` or `S` must be input.")
 
-    rms_result: np.ndarray = np.sqrt(power)
+    rms_result: npt.NDArray[np.floating[Any]] = np.sqrt(power)
     return rms_result
 
 
@@ -960,7 +993,7 @@ def poly_features(
     pad_mode: _PadModeSTFT = "constant",
     order: int = 1,
     freq: np.ndarray | None = None,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Get coefficients of fitting an nth-order polynomial to the columns of a spectrogram.
 
     Parameters
@@ -1119,7 +1152,7 @@ def zero_crossing_rate(
     hop_length: int = 512,
     center: bool = True,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute the zero-crossing rate of an audio time series.
 
     Parameters
@@ -1182,7 +1215,7 @@ def zero_crossing_rate(
 
     crossings = zero_crossings(y_framed, **kwargs)
 
-    zcrate: np.ndarray = np.mean(crossings, axis=-2, keepdims=True)
+    zcrate: npt.NDArray[np.floating[Any]] = np.mean(crossings, axis=-2, keepdims=True)
     return zcrate
 
 
@@ -1202,7 +1235,7 @@ def chroma_stft(
     tuning: float | None = None,
     n_chroma: int = 12,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute a chromagram from a waveform or power spectrogram.
 
     This implementation is derived from ``chromagram_E`` [#]_
@@ -1362,7 +1395,7 @@ def chroma_cqt(
     window: np.ndarray | None = None,
     bins_per_octave: int | None = 36,
     cqt_mode: str = "full",
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     r"""Constant-Q chromagram
 
     Parameters
@@ -1497,7 +1530,7 @@ def chroma_cens(
     norm: float | None = 2,
     win_len_smooth: int | None = 41,
     smoothing_window: _WindowSpec = "hann",
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     r"""Compute the chroma variant "Chroma Energy Normalized" (CENS)
 
     To compute CENS features, following steps are taken after obtaining chroma vectors
@@ -1641,7 +1674,7 @@ def chroma_vqt(
     n_octaves: int = 7,
     bins_per_octave: int = 12,
     gamma: float = 0,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     r"""Variable-Q chromagram
 
     This differs from CQT-based chroma by supporting non-equal temperament
@@ -1774,7 +1807,7 @@ def tonnetz(
     sr: float = 22050,
     chroma: np.ndarray | None = None,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute the tonal centroid features (tonnetz)
 
     This representation uses the method of [#]_ to project chroma features
@@ -1901,7 +1934,9 @@ def tonnetz(
     phi = R[:, np.newaxis] * np.cos(np.pi * V)
 
     # Do the transform to tonnetz
-    ton: np.ndarray = np.einsum("pc,...ci->...pi", phi, util.normalize(chroma, norm=1, axis=-2), optimize=True)
+    ton: npt.NDArray[np.floating[Any]] = np.einsum(
+        "pc,...ci->...pi", phi, util.normalize(chroma, norm=1, axis=-2), optimize=True
+    )
     return ton
 
 
@@ -1920,7 +1955,7 @@ def mfcc(
     ref: float | Callable = 1.0,
     top_db: float | None = 80.0,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Mel-frequency cepstral coefficients (MFCCs)
 
     Parameters
@@ -2096,7 +2131,7 @@ def mfcc(
 
     import scipy.fft
 
-    M: np.ndarray = scipy.fft.dct(S, axis=-2, type=dct_type, norm=norm)[..., :n_mfcc, :]
+    M: npt.NDArray[np.floating[Any]] = scipy.fft.dct(S, axis=-2, type=dct_type, norm=norm)[..., :n_mfcc, :]
 
     if lifter > 0:
         # shape lifter for broadcasting
@@ -2124,7 +2159,7 @@ def melspectrogram(
     pad_mode: _PadModeSTFT = "constant",
     power: float = 2.0,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute a mel-scaled spectrogram.
 
     If a spectrogram input ``S`` is provided, then it is mapped directly onto
@@ -2249,7 +2284,7 @@ def melspectrogram(
     # Build a Mel filter
     mel_basis = filters.mel(sr=sr, n_fft=n_fft, **kwargs)
 
-    melspec: np.ndarray = np.einsum("...ft,mf->...mt", S, mel_basis, optimize=True)
+    melspec: npt.NDArray[np.floating[Any]] = np.einsum("...ft,mf->...mt", S, mel_basis, optimize=True)
     return melspec
 
 
@@ -2272,7 +2307,7 @@ def logfrequency_spectrogram(
     filter_window: _WindowSpec = "triangle",
     norm: Literal["slaney"] | float | None = "slaney",
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute a logarithmic frequency spectrogram.
 
     Applies a logarithmic filterbank (`librosa.filters.logfrequency`)
@@ -2414,7 +2449,7 @@ def pitch_spectrogram(
     filter_window: _WindowSpec | None = None,
     norm: Literal["slaney"] | float | None = None,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute a musical pitch-anchored spectrogram.
 
     Groups spectral energy from an STFT or input spectrogram into discrete

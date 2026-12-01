@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 import scipy
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection
     from typing import Any, Literal
 
-    from numpy.typing import DTypeLike
+    import numpy.typing as npt
 
     from .._typing import (
         RNGLike,
@@ -53,7 +53,7 @@ def mel_to_stft(
     n_fft: int = 2048,
     power: float = 2.0,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Approximate STFT magnitude from a Mel power spectrogram.
 
     Parameters
@@ -147,6 +147,7 @@ def mel_to_stft(
     return inverse
 
 
+@overload
 def mel_to_audio(
     M: np.ndarray,
     *,
@@ -160,10 +161,63 @@ def mel_to_audio(
     power: float = 2.0,
     n_iter: int = 32,
     length: int | None = None,
-    dtype: DTypeLike = np.float32,
+    dtype: type[np.float32] | np.dtype[np.float32] = np.float32,
     rng: RNGLike | SeedLike | None = None,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.float32]: ...
+@overload
+def mel_to_audio[FloatT: np.floating[Any]](
+    M: np.ndarray,
+    *,
+    sr: float = 22050,
+    n_fft: int = 2048,
+    hop_length: int | None = None,
+    win_length: int | None = None,
+    window: _WindowSpec = "hann",
+    center: bool = True,
+    pad_mode: _PadModeSTFT = "constant",
+    power: float = 2.0,
+    n_iter: int = 32,
+    length: int | None = None,
+    dtype: type[FloatT] | np.dtype[FloatT],
+    rng: RNGLike | SeedLike | None = None,
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def mel_to_audio(
+    M: np.ndarray,
+    *,
+    sr: float = 22050,
+    n_fft: int = 2048,
+    hop_length: int | None = None,
+    win_length: int | None = None,
+    window: _WindowSpec = "hann",
+    center: bool = True,
+    pad_mode: _PadModeSTFT = "constant",
+    power: float = 2.0,
+    n_iter: int = 32,
+    length: int | None = None,
+    dtype: npt.DTypeLike = np.float32,
+    rng: RNGLike | SeedLike | None = None,
+    **kwargs: Any,
+) -> npt.NDArray[np.floating[Any]]: ...
+def mel_to_audio(
+    M: np.ndarray,
+    *,
+    sr: float = 22050,
+    n_fft: int = 2048,
+    hop_length: int | None = None,
+    win_length: int | None = None,
+    window: _WindowSpec = "hann",
+    center: bool = True,
+    pad_mode: _PadModeSTFT = "constant",
+    power: float = 2.0,
+    n_iter: int = 32,
+    length: int | None = None,
+    dtype: npt.DTypeLike = np.float32,
+    rng: RNGLike | SeedLike | None = None,
+    **kwargs: Any,
+) -> npt.NDArray[np.floating[Any]]:
     """Invert a mel power spectrogram to audio using Griffin-Lim.
 
     This is primarily a convenience wrapper for:
@@ -257,7 +311,7 @@ def mfcc_to_mel(
     norm: _DCTNorm | None = "ortho",
     ref: float = 1.0,
     lifter: float = 0,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Invert Mel-frequency cepstral coefficients to approximate a Mel power spectrogram.
 
     This inversion proceeds in two steps:
@@ -321,7 +375,7 @@ def mfcc_to_mel(
         raise ParameterValueError("MFCC to mel lifter must be a non-negative number.")
 
     logmel = scipy.fft.idct(mfcc, axis=-2, type=dct_type, norm=norm, n=n_mels)
-    melspec: np.ndarray = db_to_power(logmel, ref=ref)
+    melspec: npt.NDArray[np.floating[Any]] = db_to_power(logmel, ref=ref)
     return melspec
 
 
@@ -335,7 +389,7 @@ def mfcc_to_audio(
     lifter: float = 0,
     rng: RNGLike | SeedLike | None = None,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Convert Mel-frequency cepstral coefficients to a time-domain audio signal
 
     This function is primarily a convenience wrapper for the following steps:
@@ -434,7 +488,7 @@ def logfrequency_to_stft(
     filter_window: _WindowSpec = "triangle",
     norm: Literal["slaney"] | float | None = "slaney",
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Approximate STFT magnitude from a logarithmic frequency spectrogram.
 
     Parameters
@@ -544,6 +598,7 @@ def logfrequency_to_stft(
     return inverse
 
 
+@overload
 def logfrequency_to_audio(
     L: np.ndarray,
     *,
@@ -557,7 +612,7 @@ def logfrequency_to_audio(
     power: float = 2.0,
     n_iter: int = 32,
     length: int | None = None,
-    dtype: DTypeLike = np.float32,
+    dtype: type[np.float32] | np.dtype[np.float32] = np.float32,
     rng: RNGLike | SeedLike | None = None,
     n_bins: int | None = None,
     bins_per_octave: int = 12,
@@ -566,7 +621,78 @@ def logfrequency_to_audio(
     filter_window: _WindowSpec = "triangle",
     norm: Literal["slaney"] | float | None = "slaney",
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.float32]: ...
+@overload
+def logfrequency_to_audio[FloatT: np.floating[Any]](
+    L: np.ndarray,
+    *,
+    sr: float = 22050,
+    n_fft: int = 2048,
+    hop_length: int | None = None,
+    win_length: int | None = None,
+    window: _WindowSpec = "hann",
+    center: bool = True,
+    pad_mode: _PadModeSTFT = "constant",
+    power: float = 2.0,
+    n_iter: int = 32,
+    length: int | None = None,
+    dtype: type[FloatT] | np.dtype[FloatT],
+    rng: RNGLike | SeedLike | None = None,
+    n_bins: int | None = None,
+    bins_per_octave: int = 12,
+    fmin: _FloatLike_co | str | None = None,
+    tuning: float = 0.0,
+    filter_window: _WindowSpec = "triangle",
+    norm: Literal["slaney"] | float | None = "slaney",
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def logfrequency_to_audio(
+    L: np.ndarray,
+    *,
+    sr: float = 22050,
+    n_fft: int = 2048,
+    hop_length: int | None = None,
+    win_length: int | None = None,
+    window: _WindowSpec = "hann",
+    center: bool = True,
+    pad_mode: _PadModeSTFT = "constant",
+    power: float = 2.0,
+    n_iter: int = 32,
+    length: int | None = None,
+    dtype: npt.DTypeLike = np.float32,
+    rng: RNGLike | SeedLike | None = None,
+    n_bins: int | None = None,
+    bins_per_octave: int = 12,
+    fmin: _FloatLike_co | str | None = None,
+    tuning: float = 0.0,
+    filter_window: _WindowSpec = "triangle",
+    norm: Literal["slaney"] | float | None = "slaney",
+    **kwargs: Any,
+) -> npt.NDArray[np.floating[Any]]: ...
+def logfrequency_to_audio(
+    L: np.ndarray,
+    *,
+    sr: float = 22050,
+    n_fft: int = 2048,
+    hop_length: int | None = None,
+    win_length: int | None = None,
+    window: _WindowSpec = "hann",
+    center: bool = True,
+    pad_mode: _PadModeSTFT = "constant",
+    power: float = 2.0,
+    n_iter: int = 32,
+    length: int | None = None,
+    dtype: npt.DTypeLike = np.float32,
+    rng: RNGLike | SeedLike | None = None,
+    n_bins: int | None = None,
+    bins_per_octave: int = 12,
+    fmin: _FloatLike_co | str | None = None,
+    tuning: float = 0.0,
+    filter_window: _WindowSpec = "triangle",
+    norm: Literal["slaney"] | float | None = "slaney",
+    **kwargs: Any,
+) -> npt.NDArray[np.floating[Any]]:
     """Invert a logarithmic frequency spectrogram to audio using Griffin-Lim.
 
     This is primarily a convenience wrapper for:
@@ -676,7 +802,7 @@ def pitch_to_stft(
     filter_window: _WindowSpec | None = None,
     norm: Literal["slaney"] | float | None = None,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Approximate STFT magnitude from a musical pitch spectrogram.
 
     Parameters
@@ -759,6 +885,7 @@ def pitch_to_stft(
     return inverse
 
 
+@overload
 def pitch_to_audio(
     P: np.ndarray,
     *,
@@ -772,7 +899,7 @@ def pitch_to_audio(
     power: float = 2.0,
     n_iter: int = 32,
     length: int | None = None,
-    dtype: DTypeLike = np.float32,
+    dtype: type[np.float32] | np.dtype[np.float32] = np.float32,
     n_pitches: int | None = None,
     fmin: _FloatLike_co | str | None = None,
     intervals: str | Collection[float] = "equal",
@@ -781,7 +908,78 @@ def pitch_to_audio(
     filter_window: _WindowSpec | None = None,
     norm: Literal["slaney"] | float | None = None,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.float32]: ...
+@overload
+def pitch_to_audio[FloatT: np.floating[Any]](
+    P: np.ndarray,
+    *,
+    sr: float = 22050,
+    n_fft: int = 2048,
+    hop_length: int | None = None,
+    win_length: int | None = None,
+    window: _WindowSpec = "hann",
+    center: bool = True,
+    pad_mode: _PadModeSTFT = "constant",
+    power: float = 2.0,
+    n_iter: int = 32,
+    length: int | None = None,
+    dtype: type[FloatT] | np.dtype[FloatT],
+    n_pitches: int | None = None,
+    fmin: _FloatLike_co | str | None = None,
+    intervals: str | Collection[float] = "equal",
+    bins_per_octave: int = 12,
+    tuning: float = 0.0,
+    filter_window: _WindowSpec | None = None,
+    norm: Literal["slaney"] | float | None = None,
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def pitch_to_audio(
+    P: np.ndarray,
+    *,
+    sr: float = 22050,
+    n_fft: int = 2048,
+    hop_length: int | None = None,
+    win_length: int | None = None,
+    window: _WindowSpec = "hann",
+    center: bool = True,
+    pad_mode: _PadModeSTFT = "constant",
+    power: float = 2.0,
+    n_iter: int = 32,
+    length: int | None = None,
+    dtype: npt.DTypeLike = np.float32,
+    n_pitches: int | None = None,
+    fmin: _FloatLike_co | str | None = None,
+    intervals: str | Collection[float] = "equal",
+    bins_per_octave: int = 12,
+    tuning: float = 0.0,
+    filter_window: _WindowSpec | None = None,
+    norm: Literal["slaney"] | float | None = None,
+    **kwargs: Any,
+) -> npt.NDArray[np.floating[Any]]: ...
+def pitch_to_audio(
+    P: np.ndarray,
+    *,
+    sr: float = 22050,
+    n_fft: int = 2048,
+    hop_length: int | None = None,
+    win_length: int | None = None,
+    window: _WindowSpec = "hann",
+    center: bool = True,
+    pad_mode: _PadModeSTFT = "constant",
+    power: float = 2.0,
+    n_iter: int = 32,
+    length: int | None = None,
+    dtype: npt.DTypeLike = np.float32,
+    n_pitches: int | None = None,
+    fmin: _FloatLike_co | str | None = None,
+    intervals: str | Collection[float] = "equal",
+    bins_per_octave: int = 12,
+    tuning: float = 0.0,
+    filter_window: _WindowSpec | None = None,
+    norm: Literal["slaney"] | float | None = None,
+    **kwargs: Any,
+) -> npt.NDArray[np.floating[Any]]:
     """Invert a musical pitch spectrogram to audio using Griffin-Lim.
 
     This is primarily a convenience wrapper for:

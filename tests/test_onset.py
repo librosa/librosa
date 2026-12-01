@@ -14,8 +14,10 @@ with suppress(KeyError):
 
 
 import itertools
+from typing import Any, assert_type
 
 import numpy as np
+import numpy.typing as npt
 
 import librosa
 
@@ -632,3 +634,48 @@ def test_onset_strength_complex_dtypes_and_edge_cases(rng):
     res_nocenter = librosa.onset.onset_strength(S=S_short, lag=2, center=False)
     assert res_nocenter.shape == (3,)
     assert np.all(res_nocenter == 0.0)
+
+
+def test_onset_return_types(ysr):
+    y, sr = ysr
+    oenv = librosa.onset.onset_strength(y=y, sr=sr)
+    assert_type(oenv, npt.NDArray[np.floating[Any]])
+    assert np.issubdtype(oenv.dtype, np.floating)
+
+    oenv_multi = librosa.onset.onset_strength_multi(y=y, sr=sr)
+    assert_type(oenv_multi, npt.NDArray[np.floating[Any]])
+    assert np.issubdtype(oenv_multi.dtype, np.floating)
+
+    onsets_frames = librosa.onset.onset_detect(y=y, sr=sr)
+    assert_type(onsets_frames, npt.NDArray[np.int_])
+    assert onsets_frames.dtype == np.int_
+
+    onsets_samples = librosa.onset.onset_detect(y=y, sr=sr, units="samples")
+    assert_type(onsets_samples, npt.NDArray[np.int_])
+    assert onsets_samples.dtype == np.int_
+
+    onsets_time = librosa.onset.onset_detect(y=y, sr=sr, units="time")
+    assert_type(onsets_time, npt.NDArray[np.float64])
+    assert onsets_time.dtype == np.float64
+
+    onsets_dense = librosa.onset.onset_detect(y=y, sr=sr, sparse=False)
+    assert_type(onsets_dense, npt.NDArray[np.bool])
+    assert onsets_dense.dtype == np.bool_
+
+    dynamic_sparse: bool = True
+    onsets_dynamic = librosa.onset.onset_detect(y=y, sr=sr, sparse=dynamic_sparse)
+    assert_type(onsets_dynamic, npt.NDArray[np.int_ | np.float64 | np.bool])
+    assert onsets_dynamic.dtype == np.int_
+
+    backtracked = librosa.onset.onset_backtrack(onsets_frames, oenv)
+    assert_type(backtracked, npt.NDArray[np.int_])
+    assert backtracked.dtype == np.int_
+
+    tempo_est, beats = librosa.beat.beat_track(onset_envelope=oenv, sr=sr)
+    assert_type(tempo_est, float | npt.NDArray[np.float64])
+    assert_type(beats, npt.NDArray[np.int_])
+    assert beats.dtype == np.int_
+
+    pulse = librosa.beat.plp(onset_envelope=oenv, sr=sr, win_length=64)
+    assert_type(pulse, npt.NDArray[np.floating[Any]])
+    assert np.issubdtype(pulse.dtype, np.floating)

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import Any, Literal
 
+    import numpy.typing as npt
     import scipy
 
     from .._typing import _InterpKind, _WindowSpec
@@ -52,7 +53,7 @@ def tempogram(
     center: bool = True,
     window: _WindowSpec = "hann",
     norm: float | None = np.inf,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute the tempogram: local autocorrelation of the onset strength envelope. [#]_
 
     .. [#] Grosche, Peter, Meinard Müller, and Frank Kurth.
@@ -240,7 +241,7 @@ def fourier_tempogram(
     win_length: int = 384,
     center: bool = True,
     window: _WindowSpec = "hann",
-) -> np.ndarray:
+) -> npt.NDArray[np.complexfloating[Any, Any]]:
     """Compute the Fourier tempogram: the short-time Fourier transform of the onset strength envelope. [#]_
 
     .. [#] Grosche, Peter, Meinard Müller, and Frank Kurth.
@@ -349,7 +350,7 @@ def tempo(
     max_tempo: float | None = 320.0,
     aggregate: Callable[..., Any] | None = np.mean,
     prior: scipy.stats.rv_continuous | None = None,
-) -> np.ndarray:
+) -> npt.NDArray[np.float64]:
     """Estimate the tempo (beats per minute)
 
     Parameters
@@ -538,10 +539,56 @@ def tempo(
     # Using log1p here for numerical stability
     best_period = np.argmax(np.log1p(1e6 * tg) + logprior, axis=-2)
 
-    tempo_est: np.ndarray = np.take(bpms, best_period)
+    tempo_est: npt.NDArray[np.float64] = np.take(bpms, best_period)
     return tempo_est
 
 
+@overload
+def tempogram_ratio(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    tg: npt.NDArray[np.floating[Any] | np.integer[Any]] | None = None,
+    bpm: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    start_bpm: float = 120,
+    std_bpm: float = 1.0,
+    max_tempo: float | None = 320.0,
+    freqs: np.ndarray | None = None,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = None,
+    prior: scipy.stats.rv_continuous | None = None,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+    norm: float | None = np.inf,
+) -> npt.NDArray[np.floating[Any]]: ...
+@overload
+def tempogram_ratio(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    tg: npt.NDArray[np.complexfloating[Any, Any]],
+    bpm: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    start_bpm: float = 120,
+    std_bpm: float = 1.0,
+    max_tempo: float | None = 320.0,
+    freqs: np.ndarray | None = None,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = None,
+    prior: scipy.stats.rv_continuous | None = None,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+    norm: float | None = np.inf,
+) -> npt.NDArray[np.complexfloating[Any, Any]]: ...
 @cache(level=40)
 def tempogram_ratio(
     *,
@@ -564,7 +611,7 @@ def tempogram_ratio(
     kind: _InterpKind = "linear",
     fill_value: float = 0,
     norm: float | None = np.inf,
-) -> np.ndarray:
+) -> npt.NDArray[np.inexact[Any]]:
     """Tempogram ratio features, also known as spectral rhythm patterns. [1]_
 
     This function summarizes the energy at metrically important multiples
@@ -743,7 +790,7 @@ def tempogram_ratio(
     tgr = f0_harmonics(tg, freqs=freqs, f0=bpm, harmonics=factors, kind=kind, fill_value=fill_value)
 
     if aggregate is not None:
-        return aggregate(tgr, axis=-1)  # type: ignore
+        return aggregate(tgr, axis=-1)  # type: ignore[no-any-return]
 
     return tgr
 
@@ -761,7 +808,7 @@ def hybrid_tempogram(
     kind: _InterpKind = "linear",
     fill_value: float | tuple[float, float] | Literal["extrapolate"] = 0.0,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute a hybrid tempogram.
 
     This function computes a hybrid representation by combining the
@@ -940,6 +987,26 @@ def hybrid_tempogram(
     return np.asarray(hybrid)
 
 
+@overload
+def metrogram(
+    *,
+    tg: npt.NDArray[np.floating[Any] | np.integer[Any]],
+    freqs: np.ndarray,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = np.sum,
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+) -> npt.NDArray[np.floating[Any]]: ...
+@overload
+def metrogram(
+    *,
+    tg: npt.NDArray[np.complexfloating[Any, Any]],
+    freqs: np.ndarray,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = np.sum,
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+) -> npt.NDArray[np.complexfloating[Any, Any]]: ...
 @cache(level=40)
 def metrogram(
     *,
@@ -949,7 +1016,7 @@ def metrogram(
     aggregate: Callable[..., Any] | None = np.sum,
     kind: _InterpKind = "linear",
     fill_value: float = 0,
-) -> np.ndarray:
+) -> npt.NDArray[np.inexact[Any]]:
     """Metrogram Transform. [1]_
 
     This function summarizes the presence of rhythmic ratios in a tempogram. For example, a tempogram with two
@@ -1053,10 +1120,10 @@ def metrogram(
 
     tg_interp = interp_harmonics(tg, freqs=freqs, harmonics=factors, kind=kind, fill_value=fill_value, axis=-2)
 
-    product: np.ndarray = tg_interp * np.expand_dims(tg, axis=-3)
+    product: npt.NDArray[np.inexact[Any]] = tg_interp * np.expand_dims(tg, axis=-3)
 
     if aggregate is not None:
-        product_agg: np.ndarray = aggregate(product, axis=-2)
+        product_agg: npt.NDArray[np.inexact[Any]] = aggregate(product, axis=-2)
         return product_agg
 
     return product
