@@ -316,18 +316,42 @@ def beat_track(
     return (bpm, beats)
 
 
-@cache(level=30)
-def plp[FloatT: np.floating = Any](
+@overload
+def plp[FloatT: np.floating](
     *,
-    y: npt.NDArray[FloatT] | None = None,
+    y: np.ndarray | None = None,
     sr: float = 22050,
-    onset_envelope: npt.NDArray[FloatT] | None = None,
+    onset_envelope: npt.NDArray[FloatT],
     hop_length: int = 512,
     win_length: int = 384,
     tempo_min: float | None = 30,
     tempo_max: float | None = 300,
     prior: scipy.stats.rv_continuous | None = None,
-) -> npt.NDArray[FloatT]:
+) -> npt.NDArray[FloatT]: ...
+@overload
+def plp[FloatT: np.floating](
+    *,
+    y: npt.NDArray[FloatT],
+    sr: float = 22050,
+    onset_envelope: None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    tempo_min: float | None = 30,
+    tempo_max: float | None = 300,
+    prior: scipy.stats.rv_continuous | None = None,
+) -> npt.NDArray[FloatT]: ...
+@cache(level=30)
+def plp(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    tempo_min: float | None = 30,
+    tempo_max: float | None = 300,
+    prior: scipy.stats.rv_continuous | None = None,
+) -> np.ndarray:
     """Predominant local pulse (PLP) estimation. [#]_
 
     The PLP method analyzes the onset strength envelope in the frequency domain

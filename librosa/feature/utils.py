@@ -52,7 +52,7 @@ def delta(
     axis: int = -1,
     mode: Literal["interp", "nearest", "mirror", "constant", "wrap"] = "interp",
     **kwargs: Any,
-) -> npt.NDArray[Any]: ...
+) -> np.ndarray: ...
 @cache(level=40)
 def delta(
     data: np.ndarray,

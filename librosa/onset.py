@@ -93,7 +93,7 @@ def onset_detect(
     normalize: bool = True,
     sparse: bool = True,
     **kwargs: Any,
-) -> npt.NDArray[Any]: ...
+) -> np.ndarray: ...
 def onset_detect(
     *,
     y: np.ndarray | None = None,
@@ -106,7 +106,7 @@ def onset_detect(
     normalize: bool = True,
     sparse: bool = True,
     **kwargs: Any,
-) -> npt.NDArray[Any]:
+) -> np.ndarray:
     """Locate note onset events by picking peaks in an onset strength envelope.
 
     The `peak_pick` parameters were chosen by large-scale hyper-parameter
@@ -309,9 +309,27 @@ def onset_strength(
 @overload
 def onset_strength[FloatT: np.floating](
     *,
-    y: npt.NDArray[FloatT] | None = None,
+    y: np.ndarray | None = None,
     sr: float = 22050,
-    S: npt.NDArray[FloatT] | None = None,
+    S: npt.NDArray[FloatT],
+    lag: int = 1,
+    max_size: int = 1,
+    S_ref: np.ndarray | None = None,
+    detrend: Literal[False] = False,
+    center: bool = True,
+    feature: None = None,
+    aggregate: Callable | bool | None = None,
+    top_db: float | None = 80.0,
+    mode: Literal["flux", "complex"] | None = None,
+    ref: np.ndarray | Deprecated | None = Deprecated(),
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def onset_strength[FloatT: np.floating](
+    *,
+    y: npt.NDArray[FloatT],
+    sr: float = 22050,
+    S: None = None,
     lag: int = 1,
     max_size: int = 1,
     S_ref: np.ndarray | None = None,
@@ -327,7 +345,7 @@ def onset_strength[FloatT: np.floating](
 @overload
 def onset_strength(
     *,
-    y: None = None,
+    y: np.ndarray | None = None,
     sr: float = 22050,
     S: npt.NDArray[np.complex64],
     lag: int = 1,
@@ -345,7 +363,7 @@ def onset_strength(
 @overload
 def onset_strength(
     *,
-    y: None = None,
+    y: np.ndarray | None = None,
     sr: float = 22050,
     S: npt.NDArray[np.complex128],
     lag: int = 1,
@@ -377,7 +395,7 @@ def onset_strength(
     mode: Literal["flux", "complex"] | None = None,
     ref: np.ndarray | Deprecated | None = Deprecated(),
     **kwargs: Any,
-) -> npt.NDArray[Any]: ...
+) -> np.ndarray: ...
 def onset_strength(
     *,
     y: np.ndarray | None = None,
@@ -738,9 +756,30 @@ def onset_strength_multi(
 @overload
 def onset_strength_multi[FloatT: np.floating](
     *,
-    y: npt.NDArray[FloatT] | None = None,
+    y: np.ndarray | None = None,
     sr: float = 22050,
-    S: npt.NDArray[FloatT] | None = None,
+    S: npt.NDArray[FloatT],
+    n_fft: int = 2048,
+    hop_length: int = 512,
+    lag: int = 1,
+    max_size: int = 1,
+    S_ref: np.ndarray | None = None,
+    detrend: Literal[False] = False,
+    center: bool = True,
+    feature: None = None,
+    aggregate: Callable | bool | None = None,
+    channels: Sequence[int] | Sequence[slice] | None = None,
+    top_db: float | None = 80.0,
+    mode: Literal["flux", "complex"] | None = None,
+    ref: np.ndarray | Deprecated | None = Deprecated(),
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def onset_strength_multi[FloatT: np.floating](
+    *,
+    y: npt.NDArray[FloatT],
+    sr: float = 22050,
+    S: None = None,
     n_fft: int = 2048,
     hop_length: int = 512,
     lag: int = 1,
@@ -759,7 +798,7 @@ def onset_strength_multi[FloatT: np.floating](
 @overload
 def onset_strength_multi(
     *,
-    y: None = None,
+    y: np.ndarray | None = None,
     sr: float = 22050,
     S: npt.NDArray[np.complex64],
     n_fft: int = 2048,
@@ -780,7 +819,7 @@ def onset_strength_multi(
 @overload
 def onset_strength_multi(
     *,
-    y: None = None,
+    y: np.ndarray | None = None,
     sr: float = 22050,
     S: npt.NDArray[np.complex128],
     n_fft: int = 2048,
@@ -818,7 +857,7 @@ def onset_strength_multi(
     mode: Literal["flux", "complex"] | None = None,
     ref: np.ndarray | Deprecated | None = Deprecated(),
     **kwargs: Any,
-) -> npt.NDArray[Any]: ...
+) -> np.ndarray: ...
 @cache(level=30)
 def onset_strength_multi(
     *,

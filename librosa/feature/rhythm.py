@@ -232,11 +232,11 @@ def tempogram(
 
 
 @overload
-def fourier_tempogram(
+def fourier_tempogram(  # type: ignore[overload-overlap]
     *,
-    y: npt.NDArray[np.float32] | None = None,
+    y: np.ndarray | None = None,
     sr: float = 22050,
-    onset_envelope: npt.NDArray[np.float32] | None = None,
+    onset_envelope: npt.NDArray[np.float32],
     hop_length: int = 512,
     win_length: int = 384,
     center: bool = True,
@@ -245,9 +245,31 @@ def fourier_tempogram(
 @overload
 def fourier_tempogram(
     *,
-    y: npt.NDArray[np.float64] | None = None,
+    y: np.ndarray | None = None,
     sr: float = 22050,
-    onset_envelope: npt.NDArray[np.float64] | None = None,
+    onset_envelope: npt.NDArray[np.float64],
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+) -> npt.NDArray[np.complex128]: ...
+@overload
+def fourier_tempogram(  # type: ignore[overload-overlap]
+    *,
+    y: npt.NDArray[np.float32],
+    sr: float = 22050,
+    onset_envelope: None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+) -> npt.NDArray[np.complex64]: ...
+@overload
+def fourier_tempogram(
+    *,
+    y: npt.NDArray[np.float64],
+    sr: float = 22050,
+    onset_envelope: None = None,
     hop_length: int = 512,
     win_length: int = 384,
     center: bool = True,
@@ -263,7 +285,7 @@ def fourier_tempogram(
     win_length: int = 384,
     center: bool = True,
     window: _WindowSpec = "hann",
-) -> npt.NDArray[Any]: ...
+) -> np.ndarray: ...
 @cache(level=30)
 def fourier_tempogram(
     *,
@@ -644,7 +666,7 @@ def tempogram_ratio(
     kind: _InterpKind = "linear",
     fill_value: float = 0,
     norm: float | None = np.inf,
-) -> npt.NDArray[Any]: ...
+) -> np.ndarray: ...
 @cache(level=40)
 def tempogram_ratio(
     *,
@@ -1072,7 +1094,7 @@ def metrogram(
     aggregate: Callable[..., Any] | None = np.sum,
     kind: _InterpKind = "linear",
     fill_value: float = 0,
-) -> npt.NDArray[Any]: ...
+) -> np.ndarray: ...
 @cache(level=40)
 def metrogram(
     *,
