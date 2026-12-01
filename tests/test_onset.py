@@ -632,3 +632,19 @@ def test_onset_strength_complex_dtypes_and_edge_cases(rng):
     res_nocenter = librosa.onset.onset_strength(S=S_short, lag=2, center=False)
     assert res_nocenter.shape == (3,)
     assert np.all(res_nocenter == 0.0)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_onset_strength_detrend_dtype(dtype, rng):
+    # regression: the detrend filter coefficients were built in float64, which
+    # promoted a float32 onset envelope to float64 (see #2151)
+    S = np.abs(rng.standard_normal(size=(128, 200))).astype(dtype)
+    oenv = librosa.onset.onset_strength(S=S, detrend=True)
+    assert oenv.dtype == dtype
+
+
+def test_onset_strength_detrend_float32_matches_float64(rng):
+    S = np.abs(rng.standard_normal(size=(128, 400)))
+    oenv64 = librosa.onset.onset_strength(S=S, detrend=True)
+    oenv32 = librosa.onset.onset_strength(S=S.astype(np.float32), detrend=True)
+    np.testing.assert_allclose(oenv32, oenv64, rtol=1e-4, atol=1e-4 * np.abs(oenv64).max())

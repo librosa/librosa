@@ -1256,6 +1256,76 @@ def test_hybrid_tempogram():
     assert htg_multi.shape == (5, len(freqs), htg.shape[-1]), "Multi-channel shape mismatch"
 
 
+# -- dtype preservation (see #2151) -------------------------------------------
+#
+# These features internally construct helper arrays (transform matrices,
+# analysis windows, frequency grids, filter coefficients) in float64, which
+# silently promoted float32 inputs.  Each of them now builds its helpers at
+# the precision of the input.
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_zero_crossing_rate_dtype(dtype, rng):
+    y = rng.standard_normal(size=4096).astype(dtype)
+    zcr = librosa.feature.zero_crossing_rate(y)
+    assert zcr.dtype == dtype
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_tonnetz_dtype(dtype, rng):
+    chroma = np.abs(rng.standard_normal(size=(12, 10))).astype(dtype)
+    assert librosa.feature.tonnetz(chroma=chroma).dtype == dtype
+
+
+def test_tonnetz_integer_chroma_is_floating(rng):
+    chroma = rng.integers(0, 3, size=(12, 10))
+    assert librosa.feature.tonnetz(chroma=chroma).dtype.kind == "f"
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_tempogram_dtype(dtype, rng):
+    odf = np.abs(rng.standard_normal(size=2048)).astype(dtype)
+    assert librosa.feature.tempogram(onset_envelope=odf).dtype == dtype
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_metrogram_dtype(dtype, rng):
+    # drop the first (0-lag, infinite BPM) bin to avoid nans
+    freqs = librosa.tempo_frequencies(64)[1:].astype(dtype)
+    tg = np.abs(rng.standard_normal(size=(freqs.size, 10))).astype(dtype)
+    assert librosa.feature.metrogram(tg=tg, freqs=freqs).dtype == dtype
+
+
+def test_metrogram_integer_tg_is_floating(rng):
+    freqs = librosa.tempo_frequencies(64)[1:].astype(np.float32)
+    tg = rng.integers(0, 5, size=(freqs.size, 10))
+    assert librosa.feature.metrogram(tg=tg, freqs=freqs).dtype.kind == "f"
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_metrogram_complex_dtype(dtype, rng):
+    freqs = librosa.tempo_frequencies(64)[1:].astype(np.float32)
+    tg = (rng.standard_normal(size=(freqs.size, 10)) + 1j * rng.standard_normal(size=(freqs.size, 10))).astype(dtype)
+    assert librosa.feature.metrogram(tg=tg, freqs=freqs).dtype == dtype
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_hybrid_tempogram_dtype(dtype, rng):
+    odf = np.abs(rng.standard_normal(size=1024)).astype(dtype)
+    htg = librosa.feature.hybrid_tempogram(onset_envelope=odf, win_length=256)
+    assert htg.dtype == dtype
+
+
+def test_hybrid_tempogram_float32_agreement(rng):
+    odf = np.abs(rng.standard_normal(size=1024))
+    htg64 = librosa.feature.hybrid_tempogram(onset_envelope=odf, win_length=256)
+    htg32 = librosa.feature.hybrid_tempogram(onset_envelope=odf.astype(np.float32), win_length=256)
+    # float32 interpolation through the hybrid grid agrees to well within
+    # float32 precision on the bins that carry any energy
+    scale = np.abs(htg64).max()
+    np.testing.assert_allclose(htg32, htg64, rtol=1e-3, atol=1e-3 * scale)
+
+
 # -- top_db passthrough (see #2094) -------------------------------------------
 #
 # power_to_db reduces the peak over the whole array, time axis included, so a

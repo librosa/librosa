@@ -1182,7 +1182,7 @@ def zero_crossing_rate(
 
     crossings = zero_crossings(y_framed, **kwargs)
 
-    zcrate: np.ndarray = np.mean(crossings, axis=-2, keepdims=True)
+    zcrate: np.ndarray = np.mean(crossings, axis=-2, keepdims=True, dtype=y.dtype)
     return zcrate
 
 
@@ -1886,17 +1886,21 @@ def tonnetz(
     if chroma is None:
         chroma = chroma_cqt(y=y, sr=sr, **kwargs)
 
-    # Generate Transformation matrix
-    dim_map = np.linspace(0, 12, num=chroma.shape[-2], endpoint=False)
+    # Build the transform at the precision of the input so that a float32
+    # chromagram does not get promoted (integer inputs still get a float type)
+    dtype = np.result_type(chroma.dtype, np.float32)
 
-    scale = np.asarray([7.0 / 6, 7.0 / 6, 3.0 / 2, 3.0 / 2, 2.0 / 3, 2.0 / 3])
+    # Generate Transformation matrix
+    dim_map = np.linspace(0, 12, num=chroma.shape[-2], endpoint=False, dtype=dtype)
+
+    scale = np.asarray([7.0 / 6, 7.0 / 6, 3.0 / 2, 3.0 / 2, 2.0 / 3, 2.0 / 3], dtype=dtype)
 
     V = np.multiply.outer(scale, dim_map)
 
     # Even rows compute sin()
     V[::2] -= 0.5
 
-    R = np.array([1, 1, 1, 1, 0.5, 0.5])  # Fifths  # Minor  # Major
+    R = np.asarray([1, 1, 1, 1, 0.5, 0.5], dtype=dtype)  # Fifths  # Minor  # Major
 
     phi = R[:, np.newaxis] * np.cos(np.pi * V)
 

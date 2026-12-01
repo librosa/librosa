@@ -862,7 +862,11 @@ def onset_strength_multi(
     if detrend:
         import scipy.signal
 
-        onset_env = scipy.signal.lfilter([1.0, -1.0], [1.0, -0.99], onset_env, axis=-1)
+        # construct the filter coefficients at the precision of the input so
+        # that a float32 envelope is not promoted to float64
+        b = np.asarray([1.0, -1.0], dtype=onset_env.dtype)
+        a = np.asarray([1.0, -0.99], dtype=onset_env.dtype)
+        onset_env = scipy.signal.lfilter(b, a, onset_env, axis=-1)
 
     # Trim to match the input duration
     if center:
