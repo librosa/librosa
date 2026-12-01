@@ -317,7 +317,7 @@ def beat_track(
 
 
 @cache(level=30)
-def plp[FloatT: np.floating[Any]](
+def plp[FloatT: np.floating = Any](
     *,
     y: npt.NDArray[FloatT] | None = None,
     sr: float = 22050,
@@ -472,18 +472,14 @@ def plp[FloatT: np.floating[Any]](
     """
     # Step 1: get the onset envelope
     if onset_envelope is None:
-        oenv: npt.NDArray[np.floating[Any]] = onset.onset_strength(
-            y=y, sr=sr, hop_length=hop_length, aggregate=np.median
-        )
-    else:
-        oenv = onset_envelope
+        onset_envelope = onset.onset_strength(y=y, sr=sr, hop_length=hop_length, aggregate=np.median)
 
     if tempo_min is not None and tempo_max is not None and tempo_max <= tempo_min:
         raise ParameterValueError(f"tempo_max={tempo_max} must be larger than tempo_min={tempo_min}")
 
     # Step 2: get the fourier tempogram
     ftgram = fourier_tempogram(
-        onset_envelope=oenv,
+        onset_envelope=onset_envelope,
         sr=sr,
         hop_length=hop_length,
         win_length=win_length,
@@ -512,7 +508,7 @@ def plp[FloatT: np.floating[Any]](
     ftgram /= util.tiny(ftgram) ** 0.5 + np.abs(ftgram.max(axis=-2, keepdims=True))
 
     # Step 5: invert the Fourier tempogram to get the pulse
-    pulse = core.istft(ftgram, hop_length=1, n_fft=win_length, length=oenv.shape[-1])
+    pulse = core.istft(ftgram, hop_length=1, n_fft=win_length, length=onset_envelope.shape[-1])
 
     # Step 6: retain only the positive part of the pulse cycle
     pulse = np.clip(pulse, 0, None, pulse)

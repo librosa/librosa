@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 from numba import jit
@@ -23,6 +23,36 @@ if TYPE_CHECKING:
 __all__ = ["delta", "stack_memory"]
 
 
+@overload
+def delta[FloatT: np.floating](
+    data: npt.NDArray[FloatT],
+    *,
+    width: int = 9,
+    order: int = 1,
+    axis: int = -1,
+    mode: Literal["interp", "nearest", "mirror", "constant", "wrap"] = "interp",
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def delta(
+    data: npt.NDArray[np.integer],
+    *,
+    width: int = 9,
+    order: int = 1,
+    axis: int = -1,
+    mode: Literal["interp", "nearest", "mirror", "constant", "wrap"] = "interp",
+    **kwargs: Any,
+) -> npt.NDArray[np.float64]: ...
+@overload
+def delta(
+    data: np.ndarray,
+    *,
+    width: int = 9,
+    order: int = 1,
+    axis: int = -1,
+    mode: Literal["interp", "nearest", "mirror", "constant", "wrap"] = "interp",
+    **kwargs: Any,
+) -> npt.NDArray[Any]: ...
 @cache(level=40)
 def delta(
     data: np.ndarray,
@@ -32,7 +62,7 @@ def delta(
     axis: int = -1,
     mode: Literal["interp", "nearest", "mirror", "constant", "wrap"] = "interp",
     **kwargs: Any,
-) -> npt.NDArray[np.floating[Any]]:
+) -> np.ndarray:
     r"""Compute delta features: local estimate of the derivative of the input data along the selected axis.
 
     Delta features are computed Savitsky-Golay filtering.
@@ -132,9 +162,7 @@ def delta(
     kwargs.setdefault("polyorder", order)
     import scipy.signal
 
-    result: npt.NDArray[np.floating[Any]] = scipy.signal.savgol_filter(
-        data, width, deriv=order, axis=axis, mode=mode, **kwargs
-    )
+    result: np.ndarray = scipy.signal.savgol_filter(data, width, deriv=order, axis=axis, mode=mode, **kwargs)
     return result
 
 

@@ -53,7 +53,7 @@ def tempogram(
     center: bool = True,
     window: _WindowSpec = "hann",
     norm: float | None = np.inf,
-) -> npt.NDArray[np.floating[Any]]:
+) -> npt.NDArray[np.float64]:
     """Compute the tempogram: local autocorrelation of the onset strength envelope. [#]_
 
     .. [#] Grosche, Peter, Meinard Müller, and Frank Kurth.
@@ -231,6 +231,39 @@ def tempogram(
     return util.normalize(autocorrelate(odf_frame * ac_window, axis=-2), norm=norm, axis=-2)
 
 
+@overload
+def fourier_tempogram(
+    *,
+    y: npt.NDArray[np.float32] | None = None,
+    sr: float = 22050,
+    onset_envelope: npt.NDArray[np.float32] | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+) -> npt.NDArray[np.complex64]: ...
+@overload
+def fourier_tempogram(
+    *,
+    y: npt.NDArray[np.float64] | None = None,
+    sr: float = 22050,
+    onset_envelope: npt.NDArray[np.float64] | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+) -> npt.NDArray[np.complex128]: ...
+@overload
+def fourier_tempogram(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+) -> npt.NDArray[Any]: ...
 @cache(level=30)
 def fourier_tempogram(
     *,
@@ -241,7 +274,7 @@ def fourier_tempogram(
     win_length: int = 384,
     center: bool = True,
     window: _WindowSpec = "hann",
-) -> npt.NDArray[np.complexfloating[Any, Any]]:
+) -> np.ndarray:
     """Compute the Fourier tempogram: the short-time Fourier transform of the onset strength envelope. [#]_
 
     .. [#] Grosche, Peter, Meinard Müller, and Frank Kurth.
@@ -549,7 +582,7 @@ def tempogram_ratio(
     y: np.ndarray | None = None,
     sr: float = 22050,
     onset_envelope: np.ndarray | None = None,
-    tg: npt.NDArray[np.floating[Any] | np.integer[Any]] | None = None,
+    tg: npt.NDArray[np.floating | np.integer] | None = None,
     bpm: np.ndarray | None = None,
     hop_length: int = 512,
     win_length: int = 384,
@@ -565,14 +598,14 @@ def tempogram_ratio(
     kind: _InterpKind = "linear",
     fill_value: float = 0,
     norm: float | None = np.inf,
-) -> npt.NDArray[np.floating[Any]]: ...
+) -> npt.NDArray[np.float64]: ...
 @overload
 def tempogram_ratio(
     *,
     y: np.ndarray | None = None,
     sr: float = 22050,
     onset_envelope: np.ndarray | None = None,
-    tg: npt.NDArray[np.complexfloating[Any, Any]],
+    tg: npt.NDArray[np.complexfloating],
     bpm: np.ndarray | None = None,
     hop_length: int = 512,
     win_length: int = 384,
@@ -588,7 +621,30 @@ def tempogram_ratio(
     kind: _InterpKind = "linear",
     fill_value: float = 0,
     norm: float | None = np.inf,
-) -> npt.NDArray[np.complexfloating[Any, Any]]: ...
+) -> npt.NDArray[np.complex128]: ...
+@overload
+def tempogram_ratio(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    tg: np.ndarray | None = None,
+    bpm: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    start_bpm: float = 120,
+    std_bpm: float = 1.0,
+    max_tempo: float | None = 320.0,
+    freqs: np.ndarray | None = None,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = None,
+    prior: scipy.stats.rv_continuous | None = None,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+    norm: float | None = np.inf,
+) -> npt.NDArray[Any]: ...
 @cache(level=40)
 def tempogram_ratio(
     *,
@@ -611,7 +667,7 @@ def tempogram_ratio(
     kind: _InterpKind = "linear",
     fill_value: float = 0,
     norm: float | None = np.inf,
-) -> npt.NDArray[np.inexact[Any]]:
+) -> np.ndarray:
     """Tempogram ratio features, also known as spectral rhythm patterns. [1]_
 
     This function summarizes the energy at metrically important multiples
@@ -808,7 +864,7 @@ def hybrid_tempogram(
     kind: _InterpKind = "linear",
     fill_value: float | tuple[float, float] | Literal["extrapolate"] = 0.0,
     **kwargs: Any,
-) -> npt.NDArray[np.floating[Any]]:
+) -> npt.NDArray[np.float64]:
     """Compute a hybrid tempogram.
 
     This function computes a hybrid representation by combining the
@@ -990,23 +1046,33 @@ def hybrid_tempogram(
 @overload
 def metrogram(
     *,
-    tg: npt.NDArray[np.floating[Any] | np.integer[Any]],
+    tg: npt.NDArray[np.floating | np.integer],
     freqs: np.ndarray,
     factors: np.ndarray | None = None,
     aggregate: Callable[..., Any] | None = np.sum,
     kind: _InterpKind = "linear",
     fill_value: float = 0,
-) -> npt.NDArray[np.floating[Any]]: ...
+) -> npt.NDArray[np.float64]: ...
 @overload
 def metrogram(
     *,
-    tg: npt.NDArray[np.complexfloating[Any, Any]],
+    tg: npt.NDArray[np.complexfloating],
     freqs: np.ndarray,
     factors: np.ndarray | None = None,
     aggregate: Callable[..., Any] | None = np.sum,
     kind: _InterpKind = "linear",
     fill_value: float = 0,
-) -> npt.NDArray[np.complexfloating[Any, Any]]: ...
+) -> npt.NDArray[np.complex128]: ...
+@overload
+def metrogram(
+    *,
+    tg: np.ndarray,
+    freqs: np.ndarray,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = np.sum,
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+) -> npt.NDArray[Any]: ...
 @cache(level=40)
 def metrogram(
     *,
@@ -1016,7 +1082,7 @@ def metrogram(
     aggregate: Callable[..., Any] | None = np.sum,
     kind: _InterpKind = "linear",
     fill_value: float = 0,
-) -> npt.NDArray[np.inexact[Any]]:
+) -> np.ndarray:
     """Metrogram Transform. [1]_
 
     This function summarizes the presence of rhythmic ratios in a tempogram. For example, a tempogram with two
@@ -1120,10 +1186,10 @@ def metrogram(
 
     tg_interp = interp_harmonics(tg, freqs=freqs, harmonics=factors, kind=kind, fill_value=fill_value, axis=-2)
 
-    product: npt.NDArray[np.inexact[Any]] = tg_interp * np.expand_dims(tg, axis=-3)
+    product: np.ndarray = tg_interp * np.expand_dims(tg, axis=-3)
 
     if aggregate is not None:
-        product_agg: npt.NDArray[np.inexact[Any]] = aggregate(product, axis=-2)
+        product_agg: np.ndarray = aggregate(product, axis=-2)
         return product_agg
 
     return product

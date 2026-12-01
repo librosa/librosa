@@ -1512,9 +1512,9 @@ def test_chroma_pitch_to_chroma_equivalence(y_chirp):
 
 def test_delta_bad_order_type():
     with pytest.raises(librosa.ParameterTypeError, match="must be an integer"):
-        librosa.feature.delta(np.ones((10, 10)), order="invalid")  # type: ignore[arg-type]
+        librosa.feature.delta(np.ones((10, 10)), order="invalid")  # type: ignore[call-overload]
     with pytest.raises(librosa.ParameterTypeError, match="must be an integer"):
-        librosa.feature.delta(np.ones((10, 10)), order=1.5)  # type: ignore[arg-type]
+        librosa.feature.delta(np.ones((10, 10)), order=1.5)  # type: ignore[call-overload]
 
 
 def test_spectral_contrast_bad_bands_type():
@@ -1643,6 +1643,7 @@ def test_poly_features_edge_cases(rng):
 def test_feature_return_types():
     sr = 22050
     y = np.sin(2 * np.pi * 440 * np.arange(sr // 2) / sr).astype(np.float32)
+    y64 = y.astype(np.float64)
 
     # spectral.py
     rms32 = librosa.feature.rms(y=y)
@@ -1658,82 +1659,136 @@ def test_feature_return_types():
     assert rms64_dt.dtype == np.float64
 
     rms_str = librosa.feature.rms(y=y, dtype="float64")
-    assert_type(rms_str, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(rms_str.dtype, np.floating)
+    assert_type(rms_str, npt.NDArray[Any])
+    assert rms_str.dtype == np.float64
 
     rms_builtin = librosa.feature.rms(y=y, dtype=float)
-    assert_type(rms_builtin, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(rms_builtin.dtype, np.floating)
+    assert_type(rms_builtin, npt.NDArray[Any])
+    assert rms_builtin.dtype == np.float64
 
-    for arr in (
-        assert_type(librosa.feature.spectral_centroid(y=y, sr=sr), npt.NDArray[np.floating[Any]]),
-        assert_type(librosa.feature.spectral_bandwidth(y=y, sr=sr), npt.NDArray[np.floating[Any]]),
-        assert_type(librosa.feature.spectral_contrast(y=y, sr=sr), npt.NDArray[np.floating[Any]]),
-        assert_type(librosa.feature.spectral_rolloff(y=y, sr=sr), npt.NDArray[np.floating[Any]]),
-        assert_type(librosa.feature.spectral_flatness(y=y), npt.NDArray[np.floating[Any]]),
-        assert_type(librosa.feature.poly_features(y=y, sr=sr), npt.NDArray[np.floating[Any]]),
-        assert_type(librosa.feature.zero_crossing_rate(y), npt.NDArray[np.floating[Any]]),
-        assert_type(librosa.feature.chroma_stft(y=y, sr=sr), npt.NDArray[np.floating[Any]]),
-    ):
-        assert np.issubdtype(arr.dtype, np.floating)
+    cent32 = librosa.feature.spectral_centroid(y=y, sr=sr)
+    assert_type(cent32, npt.NDArray[np.float32])
+    assert cent32.dtype == np.float32
+
+    S32 = np.abs(librosa.stft(y))
+    freq64 = librosa.fft_frequencies(sr=sr).astype(np.float64)
+    cent64 = librosa.feature.spectral_centroid(S=S32, sr=sr, freq=freq64)
+    assert_type(cent64, npt.NDArray[np.float64])
+    assert cent64.dtype == np.float64
+
+    bw32 = librosa.feature.spectral_bandwidth(y=y, sr=sr)
+    assert_type(bw32, npt.NDArray[np.float32])
+    assert bw32.dtype == np.float32
+
+    bw64 = librosa.feature.spectral_bandwidth(S=S32, sr=sr, freq=freq64)
+    assert_type(bw64, npt.NDArray[np.float64])
+    assert bw64.dtype == np.float64
+
+    contrast32 = librosa.feature.spectral_contrast(y=y, sr=sr)
+    assert_type(contrast32, npt.NDArray[np.float32])
+    assert contrast32.dtype == np.float32
+
+    rolloff32 = librosa.feature.spectral_rolloff(y=y, sr=sr)
+    assert_type(rolloff32, npt.NDArray[np.float32])
+    assert rolloff32.dtype == np.float32
+
+    rolloff64 = librosa.feature.spectral_rolloff(S=S32, sr=sr, freq=freq64)
+    assert_type(rolloff64, npt.NDArray[np.float64])
+    assert rolloff64.dtype == np.float64
+
+    flatness32 = librosa.feature.spectral_flatness(y=y)
+    assert_type(flatness32, npt.NDArray[np.float32])
+    assert flatness32.dtype == np.float32
+
+    poly32 = librosa.feature.poly_features(y=y, sr=sr)
+    assert_type(poly32, npt.NDArray[np.float32])
+    assert poly32.dtype == np.float32
+
+    zcr = librosa.feature.zero_crossing_rate(y)
+    assert_type(zcr, npt.NDArray[np.float64])
+    assert zcr.dtype == np.float64
+
+    chroma_s32 = librosa.feature.chroma_stft(y=y, sr=sr)
+    assert_type(chroma_s32, npt.NDArray[np.float32])
+    assert chroma_s32.dtype == np.float32
+
+    chroma_s64 = librosa.feature.chroma_stft(y=y, sr=sr, dtype=np.float64)
+    assert_type(chroma_s64, npt.NDArray[np.float64])
+    assert chroma_s64.dtype == np.float64
 
     fmin_c4 = librosa.note_to_hz("C4")
     chroma = librosa.feature.chroma_cqt(y=y, sr=sr, fmin=fmin_c4, n_octaves=2)
-    assert_type(chroma, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(chroma.dtype, np.floating)
+    assert_type(chroma, npt.NDArray[np.float32])
+    assert chroma.dtype == np.float32
 
     chroma_cens = librosa.feature.chroma_cens(y=y, sr=sr, fmin=fmin_c4, n_octaves=2)
-    assert_type(chroma_cens, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(chroma_cens.dtype, np.floating)
+    assert_type(chroma_cens, npt.NDArray[np.float32])
+    assert chroma_cens.dtype == np.float32
 
     chroma_vqt = librosa.feature.chroma_vqt(y=y, sr=sr, fmin=fmin_c4, n_octaves=2, intervals="equal")
-    assert_type(chroma_vqt, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(chroma_vqt.dtype, np.floating)
+    assert_type(chroma_vqt, npt.NDArray[np.float32])
+    assert chroma_vqt.dtype == np.float32
 
     ton = librosa.feature.tonnetz(chroma=chroma)
-    assert_type(ton, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(ton.dtype, np.floating)
+    assert_type(ton, npt.NDArray[np.float64])
+    assert ton.dtype == np.float64
 
     melspec = librosa.feature.melspectrogram(y=y, sr=sr)
-    assert_type(melspec, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(melspec.dtype, np.floating)
+    assert_type(melspec, npt.NDArray[np.float32])
+    assert melspec.dtype == np.float32
+
+    melspec64 = librosa.feature.melspectrogram(y=y, sr=sr, dtype=np.float64)
+    assert_type(melspec64, npt.NDArray[np.float64])
+    assert melspec64.dtype == np.float64
 
     mfccs = librosa.feature.mfcc(y=y, sr=sr)
-    assert_type(mfccs, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(mfccs.dtype, np.floating)
+    assert_type(mfccs, npt.NDArray[np.float32])
+    assert mfccs.dtype == np.float32
+
+    mfccs64 = librosa.feature.mfcc(y=y, sr=sr, dtype=np.float64)
+    assert_type(mfccs64, npt.NDArray[np.float64])
+    assert mfccs64.dtype == np.float64
 
     logspec = librosa.feature.logfrequency_spectrogram(y=y, sr=sr)
-    assert_type(logspec, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(logspec.dtype, np.floating)
+    assert_type(logspec, npt.NDArray[np.float32])
+    assert logspec.dtype == np.float32
 
     pitchspec = librosa.feature.pitch_spectrogram(y=y, sr=sr)
-    assert_type(pitchspec, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(pitchspec.dtype, np.floating)
+    assert_type(pitchspec, npt.NDArray[np.float32])
+    assert pitchspec.dtype == np.float32
+
+    y_any: np.ndarray = y
+    flat_any = librosa.feature.spectral_flatness(y=y_any)
+    assert_type(flat_any, npt.NDArray[Any])
 
     # rhythm.py
     tg = librosa.feature.tempogram(y=y, sr=sr, win_length=16)
-    assert_type(tg, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(tg.dtype, np.floating)
+    assert_type(tg, npt.NDArray[np.float64])
+    assert tg.dtype == np.float64
 
     ftg = librosa.feature.fourier_tempogram(y=y, sr=sr, win_length=16)
-    assert_type(ftg, npt.NDArray[np.complexfloating[Any, Any]])
-    assert np.issubdtype(ftg.dtype, np.complexfloating)
+    assert_type(ftg, npt.NDArray[np.complex64])
+    assert ftg.dtype == np.complex64
+
+    ftg64 = librosa.feature.fourier_tempogram(y=y64, sr=sr, win_length=16)
+    assert_type(ftg64, npt.NDArray[np.complex128])
+    assert ftg64.dtype == np.complex128
 
     bpm_est = librosa.feature.tempo(tg=tg, sr=sr)
     assert_type(bpm_est, npt.NDArray[np.float64])
     assert bpm_est.dtype == np.float64
 
     htg = librosa.feature.hybrid_tempogram(y=y, sr=sr, win_length=16)
-    assert_type(htg, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(htg.dtype, np.floating)
+    assert_type(htg, npt.NDArray[np.float64])
+    assert htg.dtype == np.float64
 
     tgr_audio = librosa.feature.tempogram_ratio(y=y, sr=sr, win_length=16)
-    assert_type(tgr_audio, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(tgr_audio.dtype, np.floating)
+    assert_type(tgr_audio, npt.NDArray[np.float64])
+    assert tgr_audio.dtype == np.float64
 
     tgr_real = librosa.feature.tempogram_ratio(tg=tg, sr=sr)
-    assert_type(tgr_real, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(tgr_real.dtype, np.floating)
+    assert_type(tgr_real, npt.NDArray[np.float64])
+    assert tgr_real.dtype == np.float64
 
     bpm_frames = np.full(ftg.shape[-1], 120.0)
     tgr_cplx = librosa.feature.tempogram_ratio(
@@ -1742,25 +1797,29 @@ def test_feature_return_types():
         bpm=bpm_frames,
         freqs=librosa.fourier_tempo_frequencies(sr=sr, win_length=16),
     )
-    assert_type(tgr_cplx, npt.NDArray[np.complexfloating[Any, Any]])
-    assert np.issubdtype(tgr_cplx.dtype, np.complexfloating)
+    assert_type(tgr_cplx, npt.NDArray[np.complex128])
+    assert tgr_cplx.dtype == np.complex128
 
     mg_real = librosa.feature.metrogram(tg=tg, freqs=librosa.tempo_frequencies(16, sr=sr))
-    assert_type(mg_real, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(mg_real.dtype, np.floating)
+    assert_type(mg_real, npt.NDArray[np.float64])
+    assert mg_real.dtype == np.float64
 
     mg_int = librosa.feature.metrogram(tg=np.ones((16, 4), dtype=np.int_), freqs=librosa.tempo_frequencies(16, sr=sr))
-    assert_type(mg_int, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(mg_int.dtype, np.floating)
+    assert_type(mg_int, npt.NDArray[np.float64])
+    assert mg_int.dtype == np.float64
 
     mg_cplx = librosa.feature.metrogram(tg=ftg, freqs=librosa.fourier_tempo_frequencies(sr=sr, win_length=16))
-    assert_type(mg_cplx, npt.NDArray[np.complexfloating[Any, Any]])
-    assert np.issubdtype(mg_cplx.dtype, np.complexfloating)
+    assert_type(mg_cplx, npt.NDArray[np.complex128])
+    assert mg_cplx.dtype == np.complex128
 
     # utils.py
     d_mfcc = librosa.feature.delta(mfccs)
-    assert_type(d_mfcc, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(d_mfcc.dtype, np.floating)
+    assert_type(d_mfcc, npt.NDArray[np.float32])
+    assert d_mfcc.dtype == np.float32
+
+    d_int = librosa.feature.delta(np.ones((4, 16), dtype=np.int32))
+    assert_type(d_int, npt.NDArray[np.float64])
+    assert d_int.dtype == np.float64
 
     sm_f32 = librosa.feature.stack_memory(y)
     assert_type(sm_f32, npt.NDArray[np.float32])
@@ -1772,8 +1831,12 @@ def test_feature_return_types():
 
     # inverse.py
     mel_stft = librosa.feature.inverse.mel_to_stft(melspec, sr=sr)
-    assert_type(mel_stft, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(mel_stft.dtype, np.floating)
+    assert_type(mel_stft, npt.NDArray[np.float32])
+    assert mel_stft.dtype == np.float32
+
+    M_any: np.ndarray = melspec
+    mel_stft_any = librosa.feature.inverse.mel_to_stft(M_any, sr=sr)
+    assert_type(mel_stft_any, npt.NDArray[Any])
 
     mel_a32 = librosa.feature.inverse.mel_to_audio(melspec, sr=sr, n_iter=1)
     assert_type(mel_a32, npt.NDArray[np.float32])
@@ -1784,20 +1847,28 @@ def test_feature_return_types():
     assert mel_a64.dtype == np.float64
 
     mel_astr = librosa.feature.inverse.mel_to_audio(melspec, sr=sr, n_iter=1, dtype="float64")
-    assert_type(mel_astr, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(mel_astr.dtype, np.floating)
+    assert_type(mel_astr, npt.NDArray[Any])
+    assert mel_astr.dtype == np.float64
 
     mfcc_mel = librosa.feature.inverse.mfcc_to_mel(mfccs)
-    assert_type(mfcc_mel, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(mfcc_mel.dtype, np.floating)
+    assert_type(mfcc_mel, npt.NDArray[np.float32])
+    assert mfcc_mel.dtype == np.float32
 
-    mfcc_a = librosa.feature.inverse.mfcc_to_audio(mfccs, n_iter=1)
-    assert_type(mfcc_a, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(mfcc_a.dtype, np.floating)
+    mfcc_a32 = librosa.feature.inverse.mfcc_to_audio(mfccs, n_iter=1)
+    assert_type(mfcc_a32, npt.NDArray[np.float32])
+    assert mfcc_a32.dtype == np.float32
+
+    mfcc_a64 = librosa.feature.inverse.mfcc_to_audio(mfccs, n_iter=1, dtype=np.float64)
+    assert_type(mfcc_a64, npt.NDArray[np.float64])
+    assert mfcc_a64.dtype == np.float64
+
+    mfcc_astr = librosa.feature.inverse.mfcc_to_audio(mfccs, n_iter=1, dtype="float64")
+    assert_type(mfcc_astr, npt.NDArray[Any])
+    assert mfcc_astr.dtype == np.float64
 
     log_stft = librosa.feature.inverse.logfrequency_to_stft(logspec, sr=sr)
-    assert_type(log_stft, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(log_stft.dtype, np.floating)
+    assert_type(log_stft, npt.NDArray[np.float32])
+    assert log_stft.dtype == np.float32
 
     log_a32 = librosa.feature.inverse.logfrequency_to_audio(logspec, sr=sr, n_iter=1)
     assert_type(log_a32, npt.NDArray[np.float32])
@@ -1808,12 +1879,12 @@ def test_feature_return_types():
     assert log_a64.dtype == np.float64
 
     log_astr = librosa.feature.inverse.logfrequency_to_audio(logspec, sr=sr, n_iter=1, dtype="float64")
-    assert_type(log_astr, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(log_astr.dtype, np.floating)
+    assert_type(log_astr, npt.NDArray[Any])
+    assert log_astr.dtype == np.float64
 
     pitch_stft = librosa.feature.inverse.pitch_to_stft(pitchspec, sr=sr)
-    assert_type(pitch_stft, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(pitch_stft.dtype, np.floating)
+    assert_type(pitch_stft, npt.NDArray[np.float32])
+    assert pitch_stft.dtype == np.float32
 
     pitch_a32 = librosa.feature.inverse.pitch_to_audio(pitchspec, sr=sr, n_iter=1)
     assert_type(pitch_a32, npt.NDArray[np.float32])
@@ -1824,5 +1895,5 @@ def test_feature_return_types():
     assert pitch_a64.dtype == np.float64
 
     pitch_astr = librosa.feature.inverse.pitch_to_audio(pitchspec, sr=sr, n_iter=1, dtype="float64")
-    assert_type(pitch_astr, npt.NDArray[np.floating[Any]])
-    assert np.issubdtype(pitch_astr.dtype, np.floating)
+    assert_type(pitch_astr, npt.NDArray[Any])
+    assert pitch_astr.dtype == np.float64
