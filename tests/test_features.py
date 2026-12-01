@@ -1783,6 +1783,22 @@ def test_feature_return_types():
     assert_type(cent_mix, npt.NDArray[np.float64])
     assert cent_mix.dtype == np.float64
 
+    freq32 = freq64.astype(np.float32)
+    cent_mix_freq = librosa.feature.spectral_centroid(S=S64, sr=sr, freq=freq32)
+    assert_type(cent_mix_freq, np.ndarray)
+    cent_mix_freq_as64: npt.NDArray[np.float64] = cent_mix_freq
+    assert cent_mix_freq_as64.dtype == np.float64
+
+    bw_mix_freq = librosa.feature.spectral_bandwidth(S=S64, sr=sr, freq=freq32, centroid=cent32)
+    assert_type(bw_mix_freq, np.ndarray)
+    bw_mix_freq_as64: npt.NDArray[np.float64] = bw_mix_freq
+    assert bw_mix_freq_as64.dtype == np.float64
+
+    rolloff_mix_freq = librosa.feature.spectral_rolloff(S=S64, sr=sr, freq=freq32)
+    assert_type(rolloff_mix_freq, np.ndarray)
+    rolloff_mix_freq_as64: npt.NDArray[np.float64] = rolloff_mix_freq
+    assert rolloff_mix_freq_as64.dtype == np.float64
+
     # rhythm.py
     tg = librosa.feature.tempogram(y=y, sr=sr, win_length=16)
     assert_type(tg, npt.NDArray[np.float64])

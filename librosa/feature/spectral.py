@@ -73,7 +73,7 @@ def spectral_centroid[FloatT: np.floating](
     S: npt.NDArray[FloatT],
     n_fft: int = 2048,
     hop_length: int = 512,
-    freq: npt.NDArray[FloatT] | None = None,
+    freq: None = None,
     win_length: int | None = None,
     window: _WindowSpec = "hann",
     center: bool = True,
@@ -87,7 +87,7 @@ def spectral_centroid[FloatT: np.floating](
     S: None = None,
     n_fft: int = 2048,
     hop_length: int = 512,
-    freq: npt.NDArray[FloatT] | None = None,
+    freq: None = None,
     win_length: int | None = None,
     window: _WindowSpec = "hann",
     center: bool = True,
@@ -295,8 +295,8 @@ def spectral_bandwidth[FloatT: np.floating](
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-    freq: npt.NDArray[FloatT] | None = None,
-    centroid: npt.NDArray[FloatT] | None = None,
+    freq: None = None,
+    centroid: None = None,
     norm: bool = True,
     p: float = 2,
 ) -> npt.NDArray[FloatT]: ...
@@ -312,8 +312,8 @@ def spectral_bandwidth[FloatT: np.floating](
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-    freq: npt.NDArray[FloatT] | None = None,
-    centroid: npt.NDArray[FloatT] | None = None,
+    freq: None = None,
+    centroid: None = None,
     norm: bool = True,
     p: float = 2,
 ) -> npt.NDArray[FloatT]: ...
@@ -768,7 +768,7 @@ def spectral_rolloff[FloatT: np.floating](
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-    freq: npt.NDArray[FloatT] | None = None,
+    freq: None = None,
     roll_percent: float = 0.85,
 ) -> npt.NDArray[FloatT]: ...
 @overload
@@ -783,7 +783,7 @@ def spectral_rolloff[FloatT: np.floating](
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-    freq: npt.NDArray[FloatT] | None = None,
+    freq: None = None,
     roll_percent: float = 0.85,
 ) -> npt.NDArray[FloatT]: ...
 @overload
