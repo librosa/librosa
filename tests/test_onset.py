@@ -726,5 +726,14 @@ def test_onset_return_types(ysr: tuple[npt.NDArray[np.float64], int]):
     assert_type(oenv_mix_cplx, npt.NDArray[np.float64])
     assert oenv_mix_cplx.dtype == np.float64
 
+    S32: npt.NDArray[np.float32] = np.abs(S_c64)
+    oenv_sref = librosa.onset.onset_strength(S=S32, S_ref=S64, sr=sr)
+    assert_type(oenv_sref, np.ndarray)
+    assert oenv_sref.dtype == np.float64
+
+    oenv_dt64 = librosa.onset.onset_strength(y=y32, sr=sr, dtype=np.float64)
+    assert_type(oenv_dt64, np.ndarray)
+    assert oenv_dt64.dtype == np.float64
+
     with pytest.raises(librosa.ParameterValueError):
         librosa.beat.plp()  # type: ignore[call-overload]

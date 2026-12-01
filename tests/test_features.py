@@ -1752,6 +1752,10 @@ def test_feature_return_types():
     assert_type(mfccs64, npt.NDArray[np.float64])
     assert mfccs64.dtype == np.float64
 
+    mfccs_S_dt = librosa.feature.mfcc(S=melspec, sr=sr, dtype=np.float64)
+    assert_type(mfccs_S_dt, np.ndarray)
+    assert mfccs_S_dt.dtype == np.float32
+
     logspec = librosa.feature.logfrequency_spectrogram(y=y, sr=sr)
     assert_type(logspec, npt.NDArray[np.float32])
     assert logspec.dtype == np.float32

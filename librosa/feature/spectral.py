@@ -2432,7 +2432,7 @@ def mfcc(
     *,
     y: np.ndarray | None = None,
     sr: float = 22050,
-    S: np.ndarray | None = None,
+    S: None = None,
     n_mfcc: int = 20,
     dct_type: _DCTType = 2,
     norm: _DCTNorm | None = "ortho",
