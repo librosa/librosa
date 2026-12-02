@@ -152,7 +152,7 @@ def test_dtw_incompatible_args_01():
 
 def test_dtw_incompatible_args_02():
     with pytest.raises(librosa.ParameterValueError):
-        librosa.sequence.dtw(C=None, X=None, Y=None)  # type: ignore
+        librosa.sequence.dtw(C=None, X=None, Y=None)
 
 
 def test_dtw_incompatible_sigma_add():

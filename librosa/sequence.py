@@ -50,9 +50,10 @@ __all__ = [
 
 @overload
 def dtw(
-    X: np.ndarray,
-    Y: np.ndarray,
+    X: np.ndarray | None = ...,
+    Y: np.ndarray | None = ...,
     *,
+    C: np.ndarray | None = ...,
     metric: str = ...,
     step_sizes_sigma: np.ndarray | None = ...,
     weights_add: np.ndarray | None = ...,
@@ -65,23 +66,10 @@ def dtw(
 ) -> _Array2D[np.float64]: ...
 @overload
 def dtw(
+    X: np.ndarray | None = ...,
+    Y: np.ndarray | None = ...,
     *,
-    C: np.ndarray,
-    metric: str = ...,
-    step_sizes_sigma: np.ndarray | None = ...,
-    weights_add: np.ndarray | None = ...,
-    weights_mul: np.ndarray | None = ...,
-    subseq: bool = ...,
-    backtrack: Literal[False],
-    global_constraints: bool = ...,
-    band_rad: float = ...,
-    return_steps: Literal[False] = ...,
-) -> _Array2D[np.float64]: ...
-@overload
-def dtw(
-    X: np.ndarray,
-    Y: np.ndarray,
-    *,
+    C: np.ndarray | None = ...,
     metric: str = ...,
     step_sizes_sigma: np.ndarray | None = ...,
     weights_add: np.ndarray | None = ...,
@@ -94,23 +82,10 @@ def dtw(
 ) -> tuple[_Array2D[np.float64], _Array2D[np.int32]]: ...
 @overload
 def dtw(
+    X: np.ndarray | None = ...,
+    Y: np.ndarray | None = ...,
     *,
-    C: np.ndarray,
-    metric: str = ...,
-    step_sizes_sigma: np.ndarray | None = ...,
-    weights_add: np.ndarray | None = ...,
-    weights_mul: np.ndarray | None = ...,
-    subseq: bool = ...,
-    backtrack: Literal[False],
-    global_constraints: bool = ...,
-    band_rad: float = ...,
-    return_steps: Literal[True],
-) -> tuple[_Array2D[np.float64], _Array2D[np.int32]]: ...
-@overload
-def dtw(
-    X: np.ndarray,
-    Y: np.ndarray,
-    *,
+    C: np.ndarray | None = ...,
     metric: str = ...,
     step_sizes_sigma: np.ndarray | None = ...,
     weights_add: np.ndarray | None = ...,
@@ -123,23 +98,10 @@ def dtw(
 ) -> tuple[_Array2D[np.float64], _Array2D[np.int_]]: ...
 @overload
 def dtw(
+    X: np.ndarray | None = ...,
+    Y: np.ndarray | None = ...,
     *,
-    C: np.ndarray,
-    metric: str = ...,
-    step_sizes_sigma: np.ndarray | None = ...,
-    weights_add: np.ndarray | None = ...,
-    weights_mul: np.ndarray | None = ...,
-    subseq: bool = ...,
-    backtrack: Literal[True] = ...,
-    global_constraints: bool = ...,
-    band_rad: float = ...,
-    return_steps: Literal[False] = ...,
-) -> tuple[_Array2D[np.float64], _Array2D[np.int_]]: ...
-@overload
-def dtw(
-    X: np.ndarray,
-    Y: np.ndarray,
-    *,
+    C: np.ndarray | None = ...,
     metric: str = ...,
     step_sizes_sigma: np.ndarray | None = ...,
     weights_add: np.ndarray | None = ...,
@@ -152,41 +114,10 @@ def dtw(
 ) -> tuple[_Array2D[np.float64], _Array2D[np.int_], _Array2D[np.int32]]: ...
 @overload
 def dtw(
+    X: np.ndarray | None = ...,
+    Y: np.ndarray | None = ...,
     *,
-    C: np.ndarray,
-    metric: str = ...,
-    step_sizes_sigma: np.ndarray | None = ...,
-    weights_add: np.ndarray | None = ...,
-    weights_mul: np.ndarray | None = ...,
-    subseq: bool = ...,
-    backtrack: Literal[True] = ...,
-    global_constraints: bool = ...,
-    band_rad: float = ...,
-    return_steps: Literal[True],
-) -> tuple[_Array2D[np.float64], _Array2D[np.int_], _Array2D[np.int32]]: ...
-@overload
-def dtw(
-    X: np.ndarray,
-    Y: np.ndarray,
-    *,
-    metric: str = ...,
-    step_sizes_sigma: np.ndarray | None = ...,
-    weights_add: np.ndarray | None = ...,
-    weights_mul: np.ndarray | None = ...,
-    subseq: bool = ...,
-    backtrack: bool = ...,
-    global_constraints: bool = ...,
-    band_rad: float = ...,
-    return_steps: bool = ...,
-) -> (
-    _Array2D[np.float64]
-    | tuple[_Array2D[np.float64], _Array2D[np.int_] | _Array2D[np.int32]]
-    | tuple[_Array2D[np.float64], _Array2D[np.int_], _Array2D[np.int32]]
-): ...
-@overload
-def dtw(
-    *,
-    C: np.ndarray,
+    C: np.ndarray | None = ...,
     metric: str = ...,
     step_sizes_sigma: np.ndarray | None = ...,
     weights_add: np.ndarray | None = ...,

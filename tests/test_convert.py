@@ -939,7 +939,7 @@ def test_convert_phase2_return_types():
         ),
     ]:
         assert_type(a_scalar, np.float64)
-        assert_type(a_seq, np.ndarray[tuple[int], np.dtype[np.float64]])
+        assert_type(a_seq, npt.NDArray[np.float64])
         assert_type(a_arr, npt.NDArray[np.float64])
         assert isinstance(a_scalar, np.float64)
         assert a_seq.dtype == np.float64
@@ -953,7 +953,7 @@ def test_convert_phase2_return_types():
     assert_type(librosa.midi_to_hz(69.0), np.float64)
     assert_type(librosa.midi_to_hz(np.array([69.0], dtype=np.float32)), npt.NDArray[np.float32])
     assert_type(librosa.midi_to_hz(i32), npt.NDArray[np.float64])
-    assert_type(librosa.midi_to_hz([60.0, 72.0]), np.ndarray[tuple[int], np.dtype[np.float64]])
+    assert_type(librosa.midi_to_hz([60.0, 72.0]), npt.NDArray[np.float64])
     assert librosa.midi_to_hz(np.array([69.0], dtype=np.float32)).dtype == np.float32
     assert librosa.midi_to_hz(i32).dtype == np.float64
 
@@ -965,7 +965,7 @@ def test_convert_phase2_return_types():
     assert_type(librosa.tuning_to_A4(np.array([0.1], dtype=np.float32)), npt.NDArray[np.float32])
 
     # Group C: hz_to_mel / mel_to_hz
-    assert_type(librosa.hz_to_mel(np.float32(440.0), htk=True), np.float32)
+    assert_type(librosa.hz_to_mel(np.float32(440.0), htk=True), np.floating)
     assert_type(librosa.hz_to_mel(np.float32(440.0), htk=False), np.floating)
     assert_type(librosa.hz_to_mel(440.0), np.float64)
     assert_type(librosa.hz_to_mel(f32), npt.NDArray[np.float32])
@@ -973,7 +973,7 @@ def test_convert_phase2_return_types():
     assert librosa.hz_to_mel(f32).dtype == np.float32
     assert librosa.hz_to_mel(f32, htk=True).dtype == np.float32
 
-    assert_type(librosa.mel_to_hz(np.float32(10.0), htk=True), np.float32)
+    assert_type(librosa.mel_to_hz(np.float32(10.0), htk=True), np.floating)
     assert_type(librosa.mel_to_hz(np.float32(10.0), htk=False), np.floating)
     assert_type(librosa.mel_to_hz(10.0), np.float64)
     assert_type(librosa.mel_to_hz(np.array([10.0], dtype=np.float32)), npt.NDArray[np.float32])

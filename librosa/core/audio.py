@@ -502,30 +502,10 @@ def to_stereo[FloatT: np.floating](
     out: NDArray[FloatT],
 ) -> NDArray[FloatT]: ...
 @overload
-def to_stereo[FloatT: np.floating](
-    *,
-    left: NDArray[FloatT],
-    right: None,
-    downmix: bool = ...,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: None = ...,
-) -> NDArray[FloatT]: ...
-@overload
-def to_stereo[FloatT: np.floating](
-    *,
-    left: None,
-    right: NDArray[FloatT],
-    downmix: bool = ...,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: None = ...,
-) -> NDArray[FloatT]: ...
-@overload
 def to_stereo(  # type: ignore[overload-overlap]
     *,
-    left: NDArray[np.float32],
-    right: NDArray[np.float32],
+    left: NDArray[np.float32] | None,
+    right: NDArray[np.float32] | None,
     downmix: bool = ...,
     pad: bool = ...,
     norm: bool = ...,
@@ -534,8 +514,8 @@ def to_stereo(  # type: ignore[overload-overlap]
 @overload
 def to_stereo(
     *,
-    left: NDArray[np.float64],
-    right: NDArray[np.float64],
+    left: NDArray[np.float64] | None,
+    right: NDArray[np.float64] | None,
     downmix: bool = ...,
     pad: bool = ...,
     norm: bool = ...,

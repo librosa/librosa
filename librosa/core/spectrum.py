@@ -1975,16 +1975,7 @@ def power_to_db(  # type: ignore[overload-overlap]
 ) -> NDArray[np.float32]: ...
 @overload
 def power_to_db(
-    S: NDArray[np.float64] | NDArray[np.complex128] | NDArray[np.integer],
-    *,
-    ref: float | Callable = ...,
-    amin: float = ...,
-    top_db: float | None = ...,
-    axes: Literal["auto"] | int | tuple[int, ...] | None = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def power_to_db(
-    S: Sequence[complex | np.integer],
+    S: NDArray[np.float64] | NDArray[np.complex128] | NDArray[np.integer] | Sequence[complex | np.integer],
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -2248,16 +2239,7 @@ def amplitude_to_db(  # type: ignore[overload-overlap]
 ) -> NDArray[np.float32]: ...
 @overload
 def amplitude_to_db(
-    S: NDArray[np.float64] | NDArray[np.complex128] | NDArray[np.integer],
-    *,
-    ref: float | Callable = ...,
-    amin: float = ...,
-    top_db: float | None = ...,
-    axes: Literal["auto"] | int | tuple[int, ...] | None = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def amplitude_to_db(
-    S: Sequence[complex | np.integer],
+    S: NDArray[np.float64] | NDArray[np.complex128] | NDArray[np.integer] | Sequence[complex | np.integer],
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -3373,58 +3355,6 @@ def griffinlim(
     )
 
 
-@overload
-def _spectrogram[ScalarT: np.inexact](
-    *,
-    y: np.ndarray | None = ...,
-    S: NDArray[ScalarT],
-    n_fft: int | None = ...,
-    hop_length: int | None = ...,
-    power: float = ...,
-    win_length: int | None = ...,
-    window: _WindowSpec = ...,
-    center: bool = ...,
-    pad_mode: _PadModeSTFT = ...,
-) -> tuple[NDArray[ScalarT], int]: ...
-@overload
-def _spectrogram(  # type: ignore[overload-overlap]
-    *,
-    y: NDArray[np.float16] | NDArray[np.float32],
-    S: None = ...,
-    n_fft: int | None = ...,
-    hop_length: int | None = ...,
-    power: float = ...,
-    win_length: int | None = ...,
-    window: _WindowSpec = ...,
-    center: bool = ...,
-    pad_mode: _PadModeSTFT = ...,
-) -> tuple[NDArray[np.float32], int]: ...
-@overload
-def _spectrogram(
-    *,
-    y: NDArray[np.float64],
-    S: None = ...,
-    n_fft: int | None = ...,
-    hop_length: int | None = ...,
-    power: float = ...,
-    win_length: int | None = ...,
-    window: _WindowSpec = ...,
-    center: bool = ...,
-    pad_mode: _PadModeSTFT = ...,
-) -> tuple[NDArray[np.float64], int]: ...
-@overload
-def _spectrogram(
-    *,
-    y: np.ndarray | None = ...,
-    S: np.ndarray | None = ...,
-    n_fft: int | None = ...,
-    hop_length: int | None = ...,
-    power: float = ...,
-    win_length: int | None = ...,
-    window: _WindowSpec = ...,
-    center: bool = ...,
-    pad_mode: _PadModeSTFT = ...,
-) -> tuple[np.ndarray, int]: ...
 def _spectrogram(
     *,
     y: np.ndarray | None = None,

@@ -27,8 +27,8 @@ if TYPE_CHECKING:
 __all__ = ["beat_track", "plp"]
 
 
-@overload  # units="frames" | "samples", sparse=True (default), bpm=None
-def beat_track(
+@overload  # units="frames" | "samples", sparse=True (default)
+def beat_track[BpmT: _BpmLike = float | npt.NDArray[np.float64]](
     *,
     y: npt.NDArray[np.floating] | None = None,
     sr: float = 22050,
@@ -37,28 +37,13 @@ def beat_track(
     start_bpm: float = 120.0,
     tightness: float = 100,
     trim: bool = True,
-    bpm: None = None,
-    prior: scipy.stats.rv_continuous | None = None,
-    units: Literal["frames", "samples"] = "frames",
-    sparse: Literal[True] = True,
-) -> tuple[float | npt.NDArray[np.float64], npt.NDArray[np.int_]]: ...
-@overload  # units="frames" | "samples", sparse=True (default), explicit bpm
-def beat_track[BpmT: _BpmLike](
-    *,
-    y: npt.NDArray[np.floating] | None = None,
-    sr: float = 22050,
-    onset_envelope: npt.NDArray[np.floating] | None = None,
-    hop_length: int = 512,
-    start_bpm: float = 120.0,
-    tightness: float = 100,
-    trim: bool = True,
-    bpm: BpmT,
+    bpm: BpmT | None = None,
     prior: scipy.stats.rv_continuous | None = None,
     units: Literal["frames", "samples"] = "frames",
     sparse: Literal[True] = True,
 ) -> tuple[BpmT, npt.NDArray[np.int_]]: ...
-@overload  # units="time", sparse=True (default), bpm=None
-def beat_track(
+@overload  # units="time", sparse=True (default)
+def beat_track[BpmT: _BpmLike = float | npt.NDArray[np.float64]](
     *,
     y: npt.NDArray[np.floating] | None = None,
     sr: float = 22050,
@@ -67,28 +52,13 @@ def beat_track(
     start_bpm: float = 120.0,
     tightness: float = 100,
     trim: bool = True,
-    bpm: None = None,
-    prior: scipy.stats.rv_continuous | None = None,
-    units: Literal["time"],
-    sparse: Literal[True] = True,
-) -> tuple[float | npt.NDArray[np.float64], npt.NDArray[np.float64]]: ...
-@overload  # units="time", sparse=True (default), explicit bpm
-def beat_track[BpmT: _BpmLike](
-    *,
-    y: npt.NDArray[np.floating] | None = None,
-    sr: float = 22050,
-    onset_envelope: npt.NDArray[np.floating] | None = None,
-    hop_length: int = 512,
-    start_bpm: float = 120.0,
-    tightness: float = 100,
-    trim: bool = True,
-    bpm: BpmT,
+    bpm: BpmT | None = None,
     prior: scipy.stats.rv_continuous | None = None,
     units: Literal["time"],
     sparse: Literal[True] = True,
 ) -> tuple[BpmT, npt.NDArray[np.float64]]: ...
-@overload  # sparse=False, bpm=None
-def beat_track(
+@overload  # sparse=False
+def beat_track[BpmT: _BpmLike = npt.NDArray[np.float64]](
     *,
     y: npt.NDArray[np.floating] | None = None,
     sr: float = 22050,
@@ -97,22 +67,7 @@ def beat_track(
     start_bpm: float = 120.0,
     tightness: float = 100,
     trim: bool = True,
-    bpm: None = None,
-    prior: scipy.stats.rv_continuous | None = None,
-    units: Literal["frames", "samples", "time"] = "frames",
-    sparse: Literal[False],
-) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool]]: ...
-@overload  # sparse=False, explicit bpm
-def beat_track[BpmT: _BpmLike](
-    *,
-    y: npt.NDArray[np.floating] | None = None,
-    sr: float = 22050,
-    onset_envelope: npt.NDArray[np.floating] | None = None,
-    hop_length: int = 512,
-    start_bpm: float = 120.0,
-    tightness: float = 100,
-    trim: bool = True,
-    bpm: BpmT,
+    bpm: BpmT | None = None,
     prior: scipy.stats.rv_continuous | None = None,
     units: Literal["frames", "samples", "time"] = "frames",
     sparse: Literal[False],

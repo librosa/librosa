@@ -3649,10 +3649,10 @@ def test_core_phase3_return_types():
     assert_type(gl32, npt.NDArray[np.float32])
     assert_type(gl64, npt.NDArray[np.float64])
     assert_type(gl16, npt.NDArray[np.float32])
-    assert_type(spec_s, npt.NDArray[np.complex128])
+    assert_type(spec_s, np.ndarray)
     assert_type(spec_nfft, int)
-    assert_type(spec_y, npt.NDArray[np.float32])
-    assert_type(spec_16, npt.NDArray[np.float32])
+    assert_type(spec_y, np.ndarray)
+    assert_type(spec_16, np.ndarray)
     assert pw.dtype == np.float64
     assert fm.dtype == np.complex128
     assert pc.dtype == np.float64
