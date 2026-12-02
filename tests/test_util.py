@@ -1629,6 +1629,22 @@ def test_abs2_complex_dtype():
     # force it to float64
     assert z.dtype == np.float64
 
+    s64 = librosa.util.abs2(np.complex128(3 + 4j))
+    assert np.isscalar(s64)
+    assert isinstance(s64, np.float64)
+    assert np.isclose(s64, 25.0)
+
+    c_py: Any = 3 + 4j
+    s64_py = librosa.util.abs2(c_py)
+    assert np.isscalar(s64_py)
+    assert isinstance(s64_py, np.float64)
+    assert np.isclose(s64_py, 25.0)
+
+    s32 = librosa.util.abs2(np.complex64(3 + 4j))
+    assert np.isscalar(s32)
+    assert isinstance(s32, np.float32)
+    assert np.isclose(s32, 25.0)
+
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 @pytest.mark.parametrize("angles", [np.pi / 2, [np.pi / 2, -np.pi / 3]])

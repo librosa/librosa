@@ -131,12 +131,13 @@ def salience(
     if aggregate is None:
         aggregate = np.average
 
-    if weights is None:
-        weights = np.ones((len(harmonics),))
-    else:
-        weights = np.array(weights, dtype=float)
-
     S_harm = interp_harmonics(S, freqs=freqs, harmonics=harmonics, kind=kind, axis=axis)
+
+    weights_dtype = S_harm.real.dtype
+    if weights is None:
+        weights = np.ones((len(harmonics),), dtype=weights_dtype)
+    else:
+        weights = np.array(weights, dtype=weights_dtype)
 
     S_sal: np.ndarray
     if aggregate is np.average:
@@ -148,8 +149,8 @@ def salience(
         import scipy.signal
 
         S_peaks = scipy.signal.argrelmax(S, axis=axis)
-        S_out = np.empty(S.shape)
-        S_out.fill(fill_value)
+        out_dtype = S_sal.dtype if np.issubdtype(S_sal.dtype, np.inexact) else np.result_type(S_sal.dtype, fill_value)
+        S_out = np.full(S_sal.shape, fill_value, dtype=out_dtype)
         S_out[S_peaks] = S_sal[S_peaks]
 
         S_sal = S_out

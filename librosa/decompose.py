@@ -18,6 +18,7 @@ from . import core, segment, util
 from ._cache import cache
 from .exceptions import (
     ParameterShapeError,
+    ParameterTypeError,
     ParameterValueError,
 )
 from .filters import pitch_basis
@@ -358,6 +359,7 @@ def pitch_nmf(
         Maximum number of iterations.
     **kwargs : additional keyword arguments
         Additional arguments to `sklearn.decomposition.NMF` or `decompose`.
+        Note: ``transformer`` is not supported and raises ``ParameterTypeError``.
 
     Returns
     -------
@@ -412,6 +414,9 @@ def pitch_nmf(
     >>> ax["D"].label_outer()
     >>> librosa.display.colorbar_db(img, ax=list(ax.values()))
     """
+    if "transformer" in kwargs:
+        raise ParameterTypeError("The 'transformer' keyword argument is not supported by pitch_nmf")
+
     if freq_in is None and n_fft is None:
         n_fft = 2 * (S.shape[-2] - 1)
 

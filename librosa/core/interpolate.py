@@ -95,10 +95,11 @@ def _interp_slice(
     res : np.ndarray
         Interpolated values at target coordinates.
     """
+    out_dtype = v.dtype if np.issubdtype(v.dtype, np.inexact) else np.dtype(np.float64)
     idx = np.isfinite(c) & np.isfinite(v)
     if np.count_nonzero(idx) < 1:
         fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
-        return np.full(len(t), fill, dtype=v.dtype)
+        return np.full(len(t), fill, dtype=out_dtype)
 
     c_clean = c[idx]
     v_clean = v[idx]
@@ -108,8 +109,8 @@ def _interp_slice(
         c_clean, inv, counts = np.unique(c_clean, return_inverse=True, return_counts=True)
         if len(c_clean) < 2:
             fill = v_clean[0] if len(c_clean) == 1 else (fill_value if isinstance(fill_value, (int, float)) else 0.0)
-            return np.full(len(t), fill, dtype=v.dtype)
-        v_clean = np.bincount(inv, weights=v_clean) / counts
+            return np.full(len(t), fill, dtype=out_dtype)
+        v_clean = (np.bincount(inv, weights=v_clean) / counts).astype(out_dtype, copy=False)
         assume_sorted = True
 
     fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
@@ -126,7 +127,7 @@ def _interp_slice(
                 kind=kind,
             )
     except (ValueError, FloatingPointError):
-        return np.full(len(t), fill, dtype=v.dtype)
+        return np.full(len(t), fill, dtype=out_dtype)
 
     return np.asarray(np.nan_to_num(res, copy=False, nan=fill))
 

@@ -1606,14 +1606,14 @@ def pitch_to_chroma(
     roll = int(np.round((midi_0 - base_midi) * (n_chroma / 12.0)))
 
     # Apply the roll
-    cq_to_ch = np.roll(cq_to_ch, roll, axis=0).astype(dtype)
+    cq_to_ch = np.roll(cq_to_ch, roll, axis=0)
 
     if window is not None:
         import scipy.signal
 
         cq_to_ch = scipy.signal.convolve(cq_to_ch, np.atleast_2d(window), mode="same")
 
-    return cq_to_ch
+    return cq_to_ch.astype(dtype, copy=False)
 
 
 @deprecated(version="1.1.0", version_removed="2.0.0")

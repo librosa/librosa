@@ -1309,7 +1309,8 @@ def path_enhance(
         negative entries.
 
     **kwargs : additional keyword arguments
-        Additional arguments to pass to `scipy.ndimage.convolve`
+        Additional arguments to pass to `scipy.ndimage.convolve`.
+        Note: ``output`` is not supported and raises ``ParameterTypeError``.
 
     Returns
     -------
@@ -1354,6 +1355,9 @@ def path_enhance(
     >>> fig.colorbar(img, ax=ax[0], orientation="horizontal")
     >>> fig.colorbar(imgpe, ax=ax[1], orientation="horizontal")
     """
+    if "output" in kwargs:
+        raise ParameterTypeError("The 'output' keyword argument is not supported by path_enhance")
+
     if min_ratio is None:
         min_ratio = 1.0 / max_ratio
     elif min_ratio > max_ratio:

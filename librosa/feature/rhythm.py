@@ -599,12 +599,12 @@ def tempo(
 
 
 @overload
-def tempogram_ratio(
+def tempogram_ratio[ScalarT: np.inexact](
     *,
     y: np.ndarray | None = None,
     sr: float = 22050,
     onset_envelope: np.ndarray | None = None,
-    tg: npt.NDArray[np.floating | np.integer] | None = None,
+    tg: npt.NDArray[ScalarT],
     bpm: np.ndarray | None = None,
     hop_length: int = 512,
     win_length: int = 384,
@@ -613,7 +613,30 @@ def tempogram_ratio(
     max_tempo: float | None = 320.0,
     freqs: np.ndarray | None = None,
     factors: np.ndarray | None = None,
-    aggregate: Callable[..., Any] | None = None,
+    aggregate: None = None,
+    prior: scipy.stats.rv_continuous | None = None,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+    norm: float | None = np.inf,
+) -> npt.NDArray[ScalarT]: ...
+@overload
+def tempogram_ratio(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    tg: npt.NDArray[np.integer] | None = None,
+    bpm: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    start_bpm: float = 120,
+    std_bpm: float = 1.0,
+    max_tempo: float | None = 320.0,
+    freqs: np.ndarray | None = None,
+    factors: np.ndarray | None = None,
+    aggregate: None = None,
     prior: scipy.stats.rv_continuous | None = None,
     center: bool = True,
     window: _WindowSpec = "hann",
@@ -621,29 +644,6 @@ def tempogram_ratio(
     fill_value: float = 0,
     norm: float | None = np.inf,
 ) -> npt.NDArray[np.float64]: ...
-@overload
-def tempogram_ratio(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    onset_envelope: np.ndarray | None = None,
-    tg: npt.NDArray[np.complexfloating],
-    bpm: np.ndarray | None = None,
-    hop_length: int = 512,
-    win_length: int = 384,
-    start_bpm: float = 120,
-    std_bpm: float = 1.0,
-    max_tempo: float | None = 320.0,
-    freqs: np.ndarray | None = None,
-    factors: np.ndarray | None = None,
-    aggregate: Callable[..., Any] | None = None,
-    prior: scipy.stats.rv_continuous | None = None,
-    center: bool = True,
-    window: _WindowSpec = "hann",
-    kind: _InterpKind = "linear",
-    fill_value: float = 0,
-    norm: float | None = np.inf,
-) -> npt.NDArray[np.complex128]: ...
 @overload
 def tempogram_ratio(
     *,
@@ -1066,25 +1066,25 @@ def hybrid_tempogram(
 
 
 @overload
+def metrogram[ScalarT: np.inexact](
+    *,
+    tg: npt.NDArray[ScalarT],
+    freqs: np.ndarray,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = np.sum,
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+) -> npt.NDArray[ScalarT]: ...
+@overload
 def metrogram(
     *,
-    tg: npt.NDArray[np.floating | np.integer],
+    tg: npt.NDArray[np.integer],
     freqs: np.ndarray,
     factors: np.ndarray | None = None,
     aggregate: Callable[..., Any] | None = np.sum,
     kind: _InterpKind = "linear",
     fill_value: float = 0,
 ) -> npt.NDArray[np.float64]: ...
-@overload
-def metrogram(
-    *,
-    tg: npt.NDArray[np.complexfloating],
-    freqs: np.ndarray,
-    factors: np.ndarray | None = None,
-    aggregate: Callable[..., Any] | None = np.sum,
-    kind: _InterpKind = "linear",
-    fill_value: float = 0,
-) -> npt.NDArray[np.complex128]: ...
 @overload
 def metrogram(
     *,
