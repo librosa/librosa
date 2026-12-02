@@ -115,3 +115,4 @@ type _Number = complex | np.number
 # Shape-typing
 type _Array1D[ScalarT: np.generic] = np.ndarray[tuple[int], np.dtype[ScalarT]]
 type _Array2D[ScalarT: np.generic] = np.ndarray[tuple[int, int], np.dtype[ScalarT]]
+type _DType[ScalarT: np.generic] = type[ScalarT] | np.dtype[ScalarT]

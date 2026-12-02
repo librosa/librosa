@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import ArrayLike, DTypeLike, NDArray
 
-    from ._typing import _FloatLike_co, _WindowSpec
+    from ._typing import _DType, _FloatLike_co, _WindowSpec
 
 
 __all__ = [
@@ -114,7 +114,7 @@ def mel(
     fmax: _FloatLike_co | str | None = ...,
     htk: bool = ...,
     norm: Literal["slaney"] | float | None = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
 ) -> NDArray[np.float32]: ...
 @overload
 def mel[FloatT: np.floating](
@@ -126,7 +126,7 @@ def mel[FloatT: np.floating](
     fmax: _FloatLike_co | str | None = ...,
     htk: bool = ...,
     norm: Literal["slaney"] | float | None = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> NDArray[FloatT]: ...
 @overload
 def mel(
@@ -289,7 +289,7 @@ def chroma(
     octwidth: float | None = ...,
     norm: float | None = ...,
     base_c: bool = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
 ) -> NDArray[np.float32]: ...
 @overload
 def chroma[FloatT: np.floating](
@@ -302,7 +302,7 @@ def chroma[FloatT: np.floating](
     octwidth: float | None = ...,
     norm: float | None = ...,
     base_c: bool = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> NDArray[FloatT]: ...
 @overload
 def chroma(
@@ -467,7 +467,7 @@ def frequency_filterbank(
     window: _WindowSpec | Callable[[np.ndarray], np.ndarray] | None = ...,
     scale: Literal["linear", "log"] = ...,
     norm: Literal["slaney"] | float | None = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
 ) -> NDArray[np.float32]: ...
 @overload
 def frequency_filterbank[FloatT: np.floating](
@@ -478,7 +478,7 @@ def frequency_filterbank[FloatT: np.floating](
     window: _WindowSpec | Callable[[np.ndarray], np.ndarray] | None = ...,
     scale: Literal["linear", "log"] = ...,
     norm: Literal["slaney"] | float | None = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> NDArray[FloatT]: ...
 @overload
 def frequency_filterbank(
@@ -724,7 +724,7 @@ def logfrequency(
     tuning: float = ...,
     window: _WindowSpec = ...,
     norm: Literal["slaney"] | float | None = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
 ) -> NDArray[np.float32]: ...
 @overload
 def logfrequency[FloatT: np.floating](
@@ -738,7 +738,7 @@ def logfrequency[FloatT: np.floating](
     tuning: float = ...,
     window: _WindowSpec = ...,
     norm: Literal["slaney"] | float | None = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> NDArray[FloatT]: ...
 @overload
 def logfrequency(
@@ -908,7 +908,7 @@ def pitch_filterbank(
     tuning: float = ...,
     window: _WindowSpec | None = ...,
     norm: Literal["slaney"] | float | None = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
 ) -> NDArray[np.float32]: ...
 @overload
 def pitch_filterbank[FloatT: np.floating](
@@ -923,7 +923,7 @@ def pitch_filterbank[FloatT: np.floating](
     tuning: float = ...,
     window: _WindowSpec | None = ...,
     norm: Literal["slaney"] | float | None = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> NDArray[FloatT]: ...
 @overload
 def pitch_filterbank(
@@ -1151,7 +1151,7 @@ def pitch_basis(
     n_residual: int = ...,
     residual: ArrayLike | None = ...,
     norm: float | None = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
 ) -> NDArray[np.float32]: ...
 @overload
 def pitch_basis[FloatT: np.floating](
@@ -1171,7 +1171,7 @@ def pitch_basis[FloatT: np.floating](
     n_residual: int = ...,
     residual: ArrayLike | None = ...,
     norm: float | None = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> NDArray[FloatT]: ...
 @overload
 def pitch_basis(
@@ -1622,7 +1622,7 @@ def wavelet(
     filter_scale: float = ...,
     pad_fft: bool = ...,
     norm: float | None = ...,
-    dtype: type[np.complex64] | np.dtype[np.complex64] = ...,
+    dtype: _DType[np.complex64] = ...,
     gamma: float = ...,
     alpha: float | None = ...,
     **kwargs: Any,
@@ -1636,7 +1636,7 @@ def wavelet[ScalarT: np.inexact](
     filter_scale: float = ...,
     pad_fft: bool = ...,
     norm: float | None = ...,
-    dtype: type[ScalarT] | np.dtype[ScalarT],
+    dtype: _DType[ScalarT],
     gamma: float = ...,
     alpha: float | None = ...,
     **kwargs: Any,
@@ -1809,9 +1809,9 @@ def pitch_to_chroma(
     bins_per_octave: int = ...,
     n_chroma: int = ...,
     fmin: _FloatLike_co | str | None = ...,
-    window: None = ...,
+    window: np.ndarray | None = ...,
     base: int | np.integer | str = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
 ) -> NDArray[np.float32]: ...
 @overload
 def pitch_to_chroma[FloatT: np.floating](
@@ -1820,9 +1820,9 @@ def pitch_to_chroma[FloatT: np.floating](
     bins_per_octave: int = ...,
     n_chroma: int = ...,
     fmin: _FloatLike_co | str | None = ...,
-    window: None = ...,
+    window: np.ndarray | None = ...,
     base: int | np.integer | str = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> NDArray[FloatT]: ...
 @overload
 def pitch_to_chroma(
@@ -1946,39 +1946,6 @@ def pitch_to_chroma(
     return cq_to_ch.astype(dtype, copy=False)
 
 
-@overload
-def cq_to_chroma(
-    n_input: int,
-    *,
-    bins_per_octave: int = ...,
-    n_chroma: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    window: None = ...,
-    base_c: bool = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
-) -> NDArray[np.float32]: ...
-@overload
-def cq_to_chroma[FloatT: np.floating](
-    n_input: int,
-    *,
-    bins_per_octave: int = ...,
-    n_chroma: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    window: None = ...,
-    base_c: bool = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
-) -> NDArray[FloatT]: ...
-@overload
-def cq_to_chroma(
-    n_input: int,
-    *,
-    bins_per_octave: int = ...,
-    n_chroma: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    window: np.ndarray | None = ...,
-    base_c: bool = ...,
-    dtype: DTypeLike = ...,
-) -> np.ndarray: ...
 @deprecated(version="1.1.0", version_removed="2.0.0")
 @cache(level=10)
 def cq_to_chroma(
@@ -2383,37 +2350,19 @@ def semitone_filterbank(
     *,
     center_freqs: np.ndarray | None = ...,
     tuning: float = ...,
-    sample_rates: None = ...,
+    sample_rates: np.ndarray | None = ...,
     flayout: Literal["ba"] = ...,
     **kwargs: Any,
-) -> tuple[list[tuple[NDArray[np.float64], NDArray[np.float64]]], NDArray[np.float64]]: ...
-@overload
-def semitone_filterbank[ScalarT: np.number](
-    *,
-    center_freqs: np.ndarray | None = ...,
-    tuning: float = ...,
-    sample_rates: NDArray[ScalarT],
-    flayout: Literal["ba"] = ...,
-    **kwargs: Any,
-) -> tuple[list[tuple[NDArray[np.float64], NDArray[np.float64]]], NDArray[ScalarT]]: ...
+) -> tuple[list[tuple[NDArray[np.float64], NDArray[np.float64]]], np.ndarray]: ...
 @overload
 def semitone_filterbank(
     *,
     center_freqs: np.ndarray | None = ...,
     tuning: float = ...,
-    sample_rates: None = ...,
+    sample_rates: np.ndarray | None = ...,
     flayout: Literal["sos"],
     **kwargs: Any,
-) -> tuple[list[NDArray[np.float64]], NDArray[np.float64]]: ...
-@overload
-def semitone_filterbank[ScalarT: np.number](
-    *,
-    center_freqs: np.ndarray | None = ...,
-    tuning: float = ...,
-    sample_rates: NDArray[ScalarT],
-    flayout: Literal["sos"],
-    **kwargs: Any,
-) -> tuple[list[NDArray[np.float64]], NDArray[ScalarT]]: ...
+) -> tuple[list[NDArray[np.float64]], np.ndarray]: ...
 @overload
 def semitone_filterbank(
     *,
@@ -2561,7 +2510,7 @@ def window_sumsquare(
     hop_length: int = ...,
     win_length: int | None = ...,
     n_fft: int = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
     norm: float | None = ...,
 ) -> NDArray[np.float32]: ...
 @overload
@@ -2572,7 +2521,7 @@ def window_sumsquare[FloatT: np.floating](
     hop_length: int = ...,
     win_length: int | None = ...,
     n_fft: int = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
     norm: float | None = ...,
 ) -> NDArray[FloatT]: ...
 @overload
@@ -2769,7 +2718,7 @@ def checkerboard_kernel(
     var: float = ...,
     norm: bool | float | None = ...,
     zero_mean: bool = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
 ) -> NDArray[np.float32]: ...
 @overload
 def checkerboard_kernel[FloatT: np.floating](
@@ -2779,7 +2728,7 @@ def checkerboard_kernel[FloatT: np.floating](
     var: float = ...,
     norm: bool | float | None = ...,
     zero_mean: bool = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> NDArray[FloatT]: ...
 @overload
 def checkerboard_kernel(

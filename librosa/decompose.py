@@ -305,61 +305,9 @@ def decompose(
     return components_out, activations_out
 
 
-@overload
+@cache(level=30)
 def pitch_nmf[FloatT: np.floating](
     S: NDArray[FloatT],
-    *,
-    sr: float = ...,
-    n_fft: int | None = ...,
-    freq_in: ArrayLike | None = ...,
-    n_pitches: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    intervals: str | Collection[float] = ...,
-    bins_per_octave: int = ...,
-    tuning: float = ...,
-    window: _WindowSpec = ...,
-    harmonics: Sequence[float] | None = ...,
-    harmonic_weights: Sequence[float] | None = ...,
-    offset: float = ...,
-    n_residual: int = ...,
-    residual: ArrayLike | None = ...,
-    norm: float | None = ...,
-    fit: bool = ...,
-    solver: str = ...,
-    beta_loss: float | str = ...,
-    max_iter: int = ...,
-    transformer: None = ...,
-    **kwargs: Any,
-) -> tuple[NDArray[FloatT], NDArray[FloatT]]: ...
-@overload
-def pitch_nmf(
-    S: np.ndarray,
-    *,
-    sr: float = ...,
-    n_fft: int | None = ...,
-    freq_in: ArrayLike | None = ...,
-    n_pitches: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    intervals: str | Collection[float] = ...,
-    bins_per_octave: int = ...,
-    tuning: float = ...,
-    window: _WindowSpec = ...,
-    harmonics: Sequence[float] | None = ...,
-    harmonic_weights: Sequence[float] | None = ...,
-    offset: float = ...,
-    n_residual: int = ...,
-    residual: ArrayLike | None = ...,
-    norm: float | None = ...,
-    fit: bool = ...,
-    solver: str = ...,
-    beta_loss: float | str = ...,
-    max_iter: int = ...,
-    transformer: object | None = ...,
-    **kwargs: Any,
-) -> tuple[np.ndarray, np.ndarray]: ...
-@cache(level=30)
-def pitch_nmf(
-    S: np.ndarray,
     *,
     sr: float = 22050,
     n_fft: int | None = None,
@@ -381,7 +329,7 @@ def pitch_nmf(
     beta_loss: float | str = "frobenius",
     max_iter: int = 200,
     **kwargs: Any,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[NDArray[FloatT], NDArray[FloatT]]:
     """Perform pitch-informed Non-negative Matrix Factorization (NMF).
 
     This function constructs a pitch template basis matrix via `pitch_basis`

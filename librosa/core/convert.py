@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
     from .._typing import (
         _Array1D,
+        _DType,
         _FloatLike_co,
         _IntLike_co,
         _IterableLike,
@@ -1378,11 +1379,11 @@ def tuning_to_A4(tuning: _ScalarOrSequence[_FloatLike_co], *, bins_per_octave: i
 
 @overload
 def fft_frequencies(
-    *, sr: float = ..., n_fft: int = ..., dtype: type[np.float64] | np.dtype[np.float64] = ...
+    *, sr: float = ..., n_fft: int = ..., dtype: _DType[np.float64] = ...
 ) -> npt.NDArray[np.float64]: ...
 @overload
 def fft_frequencies[FloatT: np.floating](
-    *, sr: float = ..., n_fft: int = ..., dtype: type[FloatT] | np.dtype[FloatT]
+    *, sr: float = ..., n_fft: int = ..., dtype: _DType[FloatT]
 ) -> npt.NDArray[FloatT]: ...
 @overload
 def fft_frequencies(*, sr: float = ..., n_fft: int = ..., dtype: npt.DTypeLike) -> np.ndarray: ...
@@ -1427,7 +1428,7 @@ def cqt_frequencies(
     fmin: _FloatLike_co | str,
     bins_per_octave: int = ...,
     tuning: float = ...,
-    dtype: type[np.float64] | np.dtype[np.float64] = ...,
+    dtype: _DType[np.float64] = ...,
 ) -> npt.NDArray[np.float64]: ...
 @overload
 def cqt_frequencies[FloatT: np.floating](
@@ -1436,7 +1437,7 @@ def cqt_frequencies[FloatT: np.floating](
     fmin: _FloatLike_co | str,
     bins_per_octave: int = ...,
     tuning: float = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> npt.NDArray[FloatT]: ...
 @overload
 def cqt_frequencies(
@@ -1501,7 +1502,7 @@ def mel_frequencies(
     fmin: _FloatLike_co | str = ...,
     fmax: _FloatLike_co | str = ...,
     htk: bool = ...,
-    dtype: type[np.float64] | np.dtype[np.float64] = ...,
+    dtype: _DType[np.float64] = ...,
 ) -> npt.NDArray[np.float64]: ...
 @overload
 def mel_frequencies[FloatT: np.floating](
@@ -1510,7 +1511,7 @@ def mel_frequencies[FloatT: np.floating](
     fmin: _FloatLike_co | str = ...,
     fmax: _FloatLike_co | str = ...,
     htk: bool = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> npt.NDArray[FloatT]: ...
 @overload
 def mel_frequencies(
@@ -1622,7 +1623,7 @@ def tempo_frequencies(
     *,
     hop_length: int = ...,
     sr: float = ...,
-    dtype: type[np.float64] | np.dtype[np.float64] = ...,
+    dtype: _DType[np.float64] = ...,
 ) -> npt.NDArray[np.float64]: ...
 @overload
 def tempo_frequencies[FloatT: np.floating](
@@ -1630,7 +1631,7 @@ def tempo_frequencies[FloatT: np.floating](
     *,
     hop_length: int = ...,
     sr: float = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> npt.NDArray[FloatT]: ...
 @overload
 def tempo_frequencies(
@@ -1690,7 +1691,7 @@ def fourier_tempo_frequencies(
     sr: float = ...,
     win_length: int = ...,
     hop_length: int = ...,
-    dtype: type[np.float64] | np.dtype[np.float64] = ...,
+    dtype: _DType[np.float64] = ...,
 ) -> npt.NDArray[np.float64]: ...
 @overload
 def fourier_tempo_frequencies[FloatT: np.floating](
@@ -1698,7 +1699,7 @@ def fourier_tempo_frequencies[FloatT: np.floating](
     sr: float = ...,
     win_length: int = ...,
     hop_length: int = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> npt.NDArray[FloatT]: ...
 @overload
 def fourier_tempo_frequencies(

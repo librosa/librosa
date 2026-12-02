@@ -1636,8 +1636,7 @@ def test_abs2_complex_dtype():
     assert isinstance(s64, np.float64)
     assert np.isclose(s64, 25.0)
 
-    c_py: Any = 3 + 4j
-    s64_py = librosa.util.abs2(c_py)
+    s64_py = librosa.util.abs2(3 + 4j)
     assert np.isscalar(s64_py)
     assert isinstance(s64_py, np.float64)
     assert np.isclose(s64_py, 25.0)
@@ -1991,8 +1990,8 @@ def test_util_phase2_return_types():
     assert_type(a2_s_int, np.int_)
     assert_type(a2_s_flt, np.float64)
     assert_type(a2_s_f32, np.float32)
-    assert_type(a2_s_c64, npt.NDArray[np.float32])
-    assert_type(a2_s_cplx, npt.NDArray[np.float64])
+    assert_type(a2_s_c64, np.float32)
+    assert_type(a2_s_cplx, np.float64)
     assert_type(a2_s_cast, np.float64)
     a2_bool = librosa.util.abs2(True)
     a2_npbool = librosa.util.abs2(np.bool_(True))
@@ -2007,8 +2006,8 @@ def test_util_phase2_return_types():
     assert a2_c64.dtype == np.float32
     assert a2_c64_64.dtype == np.float64
     assert a2_i32.dtype == np.int32
-    assert a2_s_c64.dtype == np.float32
-    assert a2_s_cplx.dtype == np.float64
+    assert isinstance(a2_s_c64, np.float32)
+    assert isinstance(a2_s_cplx, np.float64)
 
     # phasor (mag does not widen output dtype)
     ph_f32 = librosa.util.phasor(f32, mag=np.float64(2.0))

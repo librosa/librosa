@@ -730,7 +730,7 @@ def test_interp_dtype_preservation():
 
 def test_interpolate_return_types():
     sr = 22050
-    S32 = np.abs(librosa.stft(np.ones(2048, dtype=np.float32), n_fft=512))
+    S32, _ = librosa.magphase(librosa.stft(np.ones(2048, dtype=np.float32), n_fft=512))
     S64 = S32.astype(np.float64)
     D64 = S64.astype(np.complex128)
     t32 = np.linspace(0, 0.05, 5, dtype=np.float32)
@@ -742,34 +742,42 @@ def test_interpolate_return_types():
     it_imp32 = librosa.interp_time(S32, target_times=t32, sr=sr)
     it_imp_c64 = librosa.interp_time(S32.astype(np.complex64), target_times=t32, sr=sr)
     it_imp_ld = librosa.interp_time(S32.astype(np.longdouble), target_times=t32, sr=sr)
+    it_imp_i32 = librosa.interp_time(S32.astype(np.int32), target_times=t32, sr=sr)
     it_exp32 = librosa.interp_time(S32, target_times=t32, times=t_in32)
     it_exp64 = librosa.interp_time(S64, target_times=t32, times=t_in32)
     it_exp_c128 = librosa.interp_time(D64, target_times=t32, times=t_in32)
     it_any = librosa.interp_time(arr_any, target_times=t32, times=t_in32)
-    assert_type(it_imp32, npt.NDArray[np.float64])
-    assert_type(it_imp_c64, npt.NDArray[np.complex128])
-    assert_type(it_imp_ld, np.ndarray)
-    assert_type(it_exp32, np.ndarray)
+    assert_type(it_imp32, npt.NDArray[np.float32])
+    assert_type(it_imp_c64, npt.NDArray[np.complex64])
+    assert_type(it_imp_ld, npt.NDArray[np.longdouble])
+    assert_type(it_imp_i32, npt.NDArray[np.float64])
+    assert_type(it_exp32, npt.NDArray[np.float32])
     assert_type(it_exp64, npt.NDArray[np.float64])
     assert_type(it_exp_c128, npt.NDArray[np.complex128])
     it_any_chk: np.ndarray = it_any
     assert it_any_chk.dtype == np.float32
-    assert it_imp32.dtype == np.float64
-    assert it_imp_c64.dtype == np.complex128
+    assert it_imp32.dtype == np.float32
+    assert it_imp_c64.dtype == np.complex64
     assert it_imp_ld.dtype == np.longdouble
+    assert it_imp_i32.dtype == np.float64
+    assert it_exp32.dtype == np.float32
     assert it_exp64.dtype == np.float64
 
     if_32 = librosa.interp_frequency(S32, target_freqs=freqs32[:10], freqs=freqs32)
     if_64 = librosa.interp_frequency(S64, target_freqs=freqs64[:10], freqs=freqs64)
     if_c128 = librosa.interp_frequency(D64, target_freqs=freqs64[:10], freqs=freqs64)
+    if_i32 = librosa.interp_frequency(S32.astype(np.int32), target_freqs=freqs32[:10], freqs=freqs32)
     if_any = librosa.interp_frequency(arr_any, target_freqs=freqs32[:10], freqs=freqs32)
-    assert_type(if_32, np.ndarray)
+    assert_type(if_32, npt.NDArray[np.float32])
     assert_type(if_64, npt.NDArray[np.float64])
     assert_type(if_c128, npt.NDArray[np.complex128])
+    assert_type(if_i32, npt.NDArray[np.float64])
     if_any_chk: np.ndarray = if_any
     assert if_any_chk.dtype == np.float32
+    assert if_32.dtype == np.float32
     assert if_64.dtype == np.float64
     assert if_c128.dtype == np.complex128
+    assert if_i32.dtype == np.float64
 
-    bad_it: npt.NDArray[np.float32] = it_imp32  # type: ignore[assignment]
-    assert bad_it.dtype == np.float64
+    bad_it: npt.NDArray[np.float64] = it_imp32  # type: ignore[assignment]
+    assert bad_it.dtype == np.float32

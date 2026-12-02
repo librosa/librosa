@@ -3583,7 +3583,7 @@ def test_core_phase3_return_types():
     assert_type(rt32, npt.NDArray[np.float64])
     assert_type(rm32, npt.NDArray[np.float32])
     assert_type(rm_s64, npt.NDArray[np.float64])
-    assert_type(rm_d128, npt.NDArray[np.float64])
+    assert_type(rm_d128, np.ndarray)
     assert_type(rm_sd_prec, npt.NDArray[np.float32])
     assert_type(rm_16, npt.NDArray[np.float32])
     assert rm32.dtype == np.float32
@@ -3702,9 +3702,9 @@ def test_core_phase3_return_types():
 def test_core_phase4_return_types():
     sr = 22050
     y32 = np.sin(2 * np.pi * 440 * np.arange(sr // 4) / sr).astype(np.float32)
-    S32 = np.abs(librosa.stft(y32, n_fft=512))
-    S64 = S32.astype(np.float64)
     D32 = librosa.stft(y32, n_fft=512)
+    S32, _ = librosa.magphase(D32)
+    S64 = S32.astype(np.float64)
     D64 = librosa.stft(y32.astype(np.float64), n_fft=512)
     freqs32 = librosa.fft_frequencies(sr=sr, n_fft=512).astype(np.float32)
     freqs64 = librosa.fft_frequencies(sr=sr, n_fft=512)
@@ -3721,31 +3721,32 @@ def test_core_phase4_return_types():
         filter_peaks=False,
         aggregate=np.max,
     )
-    assert_type(sal_def, npt.NDArray[np.float64])
-    assert_type(sal_nfp, npt.NDArray[np.float64])
-    assert_type(sal_c64, np.ndarray)
+    assert_type(sal_def, npt.NDArray[np.float32])
+    assert_type(sal_nfp, npt.NDArray[np.float32])
+    assert_type(sal_c64, npt.NDArray[np.complex64])
     assert_type(sal_cust, np.ndarray)
-    assert sal_def.dtype == np.float64
-    assert sal_nfp.dtype == np.float64
-    assert sal_c64.dtype == np.complex128
+    assert sal_def.dtype == np.float32
+    assert sal_nfp.dtype == np.float32
+    assert sal_c64.dtype == np.complex64
     assert sal_cust.dtype == np.float32
 
     ih32 = librosa.interp_harmonics(S32, freqs=freqs32, harmonics=[1, 2])
     ih64 = librosa.interp_harmonics(S64, freqs=freqs64, harmonics=[1, 2])
     ih_c128 = librosa.interp_harmonics(D64, freqs=freqs64, harmonics=[1, 2])
     ih_any = librosa.interp_harmonics(arr_any, freqs=freqs32, harmonics=[1, 2])
-    assert_type(ih32, np.ndarray)
+    assert_type(ih32, npt.NDArray[np.float32])
     assert_type(ih64, npt.NDArray[np.float64])
     assert_type(ih_c128, npt.NDArray[np.complex128])
     ih_any_chk: np.ndarray = ih_any
-    assert ih_any_chk.dtype == np.float64
+    assert ih_any_chk.dtype == np.float32
+    assert ih32.dtype == np.float32
     assert ih64.dtype == np.float64
     assert ih_c128.dtype == np.complex128
 
     fh32 = librosa.f0_harmonics(S32, f0=f0_32, freqs=freqs32, harmonics=[1, 2])
     fh64 = librosa.f0_harmonics(S64, f0=f0_32, freqs=freqs64, harmonics=[1, 2])
     fh_c128 = librosa.f0_harmonics(D64, f0=f0_32, freqs=freqs64, harmonics=[1, 2])
-    assert_type(fh32, np.ndarray)
+    assert_type(fh32, npt.NDArray[np.float32])
     assert_type(fh64, npt.NDArray[np.float64])
     assert_type(fh_c128, npt.NDArray[np.complex128])
     assert fh64.dtype == np.float64

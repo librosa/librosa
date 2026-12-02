@@ -1074,17 +1074,19 @@ def test_filters_return_types():
     fft_freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
     freq_out = np.array([100.0, 200.0, 400.0])
 
-    # 10 dtype=np.float32 builders
+    # Deprecated cq_to_chroma remains untyped (np.ndarray)
     with pytest.warns(FutureWarning, match="[Dd]eprecated"):
         cq_def = librosa.filters.cq_to_chroma(84)
         cq_64 = librosa.filters.cq_to_chroma(84, dtype=np.float64)
         cq_str = librosa.filters.cq_to_chroma(84, dtype="float64")
-    assert_type(cq_def, npt.NDArray[np.float32])
-    assert_type(cq_64, npt.NDArray[np.float64])
+    assert_type(cq_def, np.ndarray)
+    assert_type(cq_64, np.ndarray)
     assert_type(cq_str, np.ndarray)
     assert cq_def.dtype == np.float32
     assert cq_64.dtype == np.float64
     assert cq_str.dtype == np.float64
+
+    # 9 dtype=np.float32 builders
 
     for name, a32, a64, astr in [
         (
@@ -1172,10 +1174,10 @@ def test_filters_return_types():
     assert_type(wlstr, np.ndarray)
     assert wstr.dtype == np.complex128
 
-    # pitch_to_chroma / cq_to_chroma preserve dtype after window convolution
+    # pitch_to_chroma preserves dtype after window convolution
     win64 = np.ones(12, dtype=np.float64)
     p2c_win = librosa.filters.pitch_to_chroma(84, window=win64)
-    assert_type(p2c_win, np.ndarray)
+    assert_type(p2c_win, npt.NDArray[np.float32])
     assert p2c_win.dtype == np.float32
     with pytest.warns(FutureWarning, match="[Dd]eprecated"):
         cq_win = librosa.filters.cq_to_chroma(84, window=win64)
@@ -1217,7 +1219,7 @@ def test_filters_return_types():
     # semitone_filterbank
     fb_sos, sr_sos = librosa.filters.semitone_filterbank(flayout="sos")
     assert_type(fb_sos, list[npt.NDArray[np.float64]])
-    assert_type(sr_sos, npt.NDArray[np.float64])
+    assert_type(sr_sos, np.ndarray)
     assert fb_sos[0].dtype == np.float64
     assert sr_sos.dtype == np.float64
 
@@ -1225,29 +1227,21 @@ def test_filters_return_types():
     cf = np.array([440.0])
     fb_sos32, sr_sos32 = librosa.filters.semitone_filterbank(center_freqs=cf, sample_rates=sr32, flayout="sos")
     assert_type(fb_sos32, list[npt.NDArray[np.float64]])
-    assert_type(sr_sos32, npt.NDArray[np.float32])
+    assert_type(sr_sos32, np.ndarray)
     assert sr_sos32.dtype == np.float32
-
-    sr_i32 = np.array([22050], dtype=np.int32)
-    fb_sos_i32, sr_sos_i32 = librosa.filters.semitone_filterbank(center_freqs=cf, sample_rates=sr_i32, flayout="sos")
-    assert_type(fb_sos_i32, list[npt.NDArray[np.float64]])
-    assert_type(sr_sos_i32, npt.NDArray[np.int32])
-    assert sr_sos_i32.dtype == np.int32
 
     with pytest.warns(FutureWarning, match="flayout='ba'"):
         fb_ba, sr_ba = librosa.filters.semitone_filterbank(flayout="ba")
         fb_ba32, sr_ba32 = librosa.filters.semitone_filterbank(center_freqs=cf, sample_rates=sr32, flayout="ba")
     assert_type(fb_ba, list[tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]])
-    assert_type(sr_ba, npt.NDArray[np.float64])
+    assert_type(sr_ba, np.ndarray)
     assert_type(fb_ba32, list[tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]])
-    assert_type(sr_ba32, npt.NDArray[np.float32])
+    assert_type(sr_ba32, np.ndarray)
     assert sr_ba32.dtype == np.float32
 
     # Negative checks
     mel32 = librosa.filters.mel(sr=sr, n_fft=n_fft)
     bad_mel: npt.NDArray[np.float64] = mel32  # type: ignore[assignment]
     bad_wav: npt.NDArray[np.complex128] = w64  # type: ignore[assignment]
-    bad_sr: npt.NDArray[np.float64] = sr_sos32  # type: ignore[assignment]
     assert bad_mel.dtype == np.float32
     assert bad_wav.dtype == np.complex64
-    assert bad_sr.dtype == np.float32

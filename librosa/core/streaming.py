@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
     from numpy.typing import DTypeLike, NDArray
 
+    from .._typing import _DType
+
 
 __all__ = [
     "StreamBridge",
@@ -510,7 +512,7 @@ class StreamBridge:
         warm_up: bool = ...,
         fill_value: float | None = ...,
         res_type: str = ...,
-        dtype: type[np.float32] | np.dtype[np.float32] = ...,
+        dtype: _DType[np.float32] = ...,
     ) -> Generator[NDArray[np.float32]]: ...
     @overload
     def stream[FloatT: np.floating](
@@ -526,7 +528,7 @@ class StreamBridge:
         warm_up: bool = ...,
         fill_value: float | None = ...,
         res_type: str = ...,
-        dtype: type[FloatT] | np.dtype[FloatT],
+        dtype: _DType[FloatT],
     ) -> Generator[NDArray[FloatT]]: ...
     @overload
     def stream(
@@ -653,7 +655,7 @@ def stream(
     warm_up: bool = ...,
     fill_value: float | None = ...,
     res_type: str = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
 ) -> Generator[NDArray[np.float32]]: ...
 @overload
 def stream[FloatT: np.floating](
@@ -669,7 +671,7 @@ def stream[FloatT: np.floating](
     warm_up: bool = ...,
     fill_value: float | None = ...,
     res_type: str = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> Generator[NDArray[FloatT]]: ...
 @overload
 def stream(

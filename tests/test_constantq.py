@@ -1033,10 +1033,10 @@ def test_constantq_return_types():
         H64 = librosa.hybrid_cqt(y64, sr=sr)
         H_c128 = librosa.hybrid_cqt(y32, sr=sr, dtype=np.complex128)
         H16 = librosa.hybrid_cqt(y16, sr=sr, res_type="scipy")
-    assert_type(H32, npt.NDArray[np.float32])
-    assert_type(H64, npt.NDArray[np.float64])
-    assert_type(H_c128, npt.NDArray[np.float64])
-    assert_type(H16, npt.NDArray[np.float32])
+    assert_type(H32, np.ndarray)
+    assert_type(H64, np.ndarray)
+    assert_type(H_c128, np.ndarray)
+    assert_type(H16, np.ndarray)
     assert H32.dtype == np.float32
     assert H64.dtype == np.float64
     assert H_c128.dtype == np.float64
@@ -1047,10 +1047,10 @@ def test_constantq_return_types():
         P64 = librosa.pseudo_cqt(y64, sr=sr)
         P_c128 = librosa.pseudo_cqt(y32, sr=sr, dtype=np.complex128)
         P16 = librosa.pseudo_cqt(y16, sr=sr)
-    assert_type(P32, npt.NDArray[np.float32])
-    assert_type(P64, npt.NDArray[np.float64])
-    assert_type(P_c128, npt.NDArray[np.float64])
-    assert_type(P16, npt.NDArray[np.float32])
+    assert_type(P32, np.ndarray)
+    assert_type(P64, np.ndarray)
+    assert_type(P_c128, np.ndarray)
+    assert_type(P16, np.ndarray)
     assert P32.dtype == np.float32
     assert P64.dtype == np.float64
     assert P_c128.dtype == np.float64

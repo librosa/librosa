@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from .._typing import (
         RNGLike,
         SeedLike,
+        _DType,
         _FloatLike_co,
         _PadMode,
         _WindowSpec,
@@ -58,7 +59,7 @@ def cqt[ScalarT: np.inexact](
     scale: bool = ...,
     pad_mode: _PadMode = ...,
     res_type: str = ...,
-    dtype: type[ScalarT] | np.dtype[ScalarT],
+    dtype: _DType[ScalarT],
 ) -> NDArray[ScalarT]: ...
 @overload
 def cqt(  # type: ignore[overload-overlap]
@@ -288,101 +289,6 @@ def cqt(
     )
 
 
-@overload
-def hybrid_cqt(  # type: ignore[overload-overlap]
-    y: np.ndarray,
-    *,
-    sr: float = ...,
-    hop_length: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    n_bins: int | None = ...,
-    bins_per_octave: int = ...,
-    tuning: float | None = ...,
-    filter_scale: float = ...,
-    norm: float | None = ...,
-    sparsity: float = ...,
-    window: _WindowSpec = ...,
-    scale: bool = ...,
-    pad_mode: _PadMode = ...,
-    res_type: str = ...,
-    dtype: type[np.float32 | np.complex64] | np.dtype[np.float32] | np.dtype[np.complex64],
-) -> NDArray[np.float32]: ...
-@overload
-def hybrid_cqt(
-    y: np.ndarray,
-    *,
-    sr: float = ...,
-    hop_length: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    n_bins: int | None = ...,
-    bins_per_octave: int = ...,
-    tuning: float | None = ...,
-    filter_scale: float = ...,
-    norm: float | None = ...,
-    sparsity: float = ...,
-    window: _WindowSpec = ...,
-    scale: bool = ...,
-    pad_mode: _PadMode = ...,
-    res_type: str = ...,
-    dtype: type[np.float64 | np.complex128] | np.dtype[np.float64] | np.dtype[np.complex128],
-) -> NDArray[np.float64]: ...
-@overload
-def hybrid_cqt(  # type: ignore[overload-overlap]
-    y: NDArray[np.float16] | NDArray[np.float32],
-    *,
-    sr: float = ...,
-    hop_length: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    n_bins: int | None = ...,
-    bins_per_octave: int = ...,
-    tuning: float | None = ...,
-    filter_scale: float = ...,
-    norm: float | None = ...,
-    sparsity: float = ...,
-    window: _WindowSpec = ...,
-    scale: bool = ...,
-    pad_mode: _PadMode = ...,
-    res_type: str = ...,
-    dtype: None = ...,
-) -> NDArray[np.float32]: ...
-@overload
-def hybrid_cqt(
-    y: NDArray[np.float64],
-    *,
-    sr: float = ...,
-    hop_length: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    n_bins: int | None = ...,
-    bins_per_octave: int = ...,
-    tuning: float | None = ...,
-    filter_scale: float = ...,
-    norm: float | None = ...,
-    sparsity: float = ...,
-    window: _WindowSpec = ...,
-    scale: bool = ...,
-    pad_mode: _PadMode = ...,
-    res_type: str = ...,
-    dtype: None = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def hybrid_cqt(
-    y: np.ndarray,
-    *,
-    sr: float = ...,
-    hop_length: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    n_bins: int | None = ...,
-    bins_per_octave: int = ...,
-    tuning: float | None = ...,
-    filter_scale: float = ...,
-    norm: float | None = ...,
-    sparsity: float = ...,
-    window: _WindowSpec = ...,
-    scale: bool = ...,
-    pad_mode: _PadMode = ...,
-    res_type: str = ...,
-    dtype: DTypeLike | None = ...,
-) -> np.ndarray: ...
 @deprecated(version="1.1.0", version_removed="2.0.0")
 @cache(level=20)
 def hybrid_cqt(
@@ -597,96 +503,6 @@ def hybrid_cqt(
     return __trim_stack(cqt_resp, n_bins, cqt_resp[-1].dtype)
 
 
-@overload
-def pseudo_cqt(  # type: ignore[overload-overlap]
-    y: np.ndarray,
-    *,
-    sr: float = ...,
-    hop_length: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    n_bins: int | None = ...,
-    bins_per_octave: int = ...,
-    tuning: float | None = ...,
-    filter_scale: float = ...,
-    norm: float | None = ...,
-    sparsity: float = ...,
-    window: _WindowSpec = ...,
-    scale: bool = ...,
-    pad_mode: _PadMode = ...,
-    dtype: type[np.float32 | np.complex64] | np.dtype[np.float32] | np.dtype[np.complex64],
-) -> NDArray[np.float32]: ...
-@overload
-def pseudo_cqt(
-    y: np.ndarray,
-    *,
-    sr: float = ...,
-    hop_length: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    n_bins: int | None = ...,
-    bins_per_octave: int = ...,
-    tuning: float | None = ...,
-    filter_scale: float = ...,
-    norm: float | None = ...,
-    sparsity: float = ...,
-    window: _WindowSpec = ...,
-    scale: bool = ...,
-    pad_mode: _PadMode = ...,
-    dtype: type[np.float64 | np.complex128] | np.dtype[np.float64] | np.dtype[np.complex128],
-) -> NDArray[np.float64]: ...
-@overload
-def pseudo_cqt(  # type: ignore[overload-overlap]
-    y: NDArray[np.float16] | NDArray[np.float32],
-    *,
-    sr: float = ...,
-    hop_length: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    n_bins: int | None = ...,
-    bins_per_octave: int = ...,
-    tuning: float | None = ...,
-    filter_scale: float = ...,
-    norm: float | None = ...,
-    sparsity: float = ...,
-    window: _WindowSpec = ...,
-    scale: bool = ...,
-    pad_mode: _PadMode = ...,
-    dtype: None = ...,
-) -> NDArray[np.float32]: ...
-@overload
-def pseudo_cqt(
-    y: NDArray[np.float64],
-    *,
-    sr: float = ...,
-    hop_length: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    n_bins: int | None = ...,
-    bins_per_octave: int = ...,
-    tuning: float | None = ...,
-    filter_scale: float = ...,
-    norm: float | None = ...,
-    sparsity: float = ...,
-    window: _WindowSpec = ...,
-    scale: bool = ...,
-    pad_mode: _PadMode = ...,
-    dtype: None = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def pseudo_cqt(
-    y: np.ndarray,
-    *,
-    sr: float = ...,
-    hop_length: int = ...,
-    fmin: _FloatLike_co | str | None = ...,
-    n_bins: int | None = ...,
-    bins_per_octave: int = ...,
-    tuning: float | None = ...,
-    filter_scale: float = ...,
-    norm: float | None = ...,
-    sparsity: float = ...,
-    window: _WindowSpec = ...,
-    scale: bool = ...,
-    pad_mode: _PadMode = ...,
-    dtype: DTypeLike | None = ...,
-) -> np.ndarray: ...
 @deprecated(version="1.1.0", version_removed="2.0.0")
 @cache(level=20)
 def pseudo_cqt(
@@ -908,7 +724,7 @@ def icqt[FloatT: np.floating](
     scale: bool = ...,
     length: int | None = ...,
     res_type: str = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
 ) -> NDArray[FloatT]: ...
 @overload
 def icqt(
@@ -1180,7 +996,7 @@ def vqt[ScalarT: np.inexact](
     scale: bool = ...,
     pad_mode: _PadMode = ...,
     res_type: str = ...,
-    dtype: type[ScalarT] | np.dtype[ScalarT],
+    dtype: _DType[ScalarT],
 ) -> NDArray[ScalarT]: ...
 @overload
 def vqt(  # type: ignore[overload-overlap]
@@ -1734,7 +1550,7 @@ def griffinlim_cqt[FloatT: np.floating](
     scale: bool = ...,
     pad_mode: _PadMode = ...,
     res_type: str = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
     length: int | None = ...,
     momentum: float = ...,
     init: str | None = ...,

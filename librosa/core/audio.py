@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import DTypeLike, NDArray
 
-    from .._typing import _Array1D, _FloatLike_co, _IntLike_co, _SequenceLike
+    from .._typing import _Array1D, _DType, _FloatLike_co, _IntLike_co, _SequenceLike
 
 
 # Lazy-load optional dependencies
@@ -75,7 +75,7 @@ def load(
     mono: bool = ...,
     offset: float = ...,
     duration: float | None = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
     res_type: str = ...,
 ) -> tuple[NDArray[np.float32], int | float]: ...
 @overload
@@ -86,7 +86,7 @@ def load[FloatT: np.floating](
     mono: bool = ...,
     offset: float = ...,
     duration: float | None = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
     res_type: str = ...,
 ) -> tuple[NDArray[FloatT], int | float]: ...
 @overload
@@ -247,7 +247,7 @@ def loadx(
     key: str,
     *,
     hq: bool | None = ...,
-    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    dtype: _DType[np.float32] = ...,
     **kwargs: Any,
 ) -> tuple[NDArray[np.float32], int | float]: ...
 @overload
@@ -255,7 +255,7 @@ def loadx[FloatT: np.floating](
     key: str,
     *,
     hq: bool | None = ...,
-    dtype: type[FloatT] | np.dtype[FloatT],
+    dtype: _DType[FloatT],
     **kwargs: Any,
 ) -> tuple[NDArray[FloatT], int | float]: ...
 @overload

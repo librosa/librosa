@@ -286,38 +286,8 @@ def _interp_axis(
 
 
 @overload
-def interp_time(
-    x: NDArray[np.float16] | NDArray[np.float32] | NDArray[np.float64] | NDArray[np.integer] | NDArray[np.bool],
-    *,
-    target_times: np.ndarray,
-    times: None = ...,
-    sr: float = ...,
-    hop_length: int = ...,
-    kind: Literal["linear", "slinear", "quadratic", "cubic"] = ...,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
-    axis: int = ...,
-    assume_sorted: bool = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def interp_time(
-    x: NDArray[np.complex64] | NDArray[np.complex128],
-    *,
-    target_times: np.ndarray,
-    times: None = ...,
-    sr: float = ...,
-    hop_length: int = ...,
-    kind: Literal["linear", "slinear", "quadratic", "cubic"] = ...,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
-    axis: int = ...,
-    assume_sorted: bool = ...,
-) -> NDArray[np.complex128]: ...
-@overload
-def interp_time(
-    x: NDArray[np.float16]
-    | NDArray[np.float32]
-    | NDArray[np.complex64]
-    | NDArray[np.longdouble]
-    | NDArray[np.clongdouble],
+def interp_time[ScalarT: np.inexact](
+    x: NDArray[ScalarT],
     *,
     target_times: np.ndarray,
     times: np.ndarray | None = ...,
@@ -327,10 +297,10 @@ def interp_time(
     fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
     axis: int = ...,
     assume_sorted: bool = ...,
-) -> np.ndarray: ...
+) -> NDArray[ScalarT]: ...
 @overload
 def interp_time(
-    x: NDArray[np.float64] | NDArray[np.integer] | NDArray[np.bool],
+    x: NDArray[np.integer] | NDArray[np.bool],
     *,
     target_times: np.ndarray,
     times: np.ndarray | None = ...,
@@ -341,19 +311,6 @@ def interp_time(
     axis: int = ...,
     assume_sorted: bool = ...,
 ) -> NDArray[np.float64]: ...
-@overload
-def interp_time(
-    x: NDArray[np.complex128],
-    *,
-    target_times: np.ndarray,
-    times: np.ndarray | None = ...,
-    sr: float = ...,
-    hop_length: int = ...,
-    kind: _InterpKind = ...,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
-    axis: int = ...,
-    assume_sorted: bool = ...,
-) -> NDArray[np.complex128]: ...
 @overload
 def interp_time(
     x: np.ndarray,
@@ -474,12 +431,8 @@ def interp_time(
 
 
 @overload
-def interp_frequency(
-    x: NDArray[np.float16]
-    | NDArray[np.float32]
-    | NDArray[np.complex64]
-    | NDArray[np.longdouble]
-    | NDArray[np.clongdouble],
+def interp_frequency[ScalarT: np.inexact](
+    x: NDArray[ScalarT],
     *,
     target_freqs: np.ndarray,
     freqs: np.ndarray,
@@ -487,10 +440,10 @@ def interp_frequency(
     fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
     axis: int = ...,
     assume_sorted: bool = ...,
-) -> np.ndarray: ...
+) -> NDArray[ScalarT]: ...
 @overload
 def interp_frequency(
-    x: NDArray[np.float64] | NDArray[np.integer] | NDArray[np.bool],
+    x: NDArray[np.integer] | NDArray[np.bool],
     *,
     target_freqs: np.ndarray,
     freqs: np.ndarray,
@@ -499,17 +452,6 @@ def interp_frequency(
     axis: int = ...,
     assume_sorted: bool = ...,
 ) -> NDArray[np.float64]: ...
-@overload
-def interp_frequency(
-    x: NDArray[np.complex128],
-    *,
-    target_freqs: np.ndarray,
-    freqs: np.ndarray,
-    kind: _InterpKind = ...,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
-    axis: int = ...,
-    assume_sorted: bool = ...,
-) -> NDArray[np.complex128]: ...
 @overload
 def interp_frequency(
     x: np.ndarray,

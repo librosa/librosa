@@ -1281,37 +1281,9 @@ def agglomerative(
     return np.asarray(boundaries)
 
 
-@overload
+@cache(level=30)
 def path_enhance[ScalarT: np.number](
     R: NDArray[ScalarT],
-    n: int,
-    *,
-    window: _WindowSpec = ...,
-    max_ratio: float = ...,
-    min_ratio: float | None = ...,
-    n_filters: int = ...,
-    zero_mean: bool = ...,
-    clip: bool = ...,
-    output: None = ...,
-    **kwargs: Any,
-) -> NDArray[ScalarT]: ...
-@overload
-def path_enhance(
-    R: np.ndarray,
-    n: int,
-    *,
-    window: _WindowSpec = ...,
-    max_ratio: float = ...,
-    min_ratio: float | None = ...,
-    n_filters: int = ...,
-    zero_mean: bool = ...,
-    clip: bool = ...,
-    output: Any = ...,
-    **kwargs: Any,
-) -> np.ndarray: ...
-@cache(level=30)
-def path_enhance(
-    R: np.ndarray,
     n: int,
     *,
     window: _WindowSpec = "hann",
@@ -1321,7 +1293,7 @@ def path_enhance(
     zero_mean: bool = False,
     clip: bool = True,
     **kwargs: Any,
-) -> np.ndarray:
+) -> NDArray[ScalarT]:
     """Multi-angle path enhancement for self- and cross-similarity matrices.
 
     This function convolves multiple diagonal smoothing filters with a self-similarity (or

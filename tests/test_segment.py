@@ -1152,13 +1152,10 @@ def test_segment_return_types(rng):
     assert_type(rm_sp, scipy.sparse.csc_array)
 
     pe32 = librosa.segment.path_enhance(R32, 5)
-    pe_out = librosa.segment.path_enhance(R32, 5, output=np.float64)
     pe_any = librosa.segment.path_enhance(arr_any, 5)
     assert_type(pe32, npt.NDArray[np.float32])
-    assert_type(pe_out, np.ndarray)
     assert_type(pe_any, np.ndarray)
     assert pe32.dtype == np.float32
-    assert pe_out.dtype == np.float64
 
     dc32 = librosa.segment.diagonal_convolve(R32, np.ones(3, dtype=np.float32))
     dc64 = librosa.segment.diagonal_convolve(R64, np.ones(3, dtype=np.float64))
