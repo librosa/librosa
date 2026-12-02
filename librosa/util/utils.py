@@ -31,6 +31,7 @@ if TYPE_CHECKING:
         _Array2D,
         _Complex,
         _ComplexLike_co,
+        _DType,
         _FloatLike_co,
         _InterpKind,
         _Number,
@@ -141,15 +142,15 @@ __all__ = [
 ]
 
 
-def frame(
-    x: np.ndarray,
+def frame[ScalarT: np.generic](
+    x: NDArray[ScalarT],
     *,
     frame_length: int,
     hop_length: int,
     axis: int = -1,
     writeable: bool = False,
     subok: bool = False,
-) -> np.ndarray:
+) -> NDArray[ScalarT]:
     """Slice a data array into (overlapping) frames.
 
     This implementation uses low-level stride manipulation to avoid
@@ -554,7 +555,9 @@ def valid_intervals(intervals: np.ndarray) -> bool:
     return True
 
 
-def pad_center(data: np.ndarray, *, size: int, axis: int = -1, **kwargs: Any) -> np.ndarray:
+def pad_center[ScalarT: np.generic](
+    data: NDArray[ScalarT], *, size: int, axis: int = -1, **kwargs: Any
+) -> NDArray[ScalarT]:
     """Pad an array to a target length along a target axis.
 
     This differs from `np.pad` by centering the data prior to padding,
@@ -624,7 +627,9 @@ def pad_center(data: np.ndarray, *, size: int, axis: int = -1, **kwargs: Any) ->
     return np.pad(data, lengths, **kwargs)
 
 
-def expand_to(x: np.ndarray, *, ndim: int, axes: int | slice | Sequence[int] | Sequence[slice]) -> np.ndarray:
+def expand_to[ScalarT: np.generic](
+    x: NDArray[ScalarT], *, ndim: int, axes: int | slice | Sequence[int] | Sequence[slice]
+) -> NDArray[ScalarT]:
     """Expand the dimensions of an input array with
 
     Parameters
@@ -689,7 +694,9 @@ def expand_to(x: np.ndarray, *, ndim: int, axes: int | slice | Sequence[int] | S
     return x.reshape(shape)
 
 
-def fix_length(data: np.ndarray, *, size: int, axis: int = -1, **kwargs: Any) -> np.ndarray:
+def fix_length[ScalarT: np.generic](
+    data: NDArray[ScalarT], *, size: int, axis: int = -1, **kwargs: Any
+) -> NDArray[ScalarT]:
     """Fix the length an array ``data`` to exactly ``size`` along a target axis.
 
     If ``data.shape[axis] < n``, pad according to the provided kwargs.
@@ -836,28 +843,36 @@ def fix_frames(
 
 
 @overload
-def axis_sort(
-    S: np.ndarray,
+def axis_sort[ScalarT: np.generic](
+    S: NDArray[ScalarT],
     *,
     axis: int = ...,
     index: Literal[False] = ...,
     value: Callable[..., Any] | None = ...,
-) -> _Array2D[Any]: ...
+) -> _Array2D[ScalarT]: ...
 @overload
-def axis_sort(
-    S: np.ndarray,
+def axis_sort[ScalarT: np.generic](
+    S: NDArray[ScalarT],
     *,
     axis: int = ...,
     index: Literal[True],
     value: Callable[..., Any] | None = ...,
-) -> tuple[_Array2D[Any], _Array1D[np.int_]]: ...
+) -> tuple[_Array2D[ScalarT], _Array1D[np.int_]]: ...
+@overload
+def axis_sort[ScalarT: np.generic](
+    S: NDArray[ScalarT],
+    *,
+    axis: int = ...,
+    index: bool = ...,
+    value: Callable[..., Any] | None = ...,
+) -> _Array2D[ScalarT] | tuple[_Array2D[ScalarT], _Array1D[np.int_]]: ...
 def axis_sort(
     S: np.ndarray,
     *,
     axis: int = -1,
     index: bool = False,
     value: Callable[..., Any] | None = None,
-) -> _Array2D[Any] | tuple[_Array2D[Any], _Array1D[np.int_]]:
+) -> np.ndarray | tuple[np.ndarray, _Array1D[np.int_]]:
     """Sort an array along its rows or columns.
 
     Parameters
@@ -950,14 +965,14 @@ def axis_sort(
 
 
 @cache(level=40)
-def normalize(
-    S: np.ndarray,
+def normalize[ScalarT: np.number](
+    S: NDArray[ScalarT],
     *,
     norm: float | None = np.inf,
     axis: int | None = 0,
     threshold: _FloatLike_co | None = None,
     fill: bool | None = None,
-) -> np.ndarray:
+) -> NDArray[ScalarT]:
     """Normalize an array along a chosen axis.
 
     Given a norm (described below) and a target axis, the input
@@ -1480,7 +1495,7 @@ def peak_pick(
     sparse: bool = True,
     method: _PeakPickMethod = "greedy",
     axis: int = -1,
-) -> NDArray[np.bool | np.int_]: ...
+) -> np.ndarray: ...
 def peak_pick(
     x: np.ndarray,
     *,
@@ -1493,7 +1508,7 @@ def peak_pick(
     sparse: bool = True,
     method: _PeakPickMethod = "greedy",
     axis: int = -1,
-) -> NDArray[np.bool | np.int_]:
+) -> np.ndarray:
     """Use a flexible heuristic to pick peaks in a signal.
 
     A sample n is selected as an peak if the corresponding ``x[n]``
@@ -1768,6 +1783,14 @@ def sparsify_rows(x: np.ndarray, *, quantile: float = 0.01, dtype: DTypeLike | N
     return scipy.sparse.csr_array(out)
 
 
+@overload
+def buf_to_float(x: np.ndarray, *, n_bytes: int = ..., dtype: _DType[np.float32] = ...) -> NDArray[np.float32]: ...
+@overload
+def buf_to_float[FloatT: np.floating](
+    x: np.ndarray, *, n_bytes: int = ..., dtype: _DType[FloatT]
+) -> NDArray[FloatT]: ...
+@overload
+def buf_to_float(x: np.ndarray, *, n_bytes: int = ..., dtype: DTypeLike) -> np.ndarray: ...
 def buf_to_float(x: np.ndarray, *, n_bytes: int = 2, dtype: DTypeLike = np.float32) -> np.ndarray:
     """Convert an integer buffer to floating point values.
 
@@ -1857,14 +1880,14 @@ def index_to_slice(
 
 
 @cache(level=40)
-def sync(
-    data: np.ndarray,
+def sync[ScalarT: np.number](
+    data: NDArray[ScalarT],
     idx: Sequence[int] | Sequence[slice],
     *,
     aggregate: Callable[..., Any] | None = None,
     pad: bool = True,
     axis: int = -1,
-) -> np.ndarray:
+) -> NDArray[ScalarT]:
     """Aggregate a multi-dimensional array between specified boundaries.
 
     .. note::
@@ -1979,6 +2002,12 @@ def sync(
     return data_agg
 
 
+@overload
+def softmask[FloatT: np.floating](
+    X: NDArray[FloatT], X_ref: np.ndarray, *, power: int = ..., split_zeros: bool = ...
+) -> NDArray[FloatT]: ...
+@overload
+def softmask(X: np.ndarray, X_ref: np.ndarray, *, power: float = ..., split_zeros: bool = ...) -> np.ndarray: ...
 def softmask(X: np.ndarray, X_ref: np.ndarray, *, power: float = 1, split_zeros: bool = False) -> np.ndarray:
     """Robustly compute a soft-mask operation.
 
@@ -2095,7 +2124,23 @@ def softmask(X: np.ndarray, X_ref: np.ndarray, *, power: float = 1, split_zeros:
     return mask
 
 
-def tiny(x: complex | np.ndarray) -> np.floating[Any]:
+@overload
+def tiny(  # type: ignore[overload-overlap]
+    x: int
+    | np.integer
+    | np.float32
+    | np.complex64
+    | NDArray[np.integer]
+    | NDArray[np.float32]
+    | NDArray[np.complex64],
+) -> np.float32: ...
+@overload
+def tiny(
+    x: complex | np.float64 | np.complex128 | NDArray[np.float64] | NDArray[np.complex128],
+) -> np.float64: ...
+@overload
+def tiny(x: complex | np.number | np.ndarray) -> np.floating: ...
+def tiny(x: complex | np.number | np.ndarray) -> np.floating:
     """Compute the tiny-value corresponding to an input's data type.
 
     This is the smallest "usable" number representable in ``x.dtype``
@@ -2157,7 +2202,7 @@ def tiny(x: complex | np.ndarray) -> np.floating[Any]:
     else:
         dtype = np.dtype(np.float32)
 
-    tiny: np.floating[Any] = np.finfo(dtype).tiny
+    tiny: np.floating = np.finfo(dtype).tiny
     return tiny
 
 
@@ -2228,6 +2273,16 @@ def fill_off_diagonal(x: np.ndarray, *, radius: float, value: float = 0) -> None
     x[idx_l] = value
 
 
+@overload
+def cyclic_gradient[ScalarT: np.inexact](
+    data: NDArray[ScalarT], *, edge_order: Literal[1, 2] = ..., axis: int = ...
+) -> NDArray[ScalarT]: ...
+@overload
+def cyclic_gradient(
+    data: NDArray[np.integer], *, edge_order: Literal[1, 2] = ..., axis: int = ...
+) -> NDArray[np.float64]: ...
+@overload
+def cyclic_gradient(data: np.ndarray, *, edge_order: Literal[1, 2] = ..., axis: int = ...) -> np.ndarray: ...
 def cyclic_gradient(data: np.ndarray, *, edge_order: Literal[1, 2] = 1, axis: int = -1) -> np.ndarray:
     """Estimate the gradient of a function over a uniformly sampled, periodic domain.
 
@@ -2290,7 +2345,7 @@ def cyclic_gradient(data: np.ndarray, *, edge_order: Literal[1, 2] = 1, axis: in
     return grad_slice
 
 
-@numba.jit(nopython=True, cache=True)  # type: ignore
+@numba.jit(nopython=True, cache=True)
 def __shear_dense(X: np.ndarray, *, factor: int = +1, axis: int = -1) -> np.ndarray:
     """Numba-accelerated shear for dense (ndarray) arrays"""
     if axis == 0:
@@ -2364,7 +2419,7 @@ def __shear_sparse(
 # avoid emitting a duplicate spmatrix deprecation warning; fold back into shear
 # once spmatrix support is removed in 2.0.0.
 @overload
-def _shear(X: np.ndarray, *, factor: int = ..., axis: int = ...) -> np.ndarray: ...
+def _shear[ScalarT: np.generic](X: NDArray[ScalarT], *, factor: int = ..., axis: int = ...) -> NDArray[ScalarT]: ...
 @overload
 def _shear(X: _SparseArray | _SparseMatrix, *, factor: int = ..., axis: int = ...) -> _SparseArray | _SparseMatrix: ...
 def _shear(
@@ -2379,11 +2434,11 @@ def _shear(
     if scipy.sparse.issparse(X):
         return __shear_sparse(X, factor=factor, axis=axis)
     else:
-        return __shear_dense(X, factor=factor, axis=axis)  # type: ignore
+        return __shear_dense(X, factor=factor, axis=axis)
 
 
 @overload
-def shear(X: np.ndarray, *, factor: int = ..., axis: int = ...) -> np.ndarray: ...
+def shear[ScalarT: np.generic](X: NDArray[ScalarT], *, factor: int = ..., axis: int = ...) -> NDArray[ScalarT]: ...
 @overload
 def shear(X: _SparseArray | _SparseMatrix, *, factor: int = ..., axis: int = ...) -> _SparseArray | _SparseMatrix: ...
 def shear(
@@ -2437,7 +2492,11 @@ def shear(
     return _shear(X, factor=factor, axis=axis)
 
 
-def stack(arrays: list[np.ndarray], *, axis: int = 0) -> np.ndarray:
+@overload
+def stack[ScalarT: np.generic](arrays: Sequence[NDArray[ScalarT]], *, axis: int = ...) -> NDArray[ScalarT]: ...
+@overload
+def stack(arrays: Sequence[np.ndarray], *, axis: int = ...) -> np.ndarray: ...
+def stack(arrays: Sequence[np.ndarray], *, axis: int = 0) -> np.ndarray:
     """Stack one or more arrays along a target axis.
 
     This function is similar to `np.stack`, except that memory contiguity is
@@ -2539,6 +2598,20 @@ def stack(arrays: list[np.ndarray], *, axis: int = 0) -> np.ndarray:
         return result
 
 
+@overload
+def dtype_r2c(  # type: ignore[overload-overlap]
+    d: _DType[np.float32] | _DType[np.complex64],
+    *,
+    default: type[np.complexfloating] = ...,
+) -> np.dtype[np.complex64]: ...
+@overload
+def dtype_r2c(
+    d: _DType[np.float64] | _DType[np.complex128],
+    *,
+    default: type[np.complexfloating] = ...,
+) -> np.dtype[np.complex128]: ...
+@overload
+def dtype_r2c(d: DTypeLike, *, default: type[np.complexfloating] = ...) -> np.dtype[np.complexfloating]: ...
 def dtype_r2c(d: DTypeLike, *, default: type[np.complexfloating] = np.complex64) -> np.dtype[np.complexfloating]:
     """Find the complex numpy dtype corresponding to a real dtype.
 
@@ -2594,6 +2667,20 @@ def dtype_r2c(d: DTypeLike, *, default: type[np.complexfloating] = np.complex64)
     return np.dtype(mapping.get(dt, default))
 
 
+@overload
+def dtype_c2r(  # type: ignore[overload-overlap]
+    d: _DType[np.complex64] | _DType[np.float32],
+    *,
+    default: type[np.floating] | None = ...,
+) -> np.dtype[np.float32]: ...
+@overload
+def dtype_c2r(
+    d: _DType[np.complex128] | _DType[np.float64],
+    *,
+    default: type[np.floating] | None = ...,
+) -> np.dtype[np.float64]: ...
+@overload
+def dtype_c2r(d: DTypeLike, *, default: type[np.floating] | None = ...) -> np.dtype[np.floating]: ...
 def dtype_c2r(d: DTypeLike, *, default: type[np.floating] | None = np.float32) -> np.dtype[np.floating]:
     """Find the real numpy dtype corresponding to a complex dtype.
 
@@ -2760,10 +2847,28 @@ def _cabs2(x: _ComplexLike_co) -> _FloatLike_co:  # pragma: no cover
 
 
 @overload
+def abs2[ScalarT: np.number](x: np.ndarray, dtype: _DType[ScalarT]) -> NDArray[ScalarT]: ...
+@overload
+def abs2(x: NDArray[np.float32] | NDArray[np.complex64], dtype: None = ...) -> NDArray[np.float32]: ...  # type: ignore[overload-overlap]
+@overload
+def abs2(x: NDArray[np.float64] | NDArray[np.complex128], dtype: None = ...) -> NDArray[np.float64]: ...
+@overload
+def abs2[ScalarT: np.integer | np.floating](x: NDArray[ScalarT], dtype: None = ...) -> NDArray[ScalarT]: ...
+@overload
 def abs2(x: np.ndarray, dtype: DTypeLike | None = ...) -> np.ndarray: ...
 @overload
-def abs2(x: _Complex, dtype: DTypeLike | None = ...) -> np.floating: ...
-def abs2(x: np.ndarray | _Real | _Complex, dtype: DTypeLike | None = None) -> np.ndarray | np.floating:
+def abs2(x: int, dtype: None = ...) -> np.int_: ...
+@overload
+def abs2(x: np.float32 | np.complex64, dtype: None = ...) -> np.float32: ...  # type: ignore[overload-overlap]
+@overload
+def abs2(x: complex | np.float64 | np.complex128, dtype: None = ...) -> np.float64: ...
+@overload
+def abs2[ScalarT: np.integer | np.floating](x: ScalarT, dtype: None = ...) -> ScalarT: ...
+@overload
+def abs2[ScalarT: np.number](x: complex | _Real | _Complex, dtype: _DType[ScalarT]) -> ScalarT: ...
+@overload
+def abs2(x: complex | _Real | _Complex, dtype: DTypeLike | None = ...) -> np.number: ...
+def abs2(x: np.ndarray | complex | _Real | _Complex, dtype: DTypeLike | None = None) -> np.ndarray | np.number:
     """Compute the squared magnitude of a real or complex array.
 
     This function is equivalent to calling `np.abs(x)**2` but it
@@ -2811,9 +2916,19 @@ def _phasor_angles(x) -> np.complexfloating:
 
 
 @overload
-def phasor(angles: np.ndarray, *, mag: np.ndarray | None = ...) -> np.ndarray: ...
+def phasor(  # type: ignore[overload-overlap]
+    angles: NDArray[np.float32] | NDArray[np.integer], *, mag: np.ndarray | _Number | None = None
+) -> NDArray[np.complex64]: ...
 @overload
-def phasor(angles: _Real, *, mag: _Number | None = ...) -> np.complexfloating: ...
+def phasor(angles: NDArray[np.float64], *, mag: np.ndarray | _Number | None = None) -> NDArray[np.complex128]: ...
+@overload
+def phasor(angles: np.ndarray, *, mag: np.ndarray | _Number | None = None) -> np.ndarray: ...
+@overload
+def phasor(angles: int | np.integer | np.float32, *, mag: _Number | None = None) -> np.complex64: ...  # type: ignore[overload-overlap]
+@overload
+def phasor(angles: float | np.float64, *, mag: _Number | None = None) -> np.complex128: ...
+@overload
+def phasor(angles: _Real, *, mag: _Number | None = None) -> np.complexfloating: ...
 def phasor(
     angles: np.ndarray | _Real,
     *,

@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import Any
 
+    from numpy.typing import NDArray
+
 __all__ = ["nnls"]
 
 
@@ -91,7 +93,7 @@ def _nnls_lbfgs_block(A: np.ndarray, B: np.ndarray, x_init: np.ndarray | None = 
     return x.reshape(shape)
 
 
-def nnls(A: np.ndarray, B: np.ndarray, **kwargs: Any) -> np.ndarray:
+def nnls[ScalarT: np.floating | np.integer](A: NDArray[ScalarT], B: np.ndarray, **kwargs: Any) -> NDArray[ScalarT]:
     """Non-negative least squares.
 
     Given two matrices A and B, find a non-negative matrix X

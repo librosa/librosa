@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 __all__ = ["match_intervals", "match_events"]
 
 
-@numba.jit(nopython=True, cache=True)  # type: ignore
+@numba.jit(nopython=True, cache=True)
 def __jaccard(int_a: np.ndarray, int_b: np.ndarray):  # pragma: no cover
     """Jaccard similarity between two intervals
 
@@ -62,7 +62,7 @@ def __match_interval_overlaps(query, intervals_to, candidates):  # pragma: no co
     return best_idx
 
 
-@numba.jit(nopython=True, cache=True)  # type: ignore
+@numba.jit(nopython=True, cache=True)
 def __match_intervals(
     intervals_from: np.ndarray, intervals_to: np.ndarray, strict: bool = True
 ) -> _Array1D[np.int32]:  # pragma: no cover
@@ -224,7 +224,7 @@ def match_intervals(intervals_from: np.ndarray, intervals_to: np.ndarray, strict
 
     try:
         # Suppress type check because of numba wrapper
-        return __match_intervals(intervals_from, intervals_to, strict=strict)  # type: ignore
+        return __match_intervals(intervals_from, intervals_to, strict=strict)
     except ParameterValueError as exc:
         raise ParameterValueError(f"Unable to match intervals with strict={strict}") from exc
 
@@ -234,7 +234,7 @@ def match_events(
     events_to: _SequenceLike,
     left: bool = True,
     right: bool = True,
-) -> np.ndarray:
+) -> _Array1D[np.int32]:
     """Match one set of events to another.
 
     This is useful for tasks such as matching beats to the nearest
@@ -320,7 +320,7 @@ def match_events(
     return __match_events_helper(output, events_from, events_to, left, right)  # type: ignore
 
 
-@numba.jit(nopython=True, cache=True)  # type: ignore
+@numba.jit(nopython=True, cache=True)
 def __match_events_helper(
     output: np.ndarray,
     events_from: np.ndarray,

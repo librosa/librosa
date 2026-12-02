@@ -871,7 +871,7 @@ def key_to_notes(key: str, *, unicode: bool = True, natural: bool = False) -> li
 # I made this work even for key signatures like 'C#b#:min'
 
 
-def key_to_degrees(key: str) -> np.ndarray:
+def key_to_degrees(key: str) -> _Array1D[np.int_]:
     """Construct the diatonic scale degrees for a given key.
 
     Parameters

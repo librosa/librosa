@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import Any
 
-    from numpy.typing import ArrayLike
+    from numpy.typing import ArrayLike, NDArray
 
     from .._typing import _FloatLike_co, _PadMode, _PadModeSTFT, _WindowSpec
 
@@ -172,6 +172,91 @@ def pitch_tuning(frequencies: ArrayLike, *, resolution: float = 0.01, bins_per_o
     return tuning_est
 
 
+@overload
+def piptrack(  # type: ignore[overload-overlap]
+    *,
+    y: np.ndarray | None = ...,
+    sr: float = ...,
+    S: NDArray[np.float32] | NDArray[np.complex64],
+    n_fft: int | None = ...,
+    hop_length: int | None = ...,
+    fmin: _FloatLike_co | str = ...,
+    fmax: _FloatLike_co | str = ...,
+    threshold: float = ...,
+    win_length: int | None = ...,
+    window: _WindowSpec = ...,
+    center: bool = ...,
+    pad_mode: _PadModeSTFT = ...,
+    ref: float | Callable | None = ...,
+) -> tuple[NDArray[np.float32], NDArray[np.float32]]: ...
+@overload
+def piptrack(
+    *,
+    y: np.ndarray | None = ...,
+    sr: float = ...,
+    S: NDArray[np.float64] | NDArray[np.complex128],
+    n_fft: int | None = ...,
+    hop_length: int | None = ...,
+    fmin: _FloatLike_co | str = ...,
+    fmax: _FloatLike_co | str = ...,
+    threshold: float = ...,
+    win_length: int | None = ...,
+    window: _WindowSpec = ...,
+    center: bool = ...,
+    pad_mode: _PadModeSTFT = ...,
+    ref: float | Callable | None = ...,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+@overload
+def piptrack(  # type: ignore[overload-overlap]
+    *,
+    y: NDArray[np.float16] | NDArray[np.float32],
+    sr: float = ...,
+    S: None = ...,
+    n_fft: int | None = ...,
+    hop_length: int | None = ...,
+    fmin: _FloatLike_co | str = ...,
+    fmax: _FloatLike_co | str = ...,
+    threshold: float = ...,
+    win_length: int | None = ...,
+    window: _WindowSpec = ...,
+    center: bool = ...,
+    pad_mode: _PadModeSTFT = ...,
+    ref: float | Callable | None = ...,
+) -> tuple[NDArray[np.float32], NDArray[np.float32]]: ...
+@overload
+def piptrack(
+    *,
+    y: NDArray[np.float64],
+    sr: float = ...,
+    S: None = ...,
+    n_fft: int | None = ...,
+    hop_length: int | None = ...,
+    fmin: _FloatLike_co | str = ...,
+    fmax: _FloatLike_co | str = ...,
+    threshold: float = ...,
+    win_length: int | None = ...,
+    window: _WindowSpec = ...,
+    center: bool = ...,
+    pad_mode: _PadModeSTFT = ...,
+    ref: float | Callable | None = ...,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+@overload
+def piptrack(
+    *,
+    y: np.ndarray | None = ...,
+    sr: float = ...,
+    S: np.ndarray | None = ...,
+    n_fft: int | None = ...,
+    hop_length: int | None = ...,
+    fmin: _FloatLike_co | str = ...,
+    fmax: _FloatLike_co | str = ...,
+    threshold: float = ...,
+    win_length: int | None = ...,
+    window: _WindowSpec = ...,
+    center: bool = ...,
+    pad_mode: _PadModeSTFT = ...,
+    ref: float | Callable | None = ...,
+) -> tuple[np.ndarray, np.ndarray]: ...
 @cache(level=30)
 def piptrack(
     *,
@@ -455,7 +540,7 @@ def yin(
     trough_threshold: float = 0.1,
     center: bool = True,
     pad_mode: _PadMode = "constant",
-) -> np.ndarray:
+) -> NDArray[np.float64]:
     """Fundamental frequency (F0) estimation using the YIN algorithm.
 
     YIN is an autocorrelation based method for fundamental frequency estimation [#]_.
@@ -626,7 +711,7 @@ def pyin(
     center: bool = True,
     pad_mode: _PadMode = "constant",
     transition_min_prob: float | None = 1e-4,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[NDArray[np.float64], NDArray[np.bool], NDArray[np.float64]]:
     """Fundamental frequency (F0) estimation using probabilistic YIN (pYIN).
 
     pYIN [#]_ is a modificatin of the YIN algorithm [#]_ for fundamental frequency (F0) estimation.

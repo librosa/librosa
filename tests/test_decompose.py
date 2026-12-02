@@ -11,8 +11,10 @@ with contextlib.suppress(KeyError):
 
 
 import warnings
+from typing import assert_type
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import scipy.sparse
 import sklearn.decomposition
@@ -373,3 +375,72 @@ def test_pitch_nmf_rejects_transformer(rng):
             n_fft=512,
             transformer=sklearn.decomposition.NMF(n_components=4),
         )
+
+
+def test_decompose_return_types():
+    sr = 22050
+    rng = np.random.default_rng(0)
+    S32 = np.abs(rng.standard_normal((32, 16)).astype(np.float32)) + np.float32(0.1)
+    S64 = S32.astype(np.float64)
+    D32 = S32.astype(np.complex64)
+    arr_any: np.ndarray = S32
+
+    W32, H32 = librosa.decompose.decompose(S32, n_components=4, random_state=0)
+    W64, H64 = librosa.decompose.decompose(S64, n_components=4, random_state=0)
+    W_inl64, H_inl64 = librosa.decompose.decompose(np.ones((8, 8), dtype=np.float64), n_components=2, random_state=0)
+    W_inl32, H_inl32 = librosa.decompose.decompose(np.ones((8, 8), dtype=np.float32), n_components=2, random_state=0)
+    W_inli32, H_inli32 = librosa.decompose.decompose(np.ones((8, 8), dtype=np.int32), n_components=2, random_state=0)
+    tr: object = sklearn.decomposition.NMF(n_components=4, random_state=0)
+    W_tr, H_tr = librosa.decompose.decompose(S32, transformer=tr)
+    W_any, _ = librosa.decompose.decompose(arr_any, n_components=4, random_state=0)
+    assert_type(W32, npt.NDArray[np.float32])
+    assert_type(H32, npt.NDArray[np.float32])
+    assert_type(W64, npt.NDArray[np.float64])
+    assert_type(H64, npt.NDArray[np.float64])
+    assert_type(W_inl64, npt.NDArray[np.float64])
+    assert_type(H_inl64, npt.NDArray[np.float64])
+    assert_type(W_inl32, npt.NDArray[np.float32])
+    assert_type(H_inl32, npt.NDArray[np.float32])
+    assert_type(W_inli32, npt.NDArray[np.float64])
+    assert_type(H_inli32, npt.NDArray[np.float64])
+    assert_type(W_tr, np.ndarray)
+    assert_type(H_tr, np.ndarray)
+    W_any_chk: np.ndarray = W_any
+    assert W_any_chk.dtype == np.float32
+    assert W32.dtype == np.float32
+    assert W64.dtype == np.float64
+    assert W_inl64.dtype == np.float64
+    assert W_inl32.dtype == np.float32
+    assert W_inli32.dtype == np.float64
+
+    S_nmf32 = np.abs(librosa.stft(rng.standard_normal(2048).astype(np.float32), n_fft=512)) + np.float32(0.01)
+    pw32, pa32 = librosa.decompose.pitch_nmf(S_nmf32, sr=sr, n_pitches=8, n_residual=2, max_iter=5)
+    assert_type(pw32, npt.NDArray[np.float32])
+    assert_type(pa32, npt.NDArray[np.float32])
+    assert pw32.dtype == np.float32
+
+    dh32, dp32 = librosa.decompose.hpss(S32)
+    dh_c32, _ = librosa.decompose.hpss(D32)
+    dm32, _ = librosa.decompose.hpss(S32, mask=True)
+    dm_c32, _ = librosa.decompose.hpss(D32, mask=True)
+    dm_inf, _ = librosa.decompose.hpss(S32, power=np.inf, mask=True)
+    assert_type(dh32, npt.NDArray[np.float32])
+    assert_type(dp32, npt.NDArray[np.float32])
+    assert_type(dh_c32, npt.NDArray[np.complex64])
+    assert_type(dm32, npt.NDArray[np.float32])
+    assert_type(dm_c32, npt.NDArray[np.float32])
+    assert_type(dm_inf, np.ndarray)
+    assert dh32.dtype == np.float32
+    assert dm_c32.dtype == np.float32
+    assert dm_inf.dtype == np.bool_
+
+    nf32 = librosa.decompose.nn_filter(S32, rec=np.eye(S32.shape[1], dtype=np.float64))
+    nf_any = librosa.decompose.nn_filter(arr_any)
+    assert_type(nf32, npt.NDArray[np.float32])
+    assert_type(nf_any, np.ndarray)
+    assert nf32.dtype == np.float32
+
+    bad_w: npt.NDArray[np.float64] = W32  # type: ignore[assignment]
+    bad_nf: npt.NDArray[np.float64] = nf32  # type: ignore[assignment]
+    assert bad_w.dtype == np.float32
+    assert bad_nf.dtype == np.float32
