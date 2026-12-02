@@ -1871,7 +1871,7 @@ def chroma_cqt(
     >>> ax[1].set(title="chroma_cqt")
     >>> fig.colorbar(img, ax=ax)
     """
-    cqt_func = {"full": cqt, "hybrid": hybrid_cqt}
+    cqt_func: dict[str, Callable[..., np.ndarray]] = {"full": cqt, "hybrid": hybrid_cqt}
 
     if bins_per_octave is None:
         bins_per_octave = n_chroma

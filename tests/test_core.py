@@ -14,10 +14,11 @@ with contextlib.suppress(KeyError):
 
 import sys
 import warnings
-from typing import cast
+from typing import assert_type, cast
 from unittest import mock
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import scipy.io
 import scipy.signal
@@ -3326,7 +3327,7 @@ def test_phase_vocoder_negative_rate(rate):
 
 def test_stft_bad_pad_mode():
     with pytest.raises(librosa.ParameterValueError, match=r"is not supported by librosa\.stft"):
-        librosa.stft(np.zeros(22050), pad_mode="wrap")  # type: ignore[arg-type]
+        librosa.stft(np.zeros(22050), pad_mode="wrap")  # type: ignore[call-overload]
 
 
 def test_power_to_db_librosa_error_in_ref():
@@ -3372,9 +3373,9 @@ def test_lpc_bad_order(y_chirp_lpc, order):
 def test_piptrack_missing_fmin_fmax():
     y = np.zeros(22050)
     with pytest.raises(librosa.ParameterValueError, match='both "fmin" and "fmax" must be provided'):
-        librosa.piptrack(y=y, fmin=None, fmax=4000)  # type: ignore[arg-type]
+        librosa.piptrack(y=y, fmin=None, fmax=4000)  # type: ignore[call-overload]
     with pytest.raises(librosa.ParameterValueError, match='both "fmin" and "fmax" must be provided'):
-        librosa.piptrack(y=y, fmin=150, fmax=None)  # type: ignore[arg-type]
+        librosa.piptrack(y=y, fmin=150, fmax=None)  # type: ignore[call-overload]
 
 
 def test_f0_harmonics_bad_freqs_shape():
@@ -3416,3 +3417,283 @@ def test_harmonic_and_salience_dtype_preservation():
             S32, freqs=freqs, harmonics=[1, 2], aggregate=np.argmax, filter_peaks=True, fill_value=0
         )
         assert np.issubdtype(sal_idx_zero.dtype, np.integer)
+
+
+def test_core_phase3_return_types():
+    sr = 22050
+    y32 = np.sin(2 * np.pi * 440 * np.arange(sr // 2) / sr).astype(np.float32)
+    y64 = y32.astype(np.float64)
+    y16 = y32.astype(np.float16)
+
+    # audio.py: load & loadx
+    fname = os.path.join("tests", "test_audio.ogg")
+    yl_def, sr_def = librosa.load(fname, duration=0.1)
+    yl_64, _ = librosa.load(fname, duration=0.1, dtype=np.float64)
+    yl_str, _ = librosa.load(fname, duration=0.1, dtype="float64")
+    assert_type(yl_def, npt.NDArray[np.float32])
+    assert_type(yl_64, npt.NDArray[np.float64])
+    assert_type(yl_str, np.ndarray)
+    assert_type(sr_def, int | float)
+    assert yl_def.dtype == np.float32
+    assert yl_64.dtype == np.float64
+    assert yl_str.dtype == np.float64
+
+    ylx_def, _ = librosa.loadx("trumpet", duration=0.1)
+    ylx_64, _ = librosa.loadx("trumpet", duration=0.1, dtype=np.float64)
+    ylx_str, _ = librosa.loadx("trumpet", duration=0.1, dtype="float64")
+    d_bool = {"hq": False}
+    ylx_kw, _ = librosa.loadx("trumpet", duration=0.1, **d_bool)
+    assert_type(ylx_def, npt.NDArray[np.float32])
+    assert_type(ylx_64, npt.NDArray[np.float64])
+    assert_type(ylx_str, np.ndarray)
+    assert_type(ylx_kw, np.ndarray)
+    assert ylx_def.dtype == np.float32
+    assert ylx_64.dtype == np.float64
+    assert ylx_kw.dtype == np.float32
+
+    # audio.py: channel combiners
+    y_st32 = np.stack([y32, y32])
+    out64 = np.empty_like(y64)
+    out64_2 = np.empty((2, len(y64)), dtype=np.float64)
+    mono_32 = librosa.to_mono(y_st32)
+    mono_mix = librosa.to_mono(y32, y64)
+    mono_out = librosa.to_mono(y_st32, out=out64)
+    assert_type(mono_32, npt.NDArray[np.float32])
+    assert_type(mono_mix, np.ndarray)
+    assert_type(mono_out, npt.NDArray[np.float64])
+    assert mono_32.dtype == np.float32
+    assert mono_mix.dtype == np.float64
+    assert mono_out.dtype == np.float64
+
+    st_l = librosa.to_stereo(left=y32, right=None)
+    st_r = librosa.to_stereo(left=None, right=y64)
+    st_32 = librosa.to_stereo(left=y32, right=y32)
+    st_64 = librosa.to_stereo(left=y64, right=y64)
+    st_mix = librosa.to_stereo(left=y32, right=y64)
+    st_out = librosa.to_stereo(left=y32, right=y32, out=out64_2)
+    assert_type(st_l, npt.NDArray[np.float32])
+    assert_type(st_r, npt.NDArray[np.float64])
+    assert_type(st_32, npt.NDArray[np.float32])
+    assert_type(st_64, npt.NDArray[np.float64])
+    assert_type(st_mix, np.ndarray)
+    assert_type(st_out, npt.NDArray[np.float64])
+    assert st_l.dtype == np.float32
+    assert st_r.dtype == np.float64
+    assert st_32.dtype == np.float32
+    assert st_mix.dtype == np.float64
+    assert st_out.dtype == np.float64
+
+    mt_32 = librosa.to_multi(y32)
+    mt_mix = librosa.to_multi(y32, y64)
+    mt_out = librosa.to_multi(y32, y32, out=out64_2)
+    assert_type(mt_32, npt.NDArray[np.float32])
+    assert_type(mt_mix, np.ndarray)
+    assert_type(mt_out, npt.NDArray[np.float64])
+    assert mt_32.dtype == np.float32
+    assert mt_out.dtype == np.float64
+
+    # audio.py: resample, autocorrelate, lpc, envelope, mu_compress, mu_expand
+    rs32 = librosa.resample(y32, orig_sr=sr, target_sr=16000)
+    assert_type(rs32, npt.NDArray[np.float32])
+    assert rs32.dtype == np.float32
+
+    ac32 = librosa.autocorrelate(y32[:64])
+    ac_c64 = librosa.autocorrelate(np.ones(16, dtype=np.complex64))
+    ac_i32 = librosa.autocorrelate(np.array([1, 2, 3, 4], dtype=np.int32))
+    ac_16 = librosa.autocorrelate(y16[:64])
+    assert_type(ac32, npt.NDArray[np.float32])
+    assert_type(ac_c64, npt.NDArray[np.complex64])
+    assert_type(ac_i32, npt.NDArray[np.float64])
+    assert_type(ac_16, npt.NDArray[np.float32])
+    assert ac32.dtype == np.float32
+    assert ac_c64.dtype == np.complex64
+    assert ac_i32.dtype == np.float64
+    assert ac_16.dtype == np.float32
+
+    lpc32 = librosa.lpc(y32[:256], order=4)
+    assert_type(lpc32, npt.NDArray[np.float32])
+    assert lpc32.dtype == np.float32
+
+    env32 = librosa.envelope(y32)
+    assert_type(env32, npt.NDArray[np.float32])
+    assert env32.dtype == np.float32
+
+    mc_q = librosa.mu_compress(y32, quantize=True)
+    mc_nq = librosa.mu_compress(y32, quantize=False)
+    dyn_q: bool = True
+    mc_dyn = librosa.mu_compress(y32, quantize=dyn_q)
+    mc_s_q = librosa.mu_compress(0.5, quantize=True)
+    mc_s_nq = librosa.mu_compress(0.5, quantize=False)
+    assert_type(mc_q, npt.NDArray[np.int_])
+    assert_type(mc_nq, npt.NDArray[np.float64])
+    assert_type(mc_dyn, np.ndarray)
+    assert_type(mc_s_q, np.int_)
+    assert_type(mc_s_nq, np.float64)
+    assert mc_q.dtype == np.int_
+    assert mc_nq.dtype == np.float64
+
+    me32 = librosa.mu_expand(np.array([0.5, -0.5], dtype=np.float32), quantize=False)
+    me_i32 = librosa.mu_expand(np.array([1, -1], dtype=np.int32))
+    me_s32 = librosa.mu_expand(np.float32(0.5), quantize=False)
+    me_si = librosa.mu_expand(1)
+    assert_type(me32, npt.NDArray[np.float32])
+    assert_type(me_i32, npt.NDArray[np.float64])
+    assert_type(me_s32, np.float32)
+    assert_type(me_si, np.float64)
+    assert me32.dtype == np.float32
+    assert me_i32.dtype == np.float64
+
+    # spectrum.py
+    D32 = librosa.stft(y32)
+    D64 = librosa.stft(y64)
+    D16 = librosa.stft(y16)
+    stft_inline = librosa.stft(np.ones(2048, dtype=np.float64))
+    D_128 = librosa.stft(y32, dtype=np.complex128)
+    D_out = librosa.stft(y32, out=np.empty_like(D64))
+    assert_type(D32, npt.NDArray[np.complex64])
+    assert_type(D64, npt.NDArray[np.complex128])
+    assert_type(D16, npt.NDArray[np.complex64])
+    assert_type(stft_inline, npt.NDArray[np.complex128])
+    assert_type(D_128, npt.NDArray[np.complex128])
+    assert_type(D_out, npt.NDArray[np.complex128])
+    assert D32.dtype == np.complex64
+    assert D64.dtype == np.complex128
+    assert D16.dtype == np.complex64
+    assert stft_inline.dtype == np.complex128
+    assert D_128.dtype == np.complex128
+
+    iy32 = librosa.istft(D32)
+    iy64 = librosa.istft(D64)
+    iy_d64 = librosa.istft(D32, dtype=np.float64)
+    iy_out = librosa.istft(D32, length=len(y32), out=np.empty_like(y64))
+    assert_type(iy32, npt.NDArray[np.float32])
+    assert_type(iy64, npt.NDArray[np.float64])
+    assert_type(iy_d64, npt.NDArray[np.float64])
+    assert_type(iy_out, npt.NDArray[np.float64])
+    assert iy32.dtype == np.float32
+    assert iy64.dtype == np.float64
+    assert iy_d64.dtype == np.float64
+
+    rf32, rt32, rm32 = librosa.reassigned_spectrogram(y32, sr=sr)
+    _, _, rm_s64 = librosa.reassigned_spectrogram(y32, S=D64, sr=sr)
+    _, _, rm_d128 = librosa.reassigned_spectrogram(y32, sr=sr, dtype=np.complex128)
+    _, _, rm_sd_prec = librosa.reassigned_spectrogram(y32, S=D32, sr=sr, dtype=np.complex128)
+    _, _, rm_16 = librosa.reassigned_spectrogram(y16, sr=sr)
+    assert_type(rf32, npt.NDArray[np.float64])
+    assert_type(rt32, npt.NDArray[np.float64])
+    assert_type(rm32, npt.NDArray[np.float32])
+    assert_type(rm_s64, npt.NDArray[np.float64])
+    assert_type(rm_d128, npt.NDArray[np.float64])
+    assert_type(rm_sd_prec, npt.NDArray[np.float32])
+    assert_type(rm_16, npt.NDArray[np.float32])
+    assert rm32.dtype == np.float32
+    assert rm_s64.dtype == np.float64
+    assert rm_d128.dtype == np.float64
+    assert rm_sd_prec.dtype == np.float32
+    assert rm_16.dtype == np.float32
+
+    S32, P32 = librosa.magphase(D32)
+    S64, P64 = librosa.magphase(D64)
+    assert_type(S32, npt.NDArray[np.float32])
+    assert_type(P32, npt.NDArray[np.complex64])
+    assert_type(S64, npt.NDArray[np.float64])
+    assert_type(P64, npt.NDArray[np.complex128])
+    assert S32.dtype == np.float32
+    assert P32.dtype == np.complex64
+
+    pv32 = librosa.phase_vocoder(D32, rate=1.5)
+    pv64 = librosa.phase_vocoder(D64, rate=1.5)
+    assert_type(pv32, npt.NDArray[np.complex64])
+    assert_type(pv64, npt.NDArray[np.complex128])
+    assert pv32.dtype == np.complex64
+
+    i32_arr = librosa.iirt(y32, sr=sr)
+    assert_type(i32_arr, npt.NDArray[np.float32])
+    assert i32_arr.dtype == np.float32
+
+    pdb32 = librosa.power_to_db(S32)
+    pdb64 = librosa.power_to_db(S64)
+    pdb_i = librosa.power_to_db(np.array([1, 2], dtype=np.int32))
+    pdb_s32 = librosa.power_to_db(np.float32(1.0))
+    adb32 = librosa.amplitude_to_db(S32)
+    assert_type(pdb32, npt.NDArray[np.float32])
+    assert_type(pdb64, npt.NDArray[np.float64])
+    assert_type(pdb_i, npt.NDArray[np.float64])
+    assert_type(pdb_s32, np.float32)
+    assert_type(adb32, npt.NDArray[np.float32])
+    assert pdb32.dtype == np.float32
+    assert pdb_i.dtype == np.float64
+
+    dp32 = librosa.db_to_power(pdb32)
+    da64 = librosa.db_to_amplitude(pdb64)
+    assert_type(dp32, npt.NDArray[np.float32])
+    assert_type(da64, npt.NDArray[np.float64])
+    assert dp32.dtype == np.float32
+
+    pw = librosa.perceptual_weighting(S32, librosa.fft_frequencies(sr=sr, dtype=np.float32))
+    fm = librosa.fmt(y32[:256])
+    pc = librosa.pcen(S32)
+    pc_z, zf = librosa.pcen(S32, return_zf=True)
+    S16 = S32.astype(np.float16)
+    gl32 = librosa.griffinlim(S32, n_iter=2)
+    gl64 = librosa.griffinlim(S32, n_iter=2, dtype=np.float64)
+    gl16 = librosa.griffinlim(S16, n_iter=2)
+    spec_s, spec_nfft = librosa.core.spectrum._spectrogram(y=y32, S=D64)
+    spec_y, _ = librosa.core.spectrum._spectrogram(y=y32)
+    spec_16, _ = librosa.core.spectrum._spectrogram(y=y16)
+    assert_type(pw, npt.NDArray[np.float64])
+    assert_type(fm, npt.NDArray[np.complex128])
+    assert_type(pc, npt.NDArray[np.float64])
+    assert_type(pc_z, npt.NDArray[np.float64])
+    assert_type(zf, npt.NDArray[np.float64])
+    assert_type(gl32, npt.NDArray[np.float32])
+    assert_type(gl64, npt.NDArray[np.float64])
+    assert_type(gl16, npt.NDArray[np.float32])
+    assert_type(spec_s, npt.NDArray[np.complex128])
+    assert_type(spec_nfft, int)
+    assert_type(spec_y, npt.NDArray[np.float32])
+    assert_type(spec_16, npt.NDArray[np.float32])
+    assert pw.dtype == np.float64
+    assert fm.dtype == np.complex128
+    assert pc.dtype == np.float64
+    assert gl32.dtype == np.float32
+    assert gl64.dtype == np.float64
+    assert gl16.dtype == np.float32
+    assert spec_16.dtype == np.float32
+
+    # pitch.py
+    p32, m32 = librosa.piptrack(S=S32, sr=sr)
+    p64, m64 = librosa.piptrack(y=y32, S=S64, sr=sr)
+    py32, my32 = librosa.piptrack(y=y32, sr=sr)
+    py16, my16 = librosa.piptrack(y=y16, sr=sr)
+    yn = librosa.yin(y32, fmin=80, fmax=800, sr=sr)
+    f0, voiced, prob = librosa.pyin(y32, fmin=80, fmax=800, sr=sr)
+    assert_type(p32, npt.NDArray[np.float32])
+    assert_type(m32, npt.NDArray[np.float32])
+    assert_type(p64, npt.NDArray[np.float64])
+    assert_type(m64, npt.NDArray[np.float64])
+    assert_type(py32, npt.NDArray[np.float32])
+    assert_type(my32, npt.NDArray[np.float32])
+    assert_type(py16, npt.NDArray[np.float32])
+    assert_type(my16, npt.NDArray[np.float32])
+    assert_type(yn, npt.NDArray[np.float64])
+    assert_type(f0, npt.NDArray[np.float64])
+    assert_type(voiced, npt.NDArray[np.bool])
+    assert_type(prob, npt.NDArray[np.float64])
+    assert p32.dtype == np.float32
+    assert p64.dtype == np.float64
+    assert py16.dtype == np.float32
+    assert my16.dtype == np.float32
+    assert yn.dtype == np.float64
+    assert f0.dtype == np.float64
+    assert voiced.dtype == np.bool_
+
+    # Negative checks
+    bad_y: npt.NDArray[np.float64] = yl_def  # type: ignore[assignment]
+    bad_stft: npt.NDArray[np.complex128] = D32  # type: ignore[assignment]
+    bad_istft: npt.NDArray[np.float64] = iy32  # type: ignore[assignment]
+    bad_pip: npt.NDArray[np.float64] = p32  # type: ignore[assignment]
+    assert bad_y.dtype == np.float32
+    assert bad_stft.dtype == np.complex64
+    assert bad_istft.dtype == np.float32
+    assert bad_pip.dtype == np.float32
