@@ -329,10 +329,10 @@ class StreamBridge:
         self,
         *,
         orig_sr: float,
-        channels: int | np.integer[Any] = 1,
+        channels: int | np.integer = 1,
         channels_first: bool = False,
         dtype: DTypeLike = np.float32,
-        maxsize: int | np.integer[Any] = 0,
+        maxsize: int | np.integer = 0,
         overflow_policy: str = "warn",
         timeout: float | None = None,
     ):

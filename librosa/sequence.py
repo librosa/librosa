@@ -26,7 +26,7 @@ from .util.exceptions import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from typing import Any, Literal
+    from typing import Literal
 
     import numpy.typing as npt
 
@@ -468,7 +468,7 @@ def dtw(
         return return_values[0]
 
 
-@jit(nopython=True, cache=True)  # type: ignore
+@jit(nopython=True, cache=True)
 def __dtw_calc_accu_cost(
     C: np.ndarray,
     D: np.ndarray,
@@ -476,8 +476,8 @@ def __dtw_calc_accu_cost(
     step_sizes_sigma: np.ndarray,
     weights_mul: np.ndarray,
     weights_add: np.ndarray,
-    max_0: int,
-    max_1: int,
+    max_0: int | np.integer,
+    max_1: int | np.integer,
 ) -> tuple[np.ndarray, np.ndarray]:  # pragma: no cover
     """Calculate the accumulated cost matrix D.
 
@@ -541,12 +541,12 @@ def __dtw_calc_accu_cost(
     return D, steps
 
 
-@jit(nopython=True, cache=True)  # type: ignore
+@jit(nopython=True, cache=True)
 def __dtw_backtracking(
     steps: np.ndarray,
     step_sizes_sigma: np.ndarray,
     subseq: bool,
-    start: int | None = None,
+    start: int | np.integer | None = None,
 ) -> list[tuple[int, int]]:  # pragma: no cover
     """Backtrack optimal warping path.
 
@@ -580,7 +580,7 @@ def __dtw_backtracking(
     if start is None:
         cur_idx = (steps.shape[0] - 1, steps.shape[1] - 1)
     else:
-        cur_idx = (steps.shape[0] - 1, start)
+        cur_idx = (steps.shape[0] - 1, int(start))
 
     wp = []
     # Set starting point D(N, M) and append it to the path
@@ -615,7 +615,7 @@ def dtw_backtracking(
     *,
     step_sizes_sigma: np.ndarray | None = None,
     subseq: bool = False,
-    start: int | np.integer[Any] | None = None,
+    start: int | np.integer | None = None,
 ) -> _Array2D[np.int_]:
     """Backtrack a warping path.
 
@@ -665,23 +665,32 @@ def dtw_backtracking(
 
 
 @overload
-def rqa(
-    sim: np.ndarray,
+def rqa[ScalarT: np.generic](
+    sim: npt.NDArray[ScalarT],
     *,
     gap_onset: float = ...,
     gap_extend: float = ...,
     knight_moves: bool = ...,
     backtrack: Literal[False],
-) -> _Array2D[Any]: ...
+) -> _Array2D[ScalarT]: ...
 @overload
-def rqa(
-    sim: np.ndarray,
+def rqa[ScalarT: np.generic](
+    sim: npt.NDArray[ScalarT],
     *,
     gap_onset: float = ...,
     gap_extend: float = ...,
     knight_moves: bool = ...,
     backtrack: Literal[True] = ...,
-) -> tuple[_Array2D[Any], _Array2D[np.uint]]: ...
+) -> tuple[_Array2D[ScalarT], _Array2D[np.uint]]: ...
+@overload
+def rqa[ScalarT: np.generic](
+    sim: npt.NDArray[ScalarT],
+    *,
+    gap_onset: float = ...,
+    gap_extend: float = ...,
+    knight_moves: bool = ...,
+    backtrack: bool = ...,
+) -> _Array2D[ScalarT] | tuple[_Array2D[ScalarT], _Array2D[np.uint]]: ...
 @cache(level=30)
 def rqa(
     sim: np.ndarray,
@@ -690,7 +699,7 @@ def rqa(
     gap_extend: float = 1,
     knight_moves: bool = True,
     backtrack: bool = True,
-) -> _Array2D[Any] | tuple[_Array2D[Any], _Array2D[np.uint]]:
+) -> np.ndarray | tuple[np.ndarray, _Array2D[np.uint]]:
     """Recurrence quantification analysis (RQA)
 
     This function implements different forms of RQA as described by
@@ -840,7 +849,7 @@ def rqa(
     return score
 
 
-@jit(nopython=True, cache=True)  # type: ignore
+@jit(nopython=True, cache=True)
 def __rqa_dp(
     sim: np.ndarray, gap_onset: float, gap_extend: float, knight: bool
 ) -> tuple[np.ndarray, npt.NDArray[np.int8]]:  # pragma: no cover
@@ -1131,7 +1140,7 @@ def path_to_steps(path: np.ndarray, *, inverse: bool = False) -> npt.NDArray[np.
     return cast("npt.NDArray[np.float64]", steps)
 
 
-@jit(nopython=True, cache=True)  # type: ignore
+@jit(nopython=True, cache=True)
 def _viterbi(
     log_prob: np.ndarray,
     log_trans: np.ndarray,

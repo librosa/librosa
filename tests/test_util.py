@@ -13,9 +13,10 @@ with contextlib.suppress(KeyError):
 
 import platform
 import warnings
-from typing import Any
+from typing import Any, assert_type
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import scipy.sparse
 
@@ -1848,3 +1849,58 @@ def test_align_samples():
         librosa.util.align_samples(512, orig_sr=-22050)
     with pytest.raises(librosa.ParameterValueError, match=r"target_sr"):
         librosa.util.align_samples(512, orig_sr=22050, target_sr=-11025)
+
+
+def test_util_return_types():
+    s32 = np.array([[3.0, 1.0], [2.0, 4.0]], dtype=np.float32)
+    sorted32 = librosa.util.axis_sort(s32)
+    assert_type(sorted32, np.ndarray[tuple[int, int], np.dtype[np.float32]])
+    assert sorted32.dtype == np.float32
+
+    sorted32_idx, idx = librosa.util.axis_sort(s32, index=True)
+    assert_type(sorted32_idx, np.ndarray[tuple[int, int], np.dtype[np.float32]])
+    assert_type(idx, np.ndarray[tuple[int], np.dtype[np.int_]])
+    assert sorted32_idx.dtype == np.float32
+    assert idx.dtype == np.int_
+
+    dyn_idx: bool = False
+    sorted_dyn = librosa.util.axis_sort(s32, index=dyn_idx)
+    assert_type(
+        sorted_dyn,
+        np.ndarray[tuple[int, int], np.dtype[np.float32]]
+        | tuple[np.ndarray[tuple[int, int], np.dtype[np.float32]], np.ndarray[tuple[int], np.dtype[np.int_]]],
+    )
+
+    x32 = np.array([0.0, 1.0, 0.0, 2.0, 0.0], dtype=np.float32)
+    pk_sparse = librosa.util.peak_pick(
+        x32, pre_max=1, post_max=1, pre_avg=1, post_avg=1, delta=0.1, wait=0, sparse=True
+    )
+    assert_type(pk_sparse, npt.NDArray[np.int_])
+    assert pk_sparse.dtype == np.int_
+
+    pk_dense = librosa.util.peak_pick(
+        x32, pre_max=1, post_max=1, pre_avg=1, post_avg=1, delta=0.1, wait=0, sparse=False
+    )
+    assert_type(pk_dense, npt.NDArray[np.bool])
+    assert pk_dense.dtype == np.bool_
+
+    dyn_sparse: bool = True
+    pk_dyn = librosa.util.peak_pick(
+        x32, pre_max=1, post_max=1, pre_avg=1, post_avg=1, delta=0.1, wait=0, sparse=dyn_sparse
+    )
+    assert_type(pk_dyn, np.ndarray)
+    assert pk_dyn.dtype == np.int_
+
+    t32 = librosa.util.tiny(x32)
+    assert_type(t32, np.floating)
+    assert isinstance(t32, np.float32)
+
+    def _check_untyped(arr_any: np.ndarray) -> None:
+        s_any = librosa.util.axis_sort(arr_any)
+        assert_type(s_any, np.ndarray[tuple[int, int], np.dtype[Any]])
+        assert s_any.dtype == arr_any.dtype
+
+    _check_untyped(s32)
+
+    bad_sorted: np.ndarray[tuple[int, int], np.dtype[np.float64]] = sorted32  # type: ignore[assignment]
+    assert bad_sorted.dtype == np.float32

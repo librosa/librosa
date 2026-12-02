@@ -9,8 +9,10 @@ with contextlib.suppress(KeyError):
     os.environ.pop("LIBROSA_CACHE_DIR")
 
 import warnings
+from typing import assert_type
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 import librosa
@@ -785,3 +787,58 @@ def test_midi_to_svara_c_empty(value):
 
 def test_note_to_midi_empty():
     assert np.isnan(librosa.note_to_midi(""))
+
+
+def test_blocks_to_frames_return_types():
+    f_int = librosa.blocks_to_frames(5, block_length=16)
+    assert_type(f_int, np.int_)
+    assert isinstance(f_int, np.int_)
+    assert f_int == 80
+
+    f_i32 = librosa.blocks_to_frames(np.int32(5), block_length=16)
+    assert_type(f_i32, np.int32)
+    assert isinstance(f_i32, np.int32)
+    assert f_i32 == 80
+
+    f_i64 = librosa.blocks_to_frames(np.int64(5), block_length=16)
+    assert_type(f_i64, np.int64)
+    assert isinstance(f_i64, np.int64)
+
+    arr32 = np.array([1, 2], dtype=np.int32)
+    f_arr32 = librosa.blocks_to_frames(arr32, block_length=16)
+    assert_type(f_arr32, npt.NDArray[np.int32])
+    assert f_arr32.dtype == np.int32
+
+    arr64 = np.array([1, 2], dtype=np.int64)
+    f_arr64 = librosa.blocks_to_frames(arr64, block_length=16)
+    assert_type(f_arr64, npt.NDArray[np.int64])
+    assert f_arr64.dtype == np.int64
+
+    f_list = librosa.blocks_to_frames([1, 2], block_length=16)
+    assert_type(f_list, npt.NDArray[np.int_])
+    assert f_list.dtype == np.int_
+
+    arr_bool = np.array([True, False], dtype=np.bool)
+    f_bool = librosa.blocks_to_frames(arr_bool, block_length=16)
+    assert_type(f_bool, npt.NDArray[np.int_])
+    assert f_bool.dtype == np.int_
+
+    f_seq32 = librosa.blocks_to_frames([np.int32(1), np.int32(2)], block_length=16)
+    assert_type(f_seq32, npt.NDArray[np.int32])
+    assert f_seq32.dtype == np.int32
+
+    f_mixed = librosa.blocks_to_frames([1, np.int32(2)], block_length=16)
+    assert_type(f_mixed, np.ndarray)
+    assert f_mixed.dtype == np.int_
+
+    def _check_untyped(arr_any: np.ndarray) -> None:
+        f_any: np.ndarray = librosa.blocks_to_frames(arr_any, block_length=16)
+        assert f_any.dtype == arr_any.dtype
+
+    _check_untyped(arr32)
+
+    # Negative checks
+    bad_arr: npt.NDArray[np.int64] = f_arr32  # type: ignore[assignment]
+    bad_scalar: np.int64 = f_i32  # type: ignore[assignment]
+    assert bad_arr.dtype == np.int32
+    assert isinstance(bad_scalar, np.int32)

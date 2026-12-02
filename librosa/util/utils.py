@@ -836,28 +836,36 @@ def fix_frames(
 
 
 @overload
-def axis_sort(
-    S: np.ndarray,
+def axis_sort[ScalarT: np.generic](
+    S: NDArray[ScalarT],
     *,
     axis: int = ...,
     index: Literal[False] = ...,
     value: Callable[..., Any] | None = ...,
-) -> _Array2D[Any]: ...
+) -> _Array2D[ScalarT]: ...
 @overload
-def axis_sort(
-    S: np.ndarray,
+def axis_sort[ScalarT: np.generic](
+    S: NDArray[ScalarT],
     *,
     axis: int = ...,
     index: Literal[True],
     value: Callable[..., Any] | None = ...,
-) -> tuple[_Array2D[Any], _Array1D[np.int_]]: ...
+) -> tuple[_Array2D[ScalarT], _Array1D[np.int_]]: ...
+@overload
+def axis_sort[ScalarT: np.generic](
+    S: NDArray[ScalarT],
+    *,
+    axis: int = ...,
+    index: bool = ...,
+    value: Callable[..., Any] | None = ...,
+) -> _Array2D[ScalarT] | tuple[_Array2D[ScalarT], _Array1D[np.int_]]: ...
 def axis_sort(
     S: np.ndarray,
     *,
     axis: int = -1,
     index: bool = False,
     value: Callable[..., Any] | None = None,
-) -> _Array2D[Any] | tuple[_Array2D[Any], _Array1D[np.int_]]:
+) -> np.ndarray | tuple[np.ndarray, _Array1D[np.int_]]:
     """Sort an array along its rows or columns.
 
     Parameters
@@ -1480,7 +1488,7 @@ def peak_pick(
     sparse: bool = True,
     method: _PeakPickMethod = "greedy",
     axis: int = -1,
-) -> NDArray[np.bool | np.int_]: ...
+) -> np.ndarray: ...
 def peak_pick(
     x: np.ndarray,
     *,
@@ -1493,7 +1501,7 @@ def peak_pick(
     sparse: bool = True,
     method: _PeakPickMethod = "greedy",
     axis: int = -1,
-) -> NDArray[np.bool | np.int_]:
+) -> np.ndarray:
     """Use a flexible heuristic to pick peaks in a signal.
 
     A sample n is selected as an peak if the corresponding ``x[n]``
@@ -2095,7 +2103,7 @@ def softmask(X: np.ndarray, X_ref: np.ndarray, *, power: float = 1, split_zeros:
     return mask
 
 
-def tiny(x: complex | np.ndarray) -> np.floating[Any]:
+def tiny(x: complex | np.ndarray) -> np.floating:
     """Compute the tiny-value corresponding to an input's data type.
 
     This is the smallest "usable" number representable in ``x.dtype``
@@ -2157,7 +2165,7 @@ def tiny(x: complex | np.ndarray) -> np.floating[Any]:
     else:
         dtype = np.dtype(np.float32)
 
-    tiny: np.floating[Any] = np.finfo(dtype).tiny
+    tiny: np.floating = np.finfo(dtype).tiny
     return tiny
 
 
@@ -2290,7 +2298,7 @@ def cyclic_gradient(data: np.ndarray, *, edge_order: Literal[1, 2] = 1, axis: in
     return grad_slice
 
 
-@numba.jit(nopython=True, cache=True)  # type: ignore
+@numba.jit(nopython=True, cache=True)
 def __shear_dense(X: np.ndarray, *, factor: int = +1, axis: int = -1) -> np.ndarray:
     """Numba-accelerated shear for dense (ndarray) arrays"""
     if axis == 0:
@@ -2379,7 +2387,7 @@ def _shear(
     if scipy.sparse.issparse(X):
         return __shear_sparse(X, factor=factor, axis=axis)
     else:
-        return __shear_dense(X, factor=factor, axis=axis)  # type: ignore
+        return __shear_dense(X, factor=factor, axis=axis)
 
 
 @overload

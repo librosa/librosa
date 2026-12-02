@@ -10,8 +10,10 @@ with contextlib.suppress(KeyError):
     os.environ.pop("LIBROSA_CACHE_DIR")
 
 from contextlib import nullcontext as dnr
+from typing import assert_type
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import scipy.stats
 
@@ -299,3 +301,63 @@ def test_last_beat_all_masked_no_warning():
         tempo, beats = librosa.beat.beat_track(onset_envelope=np.zeros(100))
         assert np.all(tempo >= 0)
         assert beats.shape == (0,)
+
+
+def test_beat_track_return_types():
+    sr = 22050
+    y32 = np.zeros(5 * sr, dtype=np.float32)
+    y32[:: sr // 2] = 1.0
+
+    # Default bpm=None, units="frames", sparse=True
+    t0, b0 = librosa.beat.beat_track(y=y32, sr=sr)
+    assert_type(t0, float | npt.NDArray[np.float64])
+    assert_type(b0, npt.NDArray[np.int_])
+    assert b0.dtype == np.int_
+
+    # units="time", bpm=None
+    t1, b1 = librosa.beat.beat_track(y=y32, sr=sr, units="time")
+    assert_type(t1, float | npt.NDArray[np.float64])
+    assert_type(b1, npt.NDArray[np.float64])
+    assert b1.dtype == np.float64
+
+    # sparse=False, bpm=None
+    t2, b2 = librosa.beat.beat_track(y=y32, sr=sr, sparse=False)
+    assert_type(t2, npt.NDArray[np.float64])
+    assert_type(b2, npt.NDArray[np.bool])
+    assert t2.dtype == np.float64
+    assert b2.dtype == np.bool_
+
+    # Explicit scalar and ndarray bpm preserve caller type
+    t3, b3 = librosa.beat.beat_track(y=y32, sr=sr, bpm=120.0)
+    assert_type(t3, float)
+    assert_type(b3, npt.NDArray[np.int_])
+    assert t3 == 120.0
+
+    t4, b4 = librosa.beat.beat_track(y=y32, sr=sr, bpm=np.float32(120.0), units="time")
+    assert_type(t4, np.float32)
+    assert_type(b4, npt.NDArray[np.float64])
+    assert isinstance(t4, np.float32)
+    assert b4.dtype == np.float64
+
+    y_2ch = np.stack([y32, y32])
+    bpm_arr32 = np.array([120.0, 120.0], dtype=np.float32)
+    t5, b5 = librosa.beat.beat_track(y=y_2ch, sr=sr, bpm=bpm_arr32, sparse=False)
+    assert_type(t5, npt.NDArray[np.float32])
+    assert_type(b5, npt.NDArray[np.bool])
+    assert t5.dtype == np.float32
+    assert b5.dtype == np.bool_
+
+    # Dynamic sparse fallback
+    dyn_sparse: bool = True
+    t6, b6 = librosa.beat.beat_track(y=y32, sr=sr, sparse=dyn_sparse)
+    assert_type(t6, float | np.floating | np.integer | np.ndarray)
+    assert_type(b6, np.ndarray)
+    assert b6.dtype == np.int_
+
+    # Bidirectional negative checks
+    bad_beats: npt.NDArray[np.float64] = b0  # type: ignore[assignment]
+    bad_bpm: npt.NDArray[np.float64] = t5  # type: ignore[assignment]
+    bad_bpm_scalar: np.float64 = t4  # type: ignore[assignment]
+    assert bad_beats.dtype == np.int_
+    assert bad_bpm.dtype == np.float32
+    assert isinstance(bad_bpm_scalar, np.float32)
