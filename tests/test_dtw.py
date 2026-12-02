@@ -1,10 +1,13 @@
 #!/usr/bin/env python
 
+from typing import assert_type
+
 import numpy as np
 import pytest
 from scipy.spatial.distance import cdist
 
 import librosa
+from librosa._typing import _Array2D
 
 
 def test_1d_input():
@@ -354,3 +357,22 @@ def test_path_to_steps(subseq):
         assert np.array_equal(steps, [3, 4, 5])
     else:
         assert np.array_equal(steps, [0, 3, 6])
+
+
+def test_dtw_return_types():
+    X = np.array([[1.0, 3.0, 5.0]])
+    Y = np.array([[2.0, 4.0, 6.0]])
+    C = np.abs(X.T - Y)
+
+    D_xy, wp_xy = librosa.sequence.dtw(X, Y)
+    D_c, wp_c = librosa.sequence.dtw(C=C)
+    flag: bool = False
+    D_dyn = librosa.sequence.dtw(X, Y, backtrack=flag)
+    D_cdyn = librosa.sequence.dtw(C=C, backtrack=flag)
+
+    assert_type(D_xy, _Array2D[np.float64])
+    assert_type(wp_xy, _Array2D[np.int_])
+    assert_type(D_c, _Array2D[np.float64])
+    assert_type(wp_c, _Array2D[np.int_])
+    assert isinstance(D_dyn, np.ndarray)
+    assert isinstance(D_cdyn, np.ndarray)

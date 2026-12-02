@@ -24,10 +24,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from typing import Literal
 
-    from numpy.typing import ArrayLike
+    from numpy.typing import ArrayLike, NDArray
 
     from ._typing import (
         _Array1D,
+        _Array2D,
         _FloatLike_co,
         _InterpKind,
         _IntLike_co,
@@ -52,8 +53,8 @@ __all__ = [
 ]
 
 
-def hpss(
-    y: np.ndarray,
+def hpss[FloatT: np.floating](
+    y: NDArray[FloatT],
     *,
     kernel_size: _IntLike_co | tuple[_IntLike_co, _IntLike_co] | list[_IntLike_co] = 31,
     power: float = 2.0,
@@ -65,7 +66,7 @@ def hpss(
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[NDArray[FloatT], NDArray[FloatT]]:
     """Decompose an audio time series into harmonic and percussive components.
 
     This function automates the STFT->HPSS->ISTFT pipeline, and ensures that
@@ -181,8 +182,8 @@ def hpss(
     return y_harm, y_perc
 
 
-def harmonic(
-    y: np.ndarray,
+def harmonic[FloatT: np.floating](
+    y: NDArray[FloatT],
     *,
     kernel_size: _IntLike_co | tuple[_IntLike_co, _IntLike_co] | list[_IntLike_co] = 31,
     power: float = 2.0,
@@ -194,7 +195,7 @@ def harmonic(
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-) -> np.ndarray:
+) -> NDArray[FloatT]:
     """Extract harmonic elements from an audio time-series.
 
     Parameters
@@ -295,8 +296,8 @@ def harmonic(
     return y_harm
 
 
-def percussive(
-    y: np.ndarray,
+def percussive[FloatT: np.floating](
+    y: NDArray[FloatT],
     *,
     kernel_size: _IntLike_co | tuple[_IntLike_co, _IntLike_co] | list[_IntLike_co] = 31,
     power: float = 2.0,
@@ -308,7 +309,7 @@ def percussive(
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-) -> np.ndarray:
+) -> NDArray[FloatT]:
     """Extract percussive elements from an audio time-series.
 
     Parameters
@@ -410,8 +411,8 @@ def percussive(
 
 
 @cache(level=30)
-def time_stretch(
-    y: np.ndarray,
+def time_stretch[FloatT: np.floating](
+    y: NDArray[FloatT],
     *,
     rate: float,
     n_fft: int = 2048,
@@ -420,7 +421,7 @@ def time_stretch(
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-) -> np.ndarray:
+) -> NDArray[FloatT]:
     """Time-stretch an audio series by a fixed rate.
 
     Parameters
@@ -520,8 +521,8 @@ def time_stretch(
 
 
 @cache(level=30)
-def pitch_shift(
-    y: np.ndarray,
+def pitch_shift[FloatT: np.floating](
+    y: NDArray[FloatT],
     *,
     sr: float,
     n_steps: float,
@@ -534,7 +535,7 @@ def pitch_shift(
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-) -> np.ndarray:
+) -> NDArray[FloatT]:
     """Shift the pitch of a waveform by ``n_steps`` steps.
 
     A step is equal to a semitone if ``bins_per_octave`` is set to 12.
@@ -648,7 +649,9 @@ def pitch_shift(
     return util.fix_length(y_shift, size=y.shape[-1])
 
 
-def remix(y: np.ndarray, intervals: Iterable[tuple[int, int]], *, align_zeros: bool = True) -> np.ndarray:
+def remix[ScalarT: np.generic](
+    y: NDArray[ScalarT], intervals: Iterable[tuple[int, int]], *, align_zeros: bool = True
+) -> NDArray[ScalarT]:
     """Remix an audio signal by re-ordering time intervals.
 
     Parameters
@@ -767,15 +770,15 @@ def _signal_to_frame_nonsilent(
     return db > -top_db
 
 
-def trim(
-    y: np.ndarray,
+def trim[FloatT: np.floating](
+    y: NDArray[FloatT],
     *,
     top_db: float = 60,
     ref: float | Callable = np.max,
     frame_length: int = 2048,
     hop_length: int = 512,
     aggregate: Callable = np.max,
-) -> tuple[np.ndarray, _Array1D[np.int_]]:
+) -> tuple[NDArray[FloatT], _Array1D[np.int_]]:
     """Trim leading and trailing silence from an audio signal.
 
     Silence is defined as segments of the audio signal that are `top_db`
@@ -861,7 +864,7 @@ def split(
     frame_length: int = 2048,
     hop_length: int = 512,
     aggregate: Callable = np.max,
-) -> np.ndarray:
+) -> _Array2D[np.int_]:
     """Split an audio signal into non-silent intervals.
 
     Parameters
@@ -924,21 +927,29 @@ def split(
 
 
 @overload
-def preemphasis(
-    y: np.ndarray,
+def preemphasis[ScalarT: np.inexact](
+    y: NDArray[ScalarT],
     *,
     coef: float = ...,
     zi: ArrayLike | None = ...,
     return_zf: Literal[False] = ...,
-) -> np.ndarray: ...
+) -> NDArray[ScalarT]: ...
 @overload
-def preemphasis(
-    y: np.ndarray,
+def preemphasis[ScalarT: np.inexact](
+    y: NDArray[ScalarT],
     *,
     coef: float = ...,
     zi: ArrayLike | None = ...,
     return_zf: Literal[True],
-) -> tuple[np.ndarray, np.ndarray]: ...
+) -> tuple[NDArray[ScalarT], NDArray[ScalarT]]: ...
+@overload
+def preemphasis[ScalarT: np.inexact](
+    y: NDArray[ScalarT],
+    *,
+    coef: float = ...,
+    zi: ArrayLike | None = ...,
+    return_zf: bool = ...,
+) -> NDArray[ScalarT] | tuple[NDArray[ScalarT], NDArray[ScalarT]]: ...
 def preemphasis(
     y: np.ndarray,
     *,
@@ -1063,21 +1074,29 @@ def preemphasis(
 
 
 @overload
-def deemphasis(
-    y: np.ndarray,
+def deemphasis[ScalarT: np.inexact](
+    y: NDArray[ScalarT],
     *,
     coef: float = ...,
     zi: ArrayLike | None = ...,
     return_zf: Literal[False] = ...,
-) -> np.ndarray: ...
+) -> NDArray[ScalarT]: ...
 @overload
-def deemphasis(
-    y: np.ndarray,
+def deemphasis[ScalarT: np.inexact](
+    y: NDArray[ScalarT],
     *,
     coef: float = ...,
     zi: ArrayLike | None = ...,
     return_zf: Literal[True],
-) -> tuple[np.ndarray, np.ndarray]: ...
+) -> tuple[NDArray[ScalarT], NDArray[ScalarT]]: ...
+@overload
+def deemphasis[ScalarT: np.inexact](
+    y: NDArray[ScalarT],
+    *,
+    coef: float = ...,
+    zi: ArrayLike | None = ...,
+    return_zf: bool = ...,
+) -> NDArray[ScalarT] | tuple[NDArray[ScalarT], NDArray[ScalarT]]: ...
 def deemphasis(
     y: np.ndarray,
     *,
@@ -1167,15 +1186,15 @@ def deemphasis(
         return y_out
 
 
-def tremolo(
-    y: np.ndarray,
+def tremolo[FloatT: np.floating](
+    y: NDArray[FloatT],
     *,
     sr: float,
     rate: float = 5.0,
     depth: float = 0.5,
     mode: Literal["sine", "triangle", "square"] = "sine",
     phase: float = 0.0,
-) -> np.ndarray:
+) -> NDArray[FloatT]:
     """Apply tremolo (amplitude modulation) to an audio signal.
 
     Parameters
@@ -1257,8 +1276,8 @@ def tremolo(
     return y_out.astype(y.dtype, copy=False)
 
 
-def vibrato(
-    y: np.ndarray,
+def vibrato[FloatT: np.floating](
+    y: NDArray[FloatT],
     *,
     sr: float,
     rate: float = 5.0,
@@ -1272,7 +1291,7 @@ def vibrato(
     window: _WindowSpec = "hann",
     center: bool = True,
     pad_mode: _PadModeSTFT = "constant",
-) -> np.ndarray:
+) -> NDArray[FloatT]:
     """Apply vibrato (pitch modulation) to an audio signal.
 
     Parameters

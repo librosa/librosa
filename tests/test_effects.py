@@ -9,11 +9,14 @@ with contextlib.suppress(KeyError):
     os.environ.pop("LIBROSA_CACHE_DIR")
 
 from contextlib import nullcontext as dnr
+from typing import assert_type
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 import librosa
+from librosa._typing import _Array1D, _Array2D
 
 
 @pytest.fixture(scope="module")
@@ -620,7 +623,7 @@ def test_preemphasis_matches_lfilter(rng):
 def test_preemphasis_edge_cases():
     for bad_dtype in (np.int16, np.int64):
         with pytest.raises(librosa.ParameterTypeError, match="floating-point"):
-            librosa.effects.preemphasis(np.arange(10, dtype=bad_dtype))
+            librosa.effects.preemphasis(np.arange(10, dtype=bad_dtype))  # type: ignore[type-var]
 
     for short_shape in ((0,), (1,), (2, 0), (2, 1)):
         with pytest.raises(librosa.ParameterValueError, match="Cannot extrapolate"):
@@ -635,3 +638,53 @@ def test_preemphasis_edge_cases():
 
     with pytest.raises(ValueError):
         librosa.effects.preemphasis(np.zeros((1,), dtype=np.float32), zi=np.zeros((2, 1), dtype=np.float32))
+
+
+def test_effects_return_types():
+    sr = 22050
+    y32 = np.sin(2 * np.pi * 440 * np.arange(sr // 2) / sr).astype(np.float32)
+    y64 = y32.astype(np.float64)
+    arr_any: np.ndarray = y32
+
+    eh32, ep32 = librosa.effects.hpss(y32, n_fft=512)
+    eh_any, _ = librosa.effects.hpss(arr_any, n_fft=512)
+    eharm = librosa.effects.harmonic(y32, n_fft=512)
+    eperc = librosa.effects.percussive(y64, n_fft=512)
+    ets = librosa.effects.time_stretch(y32, rate=1.2, n_fft=512)
+    eps = librosa.effects.pitch_shift(y32, sr=sr, n_steps=2, n_fft=512)
+    erm = librosa.effects.remix(y32, [(0, 1000), (2000, 3000)])
+    etm, idx = librosa.effects.trim(y32, frame_length=512, hop_length=128)
+    esp = librosa.effects.split(y32, frame_length=512, hop_length=128)
+    epre = librosa.effects.preemphasis(y32)
+    epre_d, zf_p = librosa.effects.preemphasis(y32, return_zf=True)
+    edee = librosa.effects.deemphasis(y32)
+    edee_d, zf_d = librosa.effects.deemphasis(y64, return_zf=True)
+    etr = librosa.effects.tremolo(y32, sr=sr)
+    evb = librosa.effects.vibrato(y32, sr=sr, n_fft=512)
+
+    assert_type(eh32, npt.NDArray[np.float32])
+    assert_type(ep32, npt.NDArray[np.float32])
+    assert_type(eh_any, np.ndarray)
+    assert_type(eharm, npt.NDArray[np.float32])
+    assert_type(eperc, npt.NDArray[np.float64])
+    assert_type(ets, npt.NDArray[np.float32])
+    assert_type(eps, npt.NDArray[np.float32])
+    assert_type(erm, npt.NDArray[np.float32])
+    assert_type(etm, npt.NDArray[np.float32])
+    assert_type(idx, _Array1D[np.int_])
+    assert_type(esp, _Array2D[np.int_])
+    assert_type(epre, npt.NDArray[np.float32])
+    assert_type(epre_d, npt.NDArray[np.float32])
+    assert_type(zf_p, npt.NDArray[np.float32])
+    assert_type(edee, npt.NDArray[np.float32])
+    assert_type(edee_d, npt.NDArray[np.float64])
+    assert_type(zf_d, npt.NDArray[np.float64])
+    assert_type(etr, npt.NDArray[np.float32])
+    assert_type(evb, npt.NDArray[np.float32])
+    assert eh32.dtype == np.float32
+    assert eperc.dtype == np.float64
+    assert epre.dtype == np.float32
+    assert edee_d.dtype == np.float64
+
+    bad_eff: npt.NDArray[np.float64] = eh32  # type: ignore[assignment]
+    assert bad_eff.dtype == np.float32

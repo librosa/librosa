@@ -626,7 +626,9 @@ def pad_center[ScalarT: np.generic](
     return np.pad(data, lengths, **kwargs)
 
 
-def expand_to(x: np.ndarray, *, ndim: int, axes: int | slice | Sequence[int] | Sequence[slice]) -> np.ndarray:
+def expand_to[ScalarT: np.generic](
+    x: NDArray[ScalarT], *, ndim: int, axes: int | slice | Sequence[int] | Sequence[slice]
+) -> NDArray[ScalarT]:
     """Expand the dimensions of an input array with
 
     Parameters
@@ -1880,14 +1882,14 @@ def index_to_slice(
 
 
 @cache(level=40)
-def sync(
-    data: np.ndarray,
+def sync[ScalarT: np.generic](
+    data: NDArray[ScalarT],
     idx: Sequence[int] | Sequence[slice],
     *,
     aggregate: Callable[..., Any] | None = None,
     pad: bool = True,
     axis: int = -1,
-) -> np.ndarray:
+) -> NDArray[ScalarT]:
     """Aggregate a multi-dimensional array between specified boundaries.
 
     .. note::
@@ -1993,15 +1995,22 @@ def sync(
 
     idx_in = [slice(None)] * data.ndim
     idx_agg = [slice(None)] * data_agg.ndim
+    data_arr: np.ndarray = data
 
     for i, segment in enumerate(slices):
         idx_in[axis] = segment  # type: ignore
         idx_agg[axis] = i  # type: ignore
-        data_agg[tuple(idx_agg)] = aggregate(data[tuple(idx_in)], axis=axis)
+        data_agg[tuple(idx_agg)] = aggregate(data_arr[tuple(idx_in)], axis=axis)
 
     return data_agg
 
 
+@overload
+def softmask[FloatT: np.floating](
+    X: NDArray[FloatT], X_ref: np.ndarray, *, power: int = ..., split_zeros: bool = ...
+) -> NDArray[FloatT]: ...
+@overload
+def softmask(X: np.ndarray, X_ref: np.ndarray, *, power: float = ..., split_zeros: bool = ...) -> np.ndarray: ...
 def softmask(X: np.ndarray, X_ref: np.ndarray, *, power: float = 1, split_zeros: bool = False) -> np.ndarray:
     """Robustly compute a soft-mask operation.
 
@@ -2267,6 +2276,16 @@ def fill_off_diagonal(x: np.ndarray, *, radius: float, value: float = 0) -> None
     x[idx_l] = value
 
 
+@overload
+def cyclic_gradient[ScalarT: np.inexact](
+    data: NDArray[ScalarT], *, edge_order: Literal[1, 2] = ..., axis: int = ...
+) -> NDArray[ScalarT]: ...
+@overload
+def cyclic_gradient(
+    data: NDArray[np.integer], *, edge_order: Literal[1, 2] = ..., axis: int = ...
+) -> NDArray[np.float64]: ...
+@overload
+def cyclic_gradient(data: np.ndarray, *, edge_order: Literal[1, 2] = ..., axis: int = ...) -> np.ndarray: ...
 def cyclic_gradient(data: np.ndarray, *, edge_order: Literal[1, 2] = 1, axis: int = -1) -> np.ndarray:
     """Estimate the gradient of a function over a uniformly sampled, periodic domain.
 
@@ -2403,7 +2422,7 @@ def __shear_sparse(
 # avoid emitting a duplicate spmatrix deprecation warning; fold back into shear
 # once spmatrix support is removed in 2.0.0.
 @overload
-def _shear(X: np.ndarray, *, factor: int = ..., axis: int = ...) -> np.ndarray: ...
+def _shear[ScalarT: np.generic](X: NDArray[ScalarT], *, factor: int = ..., axis: int = ...) -> NDArray[ScalarT]: ...
 @overload
 def _shear(X: _SparseArray | _SparseMatrix, *, factor: int = ..., axis: int = ...) -> _SparseArray | _SparseMatrix: ...
 def _shear(
@@ -2422,7 +2441,7 @@ def _shear(
 
 
 @overload
-def shear(X: np.ndarray, *, factor: int = ..., axis: int = ...) -> np.ndarray: ...
+def shear[ScalarT: np.generic](X: NDArray[ScalarT], *, factor: int = ..., axis: int = ...) -> NDArray[ScalarT]: ...
 @overload
 def shear(X: _SparseArray | _SparseMatrix, *, factor: int = ..., axis: int = ...) -> _SparseArray | _SparseMatrix: ...
 def shear(
@@ -2476,7 +2495,11 @@ def shear(
     return _shear(X, factor=factor, axis=axis)
 
 
-def stack(arrays: list[np.ndarray], *, axis: int = 0) -> np.ndarray:
+@overload
+def stack[ScalarT: np.generic](arrays: Sequence[NDArray[ScalarT]], *, axis: int = ...) -> NDArray[ScalarT]: ...
+@overload
+def stack(arrays: Sequence[np.ndarray], *, axis: int = ...) -> np.ndarray: ...
+def stack(arrays: Sequence[np.ndarray], *, axis: int = 0) -> np.ndarray:
     """Stack one or more arrays along a target axis.
 
     This function is similar to `np.stack`, except that memory contiguity is

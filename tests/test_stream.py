@@ -7,8 +7,10 @@ import os
 import threading
 import time
 import warnings
+from typing import assert_type
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import soundfile as sf
 
@@ -602,3 +604,47 @@ def test_streambridge_enqueue_race_closed(monkeypatch):
 
     monkeypatch.setattr(bridge, "_normalize", close_during_normalize)
     assert bridge._enqueue(data, raise_on_closed=False) is False
+
+
+def test_stream_return_types():
+    fname = os.path.join("tests", "test_audio.ogg")
+    s_def = librosa.stream(fname, block_length=2, frame_length=512, hop_length=256)
+    s_64 = librosa.stream(fname, block_length=2, frame_length=512, hop_length=256, dtype=np.float64)
+    s_str = librosa.stream(fname, block_length=2, frame_length=512, hop_length=256, dtype="float64")
+
+    b_def = next(s_def)
+    b_64 = next(s_64)
+    b_str = next(s_str)
+    s_def.close()
+    s_64.close()
+    s_str.close()
+
+    assert_type(b_def, npt.NDArray[np.float32])
+    assert_type(b_64, npt.NDArray[np.float64])
+    assert_type(b_str, np.ndarray)
+    assert b_def.dtype == np.float32
+    assert b_64.dtype == np.float64
+    assert b_str.dtype == np.float64
+
+    bad_stream: npt.NDArray[np.float64] = b_def  # type: ignore[assignment]
+    assert bad_stream.dtype == np.float32
+
+    bridges = [StreamBridge(orig_sr=22050, channels=1) for _ in range(3)]
+    for br in bridges:
+        br.push(np.ones(1024, dtype=np.float32))
+        br.close()
+    bs_def = bridges[0].stream(block_length=2, frame_length=512, hop_length=256)
+    bs_64 = bridges[1].stream(block_length=2, frame_length=512, hop_length=256, dtype=np.float64)
+    bs_str = bridges[2].stream(block_length=2, frame_length=512, hop_length=256, dtype="float64")
+    bb_def = next(bs_def)
+    bb_64 = next(bs_64)
+    bb_str = next(bs_str)
+    bs_def.close()
+    bs_64.close()
+    bs_str.close()
+    assert_type(bb_def, npt.NDArray[np.float32])
+    assert_type(bb_64, npt.NDArray[np.float64])
+    assert_type(bb_str, np.ndarray)
+    assert bb_def.dtype == np.float32
+    assert bb_64.dtype == np.float64
+    assert bb_str.dtype == np.float64

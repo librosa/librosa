@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import Any
 
+    from numpy.typing import NDArray
+
 __all__ = ["nnls"]
 
 
@@ -91,7 +93,7 @@ def _nnls_lbfgs_block(A: np.ndarray, B: np.ndarray, x_init: np.ndarray | None = 
     return x.reshape(shape)
 
 
-def nnls(A: np.ndarray, B: np.ndarray, **kwargs: Any) -> np.ndarray:
+def nnls[ScalarT: np.number](A: NDArray[ScalarT], B: np.ndarray, **kwargs: Any) -> NDArray[ScalarT]:
     """Non-negative least squares.
 
     Given two matrices A and B, find a non-negative matrix X
@@ -153,7 +155,8 @@ def nnls(A: np.ndarray, B: np.ndarray, **kwargs: Any) -> np.ndarray:
 
     # If B is a single vector, punt up to the scipy method
     if B.ndim == 1:
-        return scipy.optimize.nnls(A, B)[0].astype(A.dtype)
+        A_arr: np.ndarray = A
+        return scipy.optimize.nnls(A_arr, B)[0].astype(A.dtype)
 
     n_columns = int(MAX_MEM_BLOCK // (np.prod(B.shape[:-1]) * A.itemsize))
     n_columns = max(n_columns, 1)

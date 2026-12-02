@@ -234,7 +234,7 @@ def match_events(
     events_to: _SequenceLike,
     left: bool = True,
     right: bool = True,
-) -> np.ndarray:
+) -> _Array1D[np.int32]:
     """Match one set of events to another.
 
     This is useful for tasks such as matching beats to the nearest

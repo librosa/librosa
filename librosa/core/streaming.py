@@ -8,7 +8,7 @@ import threading
 import warnings
 from collections import deque
 from contextlib import nullcontext
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 import numpy as np
 import soundfile as sf
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
     from typing import BinaryIO, Self
 
-    from numpy.typing import DTypeLike
+    from numpy.typing import DTypeLike, NDArray
 
 
 __all__ = [
@@ -496,6 +496,54 @@ class StreamBridge:
             return chunk
         raise StopIteration
 
+    @overload
+    def stream(
+        self,
+        *,
+        block_length: int,
+        frame_length: int,
+        hop_length: int,
+        sr: float | None = ...,
+        mono: bool = ...,
+        offset: float = ...,
+        duration: float | None = ...,
+        warm_up: bool = ...,
+        fill_value: float | None = ...,
+        res_type: str = ...,
+        dtype: type[np.float32] | np.dtype[np.float32] = ...,
+    ) -> Generator[NDArray[np.float32]]: ...
+    @overload
+    def stream[FloatT: np.floating](
+        self,
+        *,
+        block_length: int,
+        frame_length: int,
+        hop_length: int,
+        sr: float | None = ...,
+        mono: bool = ...,
+        offset: float = ...,
+        duration: float | None = ...,
+        warm_up: bool = ...,
+        fill_value: float | None = ...,
+        res_type: str = ...,
+        dtype: type[FloatT] | np.dtype[FloatT],
+    ) -> Generator[NDArray[FloatT]]: ...
+    @overload
+    def stream(
+        self,
+        *,
+        block_length: int,
+        frame_length: int,
+        hop_length: int,
+        sr: float | None = ...,
+        mono: bool = ...,
+        offset: float = ...,
+        duration: float | None = ...,
+        warm_up: bool = ...,
+        fill_value: float | None = ...,
+        res_type: str = ...,
+        dtype: DTypeLike,
+    ) -> Generator[np.ndarray]: ...
     def stream(
         self,
         *,
@@ -591,6 +639,54 @@ class StreamBridge:
         self.close()
 
 
+@overload
+def stream(
+    path: str | int | os.PathLike[Any] | sf.SoundFile | BinaryIO | StreamBridge,
+    *,
+    block_length: int,
+    frame_length: int,
+    hop_length: int,
+    sr: float | None = ...,
+    mono: bool = ...,
+    offset: float = ...,
+    duration: float | None = ...,
+    warm_up: bool = ...,
+    fill_value: float | None = ...,
+    res_type: str = ...,
+    dtype: type[np.float32] | np.dtype[np.float32] = ...,
+) -> Generator[NDArray[np.float32]]: ...
+@overload
+def stream[FloatT: np.floating](
+    path: str | int | os.PathLike[Any] | sf.SoundFile | BinaryIO | StreamBridge,
+    *,
+    block_length: int,
+    frame_length: int,
+    hop_length: int,
+    sr: float | None = ...,
+    mono: bool = ...,
+    offset: float = ...,
+    duration: float | None = ...,
+    warm_up: bool = ...,
+    fill_value: float | None = ...,
+    res_type: str = ...,
+    dtype: type[FloatT] | np.dtype[FloatT],
+) -> Generator[NDArray[FloatT]]: ...
+@overload
+def stream(
+    path: str | int | os.PathLike[Any] | sf.SoundFile | BinaryIO | StreamBridge,
+    *,
+    block_length: int,
+    frame_length: int,
+    hop_length: int,
+    sr: float | None = ...,
+    mono: bool = ...,
+    offset: float = ...,
+    duration: float | None = ...,
+    warm_up: bool = ...,
+    fill_value: float | None = ...,
+    res_type: str = ...,
+    dtype: DTypeLike,
+) -> Generator[np.ndarray]: ...
 def stream(
     path: str | int | os.PathLike[Any] | sf.SoundFile | BinaryIO | StreamBridge,
     *,

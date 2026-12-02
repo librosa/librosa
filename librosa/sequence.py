@@ -164,6 +164,43 @@ def dtw(
     band_rad: float = ...,
     return_steps: Literal[True],
 ) -> tuple[_Array2D[np.float64], _Array2D[np.int_], _Array2D[np.int32]]: ...
+@overload
+def dtw(
+    X: np.ndarray,
+    Y: np.ndarray,
+    *,
+    metric: str = ...,
+    step_sizes_sigma: np.ndarray | None = ...,
+    weights_add: np.ndarray | None = ...,
+    weights_mul: np.ndarray | None = ...,
+    subseq: bool = ...,
+    backtrack: bool = ...,
+    global_constraints: bool = ...,
+    band_rad: float = ...,
+    return_steps: bool = ...,
+) -> (
+    _Array2D[np.float64]
+    | tuple[_Array2D[np.float64], _Array2D[np.int_] | _Array2D[np.int32]]
+    | tuple[_Array2D[np.float64], _Array2D[np.int_], _Array2D[np.int32]]
+): ...
+@overload
+def dtw(
+    *,
+    C: np.ndarray,
+    metric: str = ...,
+    step_sizes_sigma: np.ndarray | None = ...,
+    weights_add: np.ndarray | None = ...,
+    weights_mul: np.ndarray | None = ...,
+    subseq: bool = ...,
+    backtrack: bool = ...,
+    global_constraints: bool = ...,
+    band_rad: float = ...,
+    return_steps: bool = ...,
+) -> (
+    _Array2D[np.float64]
+    | tuple[_Array2D[np.float64], _Array2D[np.int_] | _Array2D[np.int32]]
+    | tuple[_Array2D[np.float64], _Array2D[np.int_], _Array2D[np.int32]]
+): ...
 @cache(level=30)
 def dtw(
     X: np.ndarray | None = None,
