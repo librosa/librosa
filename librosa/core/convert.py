@@ -24,6 +24,7 @@ if TYPE_CHECKING:
         _FloatLike_co,
         _IntLike_co,
         _IterableLike,
+        _Real,
         _ScalarOrSequence,
         _SequenceLike,
     )
@@ -398,18 +399,16 @@ def samples_to_time(
 @overload
 def blocks_to_frames[IntT: np.integer](blocks: IntT, *, block_length: int) -> IntT: ...
 @overload
-def blocks_to_frames(blocks: int | np.bool, *, block_length: int) -> np.int_: ...
+def blocks_to_frames(blocks: int, *, block_length: int) -> np.int_: ...
 @overload
 def blocks_to_frames[IntT: np.integer](blocks: npt.NDArray[IntT], *, block_length: int) -> npt.NDArray[IntT]: ...
 @overload
 def blocks_to_frames[IntT: np.integer](blocks: Sequence[IntT], *, block_length: int) -> npt.NDArray[IntT]: ...
 @overload
-def blocks_to_frames(
-    blocks: Sequence[int | np.bool] | npt.NDArray[np.bool], *, block_length: int
-) -> npt.NDArray[np.int_]: ...
+def blocks_to_frames(blocks: Sequence[int], *, block_length: int) -> npt.NDArray[np.int_]: ...
 @overload
-def blocks_to_frames(blocks: _SequenceLike[_IntLike_co], *, block_length: int) -> np.ndarray: ...
-def blocks_to_frames(blocks: _ScalarOrSequence[_IntLike_co], *, block_length: int) -> np.integer | np.ndarray:
+def blocks_to_frames(blocks: _SequenceLike[int | np.integer], *, block_length: int) -> np.ndarray: ...
+def blocks_to_frames(blocks: _ScalarOrSequence[int | np.integer], *, block_length: int) -> np.integer | np.ndarray:
     """Convert block indices to frame indices
 
     Parameters
@@ -446,13 +445,13 @@ def blocks_to_frames(blocks: _ScalarOrSequence[_IntLike_co], *, block_length: in
 
 
 @overload
-def blocks_to_samples(blocks: _IntLike_co, *, block_length: int, hop_length: int) -> np.int_: ...
+def blocks_to_samples(blocks: int | np.integer, *, block_length: int, hop_length: int) -> np.int_: ...
 @overload
 def blocks_to_samples(
-    blocks: _SequenceLike[_IntLike_co], *, block_length: int, hop_length: int
+    blocks: _SequenceLike[int | np.integer], *, block_length: int, hop_length: int
 ) -> npt.NDArray[np.int_]: ...
 def blocks_to_samples(
-    blocks: _ScalarOrSequence[_IntLike_co], *, block_length: int, hop_length: int
+    blocks: _ScalarOrSequence[int | np.integer], *, block_length: int, hop_length: int
 ) -> np.int_ | npt.NDArray[np.int_]:
     """Convert block indices to sample indices
 
@@ -496,13 +495,13 @@ def blocks_to_samples(
 
 
 @overload
-def blocks_to_time(blocks: _IntLike_co, *, block_length: int, hop_length: int, sr: float) -> np.float64: ...
+def blocks_to_time(blocks: int | np.integer, *, block_length: int, hop_length: int, sr: float) -> np.float64: ...
 @overload
 def blocks_to_time(
-    blocks: _SequenceLike[_IntLike_co], *, block_length: int, hop_length: int, sr: float
+    blocks: _SequenceLike[int | np.integer], *, block_length: int, hop_length: int, sr: float
 ) -> npt.NDArray[np.float64]: ...
 def blocks_to_time(
-    blocks: _ScalarOrSequence[_IntLike_co],
+    blocks: _ScalarOrSequence[int | np.integer],
     *,
     block_length: int,
     hop_length: int,
@@ -847,16 +846,16 @@ def midi_to_note(
 @overload
 def midi_to_hz[FloatT: np.floating](notes: FloatT) -> FloatT: ...
 @overload
-def midi_to_hz(notes: float | np.integer | np.bool) -> np.float64: ...
+def midi_to_hz(notes: float | np.integer) -> np.float64: ...
 @overload
 def midi_to_hz[FloatT: np.floating](notes: npt.NDArray[FloatT]) -> npt.NDArray[FloatT]: ...
 @overload
-def midi_to_hz(notes: Sequence[float | np.integer | np.bool]) -> _Array1D[np.float64]: ...
+def midi_to_hz(notes: Sequence[float | np.integer]) -> _Array1D[np.float64]: ...
 @overload
-def midi_to_hz(notes: npt.NDArray[np.integer] | npt.NDArray[np.bool]) -> npt.NDArray[np.float64]: ...
+def midi_to_hz(notes: npt.NDArray[np.integer]) -> npt.NDArray[np.float64]: ...
 @overload
-def midi_to_hz(notes: _SequenceLike[_FloatLike_co]) -> np.ndarray: ...
-def midi_to_hz(notes: _ScalarOrSequence[_FloatLike_co]) -> np.floating | np.ndarray:
+def midi_to_hz(notes: _SequenceLike[_Real]) -> np.ndarray: ...
+def midi_to_hz(notes: _ScalarOrSequence[_Real]) -> np.floating | np.ndarray:
     """Get the frequency (Hz) of MIDI note(s)
 
     Parameters
@@ -972,20 +971,18 @@ def hz_to_note(frequencies: _ScalarOrSequence[_FloatLike_co], **kwargs: Any) -> 
 @overload
 def hz_to_mel[FloatT: np.floating](frequencies: FloatT, *, htk: Literal[True]) -> FloatT: ...
 @overload
-def hz_to_mel(frequencies: float | np.integer | np.bool, *, htk: bool = ...) -> np.float64: ...
+def hz_to_mel(frequencies: float | np.integer, *, htk: bool = ...) -> np.float64: ...
 @overload
 def hz_to_mel(frequencies: np.floating, *, htk: bool = ...) -> np.floating: ...
 @overload
 def hz_to_mel[FloatT: np.floating](frequencies: npt.NDArray[FloatT], *, htk: bool = ...) -> npt.NDArray[FloatT]: ...
 @overload
-def hz_to_mel(frequencies: Sequence[float | np.integer | np.bool], *, htk: bool = ...) -> _Array1D[np.float64]: ...
+def hz_to_mel(frequencies: Sequence[float | np.integer], *, htk: bool = ...) -> _Array1D[np.float64]: ...
 @overload
-def hz_to_mel(
-    frequencies: npt.NDArray[np.integer] | npt.NDArray[np.bool], *, htk: bool = ...
-) -> npt.NDArray[np.float64]: ...
+def hz_to_mel(frequencies: npt.NDArray[np.integer], *, htk: bool = ...) -> npt.NDArray[np.float64]: ...
 @overload
-def hz_to_mel(frequencies: _SequenceLike[_FloatLike_co], *, htk: bool = ...) -> np.ndarray: ...
-def hz_to_mel(frequencies: _ScalarOrSequence[_FloatLike_co], *, htk: bool = False) -> np.floating | np.ndarray:
+def hz_to_mel(frequencies: _SequenceLike[_Real], *, htk: bool = ...) -> np.ndarray: ...
+def hz_to_mel(frequencies: _ScalarOrSequence[_Real], *, htk: bool = False) -> np.floating | np.ndarray:
     """Convert Hz to Mels
 
     Parameters
@@ -1043,18 +1040,18 @@ def hz_to_mel(frequencies: _ScalarOrSequence[_FloatLike_co], *, htk: bool = Fals
 @overload
 def mel_to_hz[FloatT: np.floating](mels: FloatT, *, htk: Literal[True]) -> FloatT: ...
 @overload
-def mel_to_hz(mels: float | np.integer | np.bool, *, htk: bool = ...) -> np.float64: ...
+def mel_to_hz(mels: float | np.integer, *, htk: bool = ...) -> np.float64: ...
 @overload
 def mel_to_hz(mels: np.floating, *, htk: bool = ...) -> np.floating: ...
 @overload
 def mel_to_hz[FloatT: np.floating](mels: npt.NDArray[FloatT], *, htk: bool = ...) -> npt.NDArray[FloatT]: ...
 @overload
-def mel_to_hz(mels: Sequence[float | np.integer | np.bool], *, htk: bool = ...) -> _Array1D[np.float64]: ...
+def mel_to_hz(mels: Sequence[float | np.integer], *, htk: bool = ...) -> _Array1D[np.float64]: ...
 @overload
-def mel_to_hz(mels: npt.NDArray[np.integer] | npt.NDArray[np.bool], *, htk: bool = ...) -> npt.NDArray[np.float64]: ...
+def mel_to_hz(mels: npt.NDArray[np.integer], *, htk: bool = ...) -> npt.NDArray[np.float64]: ...
 @overload
-def mel_to_hz(mels: _SequenceLike[_FloatLike_co], *, htk: bool = ...) -> np.ndarray: ...
-def mel_to_hz(mels: _ScalarOrSequence[_FloatLike_co], *, htk: bool = False) -> np.floating | np.ndarray:
+def mel_to_hz(mels: _SequenceLike[_Real], *, htk: bool = ...) -> np.ndarray: ...
+def mel_to_hz(mels: _ScalarOrSequence[_Real], *, htk: bool = False) -> np.floating | np.ndarray:
     """Convert mel bin numbers to frequencies
 
     Parameters
@@ -1112,9 +1109,7 @@ def hz_to_octs[FloatT: np.floating](
     frequencies: FloatT, *, tuning: float = ..., bins_per_octave: int = ...
 ) -> FloatT: ...
 @overload
-def hz_to_octs(
-    frequencies: float | np.integer | np.bool, *, tuning: float = ..., bins_per_octave: int = ...
-) -> np.float64: ...
+def hz_to_octs(frequencies: float | np.integer, *, tuning: float = ..., bins_per_octave: int = ...) -> np.float64: ...
 @overload
 def hz_to_octs[FloatT: np.floating](
     frequencies: npt.NDArray[FloatT],
@@ -1124,27 +1119,27 @@ def hz_to_octs[FloatT: np.floating](
 ) -> npt.NDArray[FloatT]: ...
 @overload
 def hz_to_octs(
-    frequencies: Sequence[float | np.integer | np.bool],
+    frequencies: Sequence[float | np.integer],
     *,
     tuning: float = ...,
     bins_per_octave: int = ...,
 ) -> _Array1D[np.float64]: ...
 @overload
 def hz_to_octs(
-    frequencies: npt.NDArray[np.integer] | npt.NDArray[np.bool],
+    frequencies: npt.NDArray[np.integer],
     *,
     tuning: float = ...,
     bins_per_octave: int = ...,
 ) -> npt.NDArray[np.float64]: ...
 @overload
 def hz_to_octs(
-    frequencies: _SequenceLike[_FloatLike_co],
+    frequencies: _SequenceLike[_Real],
     *,
     tuning: float = ...,
     bins_per_octave: int = ...,
 ) -> np.ndarray: ...
 def hz_to_octs(
-    frequencies: _ScalarOrSequence[_FloatLike_co],
+    frequencies: _ScalarOrSequence[_Real],
     *,
     tuning: float = 0.0,
     bins_per_octave: int = 12,
@@ -1185,9 +1180,7 @@ def hz_to_octs(
 @overload
 def octs_to_hz[FloatT: np.floating](octs: FloatT, *, tuning: float = ..., bins_per_octave: int = ...) -> FloatT: ...
 @overload
-def octs_to_hz(
-    octs: float | np.integer | np.bool, *, tuning: float = ..., bins_per_octave: int = ...
-) -> np.float64: ...
+def octs_to_hz(octs: float | np.integer, *, tuning: float = ..., bins_per_octave: int = ...) -> np.float64: ...
 @overload
 def octs_to_hz[FloatT: np.floating](
     octs: npt.NDArray[FloatT],
@@ -1197,27 +1190,27 @@ def octs_to_hz[FloatT: np.floating](
 ) -> npt.NDArray[FloatT]: ...
 @overload
 def octs_to_hz(
-    octs: Sequence[float | np.integer | np.bool],
+    octs: Sequence[float | np.integer],
     *,
     tuning: float = ...,
     bins_per_octave: int = ...,
 ) -> _Array1D[np.float64]: ...
 @overload
 def octs_to_hz(
-    octs: npt.NDArray[np.integer] | npt.NDArray[np.bool],
+    octs: npt.NDArray[np.integer],
     *,
     tuning: float = ...,
     bins_per_octave: int = ...,
 ) -> npt.NDArray[np.float64]: ...
 @overload
 def octs_to_hz(
-    octs: _SequenceLike[_FloatLike_co],
+    octs: _SequenceLike[_Real],
     *,
     tuning: float = ...,
     bins_per_octave: int = ...,
 ) -> np.ndarray: ...
 def octs_to_hz(
-    octs: _ScalarOrSequence[_FloatLike_co],
+    octs: _ScalarOrSequence[_Real],
     *,
     tuning: float = 0.0,
     bins_per_octave: int = 12,
@@ -1314,22 +1307,18 @@ def A4_to_tuning(A4: _ScalarOrSequence[_FloatLike_co], *, bins_per_octave: int =
 @overload
 def tuning_to_A4[FloatT: np.floating](tuning: FloatT, *, bins_per_octave: int = ...) -> FloatT: ...
 @overload
-def tuning_to_A4(tuning: float | np.integer | np.bool, *, bins_per_octave: int = ...) -> np.float64: ...
+def tuning_to_A4(tuning: float | np.integer, *, bins_per_octave: int = ...) -> np.float64: ...
 @overload
 def tuning_to_A4[FloatT: np.floating](
     tuning: npt.NDArray[FloatT], *, bins_per_octave: int = ...
 ) -> npt.NDArray[FloatT]: ...
 @overload
-def tuning_to_A4(
-    tuning: Sequence[float | np.integer | np.bool], *, bins_per_octave: int = ...
-) -> _Array1D[np.float64]: ...
+def tuning_to_A4(tuning: Sequence[float | np.integer], *, bins_per_octave: int = ...) -> _Array1D[np.float64]: ...
 @overload
-def tuning_to_A4(
-    tuning: npt.NDArray[np.integer] | npt.NDArray[np.bool], *, bins_per_octave: int = ...
-) -> npt.NDArray[np.float64]: ...
+def tuning_to_A4(tuning: npt.NDArray[np.integer], *, bins_per_octave: int = ...) -> npt.NDArray[np.float64]: ...
 @overload
-def tuning_to_A4(tuning: _SequenceLike[_FloatLike_co], *, bins_per_octave: int = ...) -> np.ndarray: ...
-def tuning_to_A4(tuning: _ScalarOrSequence[_FloatLike_co], *, bins_per_octave: int = 12) -> np.floating | np.ndarray:
+def tuning_to_A4(tuning: _SequenceLike[_Real], *, bins_per_octave: int = ...) -> np.ndarray: ...
+def tuning_to_A4(tuning: _ScalarOrSequence[_Real], *, bins_per_octave: int = 12) -> np.floating | np.ndarray:
     """Convert a tuning deviation (from 0) to a reference pitch frequency relative to A440.
 
     This is useful if you are working in a non-A440 tuning system
@@ -1609,8 +1598,8 @@ def mel_frequencies(
         fmax = float(note_to_hz(fmax))
 
     # 'Center freqs' of mel bands - uniformly spaced between limits
-    min_mel = hz_to_mel(fmin, htk=htk)
-    max_mel = hz_to_mel(fmax, htk=htk)
+    min_mel = hz_to_mel(float(fmin), htk=htk)
+    max_mel = hz_to_mel(float(fmax), htk=htk)
 
     mels = np.linspace(min_mel, max_mel, n_mels, dtype=dtype)
 

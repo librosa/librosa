@@ -38,7 +38,7 @@ def salience[ScalarT: np.inexact](
 ) -> NDArray[ScalarT]: ...
 @overload
 def salience(
-    S: NDArray[np.integer] | NDArray[np.bool],
+    S: NDArray[np.integer],
     *,
     freqs: np.ndarray,
     harmonics: Sequence[float] | np.ndarray,
@@ -209,7 +209,7 @@ def interp_harmonics[ScalarT: np.inexact](
 ) -> NDArray[ScalarT]: ...
 @overload
 def interp_harmonics(
-    x: NDArray[np.integer] | NDArray[np.bool],
+    x: NDArray[np.integer],
     *,
     freqs: np.ndarray,
     harmonics: ArrayLike,
@@ -400,7 +400,7 @@ def f0_harmonics[ScalarT: np.inexact](
 ) -> NDArray[ScalarT]: ...
 @overload
 def f0_harmonics(
-    x: NDArray[np.integer] | NDArray[np.bool],
+    x: NDArray[np.integer],
     *,
     f0: np.ndarray,
     freqs: np.ndarray,

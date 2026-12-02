@@ -1993,16 +1993,6 @@ def test_util_phase2_return_types():
     assert_type(a2_s_c64, np.float32)
     assert_type(a2_s_cplx, np.float64)
     assert_type(a2_s_cast, np.float64)
-    a2_bool = librosa.util.abs2(True)
-    a2_npbool = librosa.util.abs2(np.bool_(True))
-    arr_bool: npt.NDArray[np.bool] = np.array([True, False], dtype=bool)
-    a2_arr_bool = librosa.util.abs2(arr_bool)
-    assert_type(a2_bool, np.int8)
-    assert_type(a2_npbool, np.int8)
-    assert_type(a2_arr_bool, npt.NDArray[np.int8])
-    assert isinstance(a2_bool, np.int8)
-    assert isinstance(a2_npbool, np.int8)
-    assert a2_arr_bool.dtype == np.int8
     assert a2_c64.dtype == np.float32
     assert a2_c64_64.dtype == np.float64
     assert a2_i32.dtype == np.int32

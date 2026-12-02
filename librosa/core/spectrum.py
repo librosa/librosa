@@ -33,12 +33,12 @@ if TYPE_CHECKING:
     from .._typing import (
         RNGLike,
         SeedLike,
-        _ComplexLike_co,
         _DType,
-        _FloatLike_co,
         _InterpKind,
+        _Number,
         _PadMode,
         _PadModeSTFT,
+        _Real,
         _ScalarOrSequence,
         _SequenceLike,
         _WindowSpec,
@@ -1948,7 +1948,7 @@ def power_to_db(  # type: ignore[overload-overlap]
 ) -> np.float32: ...
 @overload
 def power_to_db(
-    S: complex | np.float64 | np.complex128 | np.integer | np.bool,
+    S: complex | np.float64 | np.complex128 | np.integer,
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -1957,7 +1957,7 @@ def power_to_db(
 ) -> np.float64: ...
 @overload
 def power_to_db(
-    S: _ComplexLike_co,
+    S: _Number,
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -1975,7 +1975,7 @@ def power_to_db(  # type: ignore[overload-overlap]
 ) -> NDArray[np.float32]: ...
 @overload
 def power_to_db(
-    S: NDArray[np.float64] | NDArray[np.complex128] | NDArray[np.integer] | NDArray[np.bool],
+    S: NDArray[np.float64] | NDArray[np.complex128] | NDArray[np.integer],
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -1984,7 +1984,7 @@ def power_to_db(
 ) -> NDArray[np.float64]: ...
 @overload
 def power_to_db(
-    S: Sequence[complex | np.integer | np.bool],
+    S: Sequence[complex | np.integer],
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -1993,7 +1993,7 @@ def power_to_db(
 ) -> NDArray[np.float64]: ...
 @overload
 def power_to_db(
-    S: _SequenceLike[_ComplexLike_co],
+    S: _SequenceLike[_Number],
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -2001,7 +2001,7 @@ def power_to_db(
     axes: Literal["auto"] | int | tuple[int, ...] | None = ...,
 ) -> np.ndarray: ...
 def power_to_db(
-    S: _ScalarOrSequence[_ComplexLike_co],
+    S: _ScalarOrSequence[_Number],
     *,
     ref: float | Callable = 1.0,
     amin: float = 1e-10,
@@ -2166,7 +2166,7 @@ def db_to_power[FloatT: np.floating](
 ) -> FloatT: ...
 @overload
 def db_to_power(
-    S_db: float | np.integer | np.bool,
+    S_db: float | np.integer,
     *,
     ref: float = ...,
 ) -> np.float64: ...
@@ -2178,7 +2178,7 @@ def db_to_power[FloatT: np.floating](
 ) -> NDArray[FloatT]: ...
 @overload
 def db_to_power(
-    S_db: NDArray[np.integer] | NDArray[np.bool],
+    S_db: NDArray[np.integer],
     *,
     ref: float = ...,
 ) -> NDArray[np.float64]: ...
@@ -2188,7 +2188,7 @@ def db_to_power(
     *,
     ref: float = ...,
 ) -> np.ndarray: ...
-def db_to_power(S_db: _FloatLike_co | np.ndarray, *, ref: float = 1.0) -> np.floating | np.ndarray:
+def db_to_power(S_db: _Real | np.ndarray, *, ref: float = 1.0) -> np.floating | np.ndarray:
     """Convert dB-scale values to a power values.
 
     This effectively inverts ``power_to_db``::
@@ -2221,7 +2221,7 @@ def amplitude_to_db(  # type: ignore[overload-overlap]
 ) -> np.float32: ...
 @overload
 def amplitude_to_db(
-    S: complex | np.float64 | np.complex128 | np.integer | np.bool,
+    S: complex | np.float64 | np.complex128 | np.integer,
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -2230,7 +2230,7 @@ def amplitude_to_db(
 ) -> np.float64: ...
 @overload
 def amplitude_to_db(
-    S: _ComplexLike_co,
+    S: _Number,
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -2248,7 +2248,7 @@ def amplitude_to_db(  # type: ignore[overload-overlap]
 ) -> NDArray[np.float32]: ...
 @overload
 def amplitude_to_db(
-    S: NDArray[np.float64] | NDArray[np.complex128] | NDArray[np.integer] | NDArray[np.bool],
+    S: NDArray[np.float64] | NDArray[np.complex128] | NDArray[np.integer],
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -2257,7 +2257,7 @@ def amplitude_to_db(
 ) -> NDArray[np.float64]: ...
 @overload
 def amplitude_to_db(
-    S: Sequence[complex | np.integer | np.bool],
+    S: Sequence[complex | np.integer],
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -2266,7 +2266,7 @@ def amplitude_to_db(
 ) -> NDArray[np.float64]: ...
 @overload
 def amplitude_to_db(
-    S: _SequenceLike[_ComplexLike_co],
+    S: _SequenceLike[_Number],
     *,
     ref: float | Callable = ...,
     amin: float = ...,
@@ -2274,7 +2274,7 @@ def amplitude_to_db(
     axes: Literal["auto"] | int | tuple[int, ...] | None = ...,
 ) -> np.ndarray: ...
 def amplitude_to_db(
-    S: _ScalarOrSequence[_ComplexLike_co],
+    S: _ScalarOrSequence[_Number],
     *,
     ref: float | Callable = 1.0,
     amin: float = 1e-5,
@@ -2373,7 +2373,7 @@ def db_to_amplitude[FloatT: np.floating](
 ) -> FloatT: ...
 @overload
 def db_to_amplitude(
-    S_db: float | np.integer | np.bool,
+    S_db: float | np.integer,
     *,
     ref: float = ...,
 ) -> np.float64: ...
@@ -2385,7 +2385,7 @@ def db_to_amplitude[FloatT: np.floating](
 ) -> NDArray[FloatT]: ...
 @overload
 def db_to_amplitude(
-    S_db: NDArray[np.integer] | NDArray[np.bool],
+    S_db: NDArray[np.integer],
     *,
     ref: float = ...,
 ) -> NDArray[np.float64]: ...
@@ -2395,7 +2395,7 @@ def db_to_amplitude(
     *,
     ref: float = ...,
 ) -> np.ndarray: ...
-def db_to_amplitude(S_db: _FloatLike_co | np.ndarray, *, ref: float = 1.0) -> np.floating | np.ndarray:
+def db_to_amplitude(S_db: _Real | np.ndarray, *, ref: float = 1.0) -> np.floating | np.ndarray:
     """Convert a dB-scaled spectrogram to an amplitude spectrogram.
 
     This effectively inverts `amplitude_to_db`::

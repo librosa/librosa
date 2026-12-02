@@ -300,7 +300,7 @@ def interp_time[ScalarT: np.inexact](
 ) -> NDArray[ScalarT]: ...
 @overload
 def interp_time(
-    x: NDArray[np.integer] | NDArray[np.bool],
+    x: NDArray[np.integer],
     *,
     target_times: np.ndarray,
     times: np.ndarray | None = ...,
@@ -443,7 +443,7 @@ def interp_frequency[ScalarT: np.inexact](
 ) -> NDArray[ScalarT]: ...
 @overload
 def interp_frequency(
-    x: NDArray[np.integer] | NDArray[np.bool],
+    x: NDArray[np.integer],
     *,
     target_freqs: np.ndarray,
     freqs: np.ndarray,

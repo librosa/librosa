@@ -818,11 +818,6 @@ def test_blocks_to_frames_return_types():
     assert_type(f_list, npt.NDArray[np.int_])
     assert f_list.dtype == np.int_
 
-    arr_bool = np.array([True, False], dtype=np.bool)
-    f_bool = librosa.blocks_to_frames(arr_bool, block_length=16)
-    assert_type(f_bool, npt.NDArray[np.int_])
-    assert f_bool.dtype == np.int_
-
     f_seq32 = librosa.blocks_to_frames([np.int32(1), np.int32(2)], block_length=16)
     assert_type(f_seq32, npt.NDArray[np.int32])
     assert f_seq32.dtype == np.int32
@@ -950,7 +945,7 @@ def test_convert_phase2_return_types():
         assert a_seq.dtype == np.float64
         assert a_arr.dtype == np.float64
 
-    # Group B: FloatT preserved on numpy floats; Python/int/bool -> float64
+    # Group B: FloatT preserved on numpy floats; Python/int -> float64
     i32 = np.array([60, 72], dtype=np.int32)
     b_s_f32 = librosa.midi_to_hz(np.float32(69.0))
     assert_type(b_s_f32, np.float32)
