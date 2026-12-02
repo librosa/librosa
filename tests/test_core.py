@@ -3384,3 +3384,35 @@ def test_f0_harmonics_bad_freqs_shape():
     bad_freqs = np.ones((5, 5))
     with pytest.raises(librosa.ParameterShapeError, match=r"freqs\.shape="):
         librosa.f0_harmonics(x, f0=f0, harmonics=harmonics, freqs=bad_freqs)
+
+
+def test_harmonic_and_salience_dtype_preservation():
+    sr = 22050
+    y32 = np.sin(2 * np.pi * 440 * np.arange(sr // 4) / sr).astype(np.float32)
+    S32 = np.abs(librosa.stft(y32, n_fft=512))
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=512)
+    f0 = np.full(S32.shape[1], 220.0, dtype=np.float32)
+
+    for dtype, expected in (
+        (np.float32, np.float32),
+        (np.float64, np.float64),
+        (np.complex64, np.complex64),
+        (np.int32, np.float64),
+    ):
+        arr = S32.astype(dtype)
+        assert librosa.interp_harmonics(arr, freqs=freqs, harmonics=[1, 2]).dtype == expected
+        assert librosa.f0_harmonics(arr, f0=f0, freqs=freqs, harmonics=[1, 2]).dtype == expected
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", np.exceptions.ComplexWarning)
+            assert librosa.salience(arr, freqs=freqs, harmonics=[1, 2], filter_peaks=True).dtype == expected
+            assert librosa.salience(arr, freqs=freqs, harmonics=[1, 2], filter_peaks=False).dtype == expected
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        sal_idx_nan = librosa.salience(S32, freqs=freqs, harmonics=[1, 2], aggregate=np.argmax, filter_peaks=True)
+        assert sal_idx_nan.dtype == np.float64
+        assert np.isnan(sal_idx_nan).any()
+        sal_idx_zero = librosa.salience(
+            S32, freqs=freqs, harmonics=[1, 2], aggregate=np.argmax, filter_peaks=True, fill_value=0
+        )
+        assert np.issubdtype(sal_idx_zero.dtype, np.integer)

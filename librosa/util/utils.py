@@ -2797,6 +2797,8 @@ def abs2(x: np.ndarray | _Real | _Complex, dtype: DTypeLike | None = None) -> np
             dtype = dtype_c2r(np.asarray(x).dtype)
         y: np.ndarray = np.empty_like(x, dtype=dtype)
         _cabs2(x, y)
+        if np.isscalar(x):
+            return y[()]
         return y
     else:
         # suppress type check, mypy doesn't know this is real

@@ -890,6 +890,13 @@ def test_path_enhance_badratio(R_input):
         librosa.segment.path_enhance(R_input, n=5, min_ratio=3, max_ratio=2)
 
 
+def test_path_enhance_rejects_output(R_input):
+    with pytest.raises(librosa.ParameterTypeError, match="output"):
+        librosa.segment.path_enhance(R_input, 5, output=np.float64)
+    with pytest.raises(librosa.ParameterTypeError, match="output"):
+        librosa.segment.path_enhance(R_input, 5, output=np.empty_like(R_input))
+
+
 def test_path_enhance_multi(rng):
 
     R = rng.standard_normal(size=(2, 100, 100))

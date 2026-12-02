@@ -1055,3 +1055,13 @@ def test_mel_vectorized_regression():
                                 assert np.allclose(fb[active].sum(axis=-1), 1.0, atol=1e-5)
                             elif norm == 2:
                                 assert np.allclose(np.linalg.norm(fb[active], axis=-1), 1.0, atol=1e-5)
+
+
+def test_pitch_to_chroma_window_dtype():
+    win = np.ones(3, dtype=np.float64)
+    p2c = librosa.filters.pitch_to_chroma(84, window=win, dtype=np.float32)
+    assert p2c.dtype == np.float32
+
+    with pytest.warns(FutureWarning, match="[Dd]eprecated"):
+        cq2c = librosa.filters.cq_to_chroma(84, window=win, dtype=np.float32)
+    assert cq2c.dtype == np.float32

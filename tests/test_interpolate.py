@@ -301,7 +301,8 @@ def test_internal_interp1d_dtypes_and_edge_cases(dtype, kind):
 
     ref = scipy.interpolate.interp1d(x, y, kind=kind, bounds_error=False, fill_value=0.0)(x_new)
     got = _interp1d(x, y, x_new, axis=0, kind=kind, bounds_error=False, fill_value=0.0)
-    assert got.dtype == ref.dtype
+    expected_dtype = dtype if np.issubdtype(dtype, np.inexact) else np.float64
+    assert got.dtype == expected_dtype
     assert np.allclose(got, ref, rtol=1e-5, atol=1e-5, equal_nan=True)
 
 
@@ -642,14 +643,14 @@ def test_internal_interp1d_scipy_parity_gaps(rng):
         ref_sp_nan = scipy.interpolate.interp1d(x_nu, y_nu, kind=k, bounds_error=False, fill_value=0.0)(xq_sp_nan)
         assert np.allclose(got_sp_nan, ref_sp_nan, equal_nan=True)
 
-    # 4. Integer source coords with float32 y and x_new (phase_vocoder pattern)
+    # 4. Integer source coords with float32 y and x_new preserve float32 consistently
     x_int = np.arange(5)
     xq_in = np.array([0.5, 1.5, 2.5], dtype=np.float32)
     int_kinds: tuple[_InterpKind, ...] = ("linear", "nearest", "cubic")
     for k in int_kinds:
         got_int = _interp1d(x_int, y_f32, xq_in, kind=k)
         ref_int = scipy.interpolate.interp1d(x_int, y_f32, kind=k)(xq_in)
-        assert got_int.dtype == ref_int.dtype
+        assert got_int.dtype == np.float32
         assert np.allclose(got_int, ref_int)
 
     # 5. bounds_error=True above x[-1] and deprecated copy=True passthrough
@@ -702,3 +703,25 @@ def test_internal_interp1d_scipy_parity_gaps(rng):
     got_ext = _interp1d(x_int_d, y_int_d, xq_int_d, kind="linear", fill_value="extrapolate")
     got_num = _interp1d(x_int_d, y_int_d, xq_int_d, kind="linear", bounds_error=False, fill_value=-1.0)
     assert np.allclose(got_ext[in_bounds], got_num[in_bounds])
+
+
+def test_interp_dtype_preservation():
+    sr = 22050
+    t_out = np.linspace(0.0, 0.05, 5)
+    t_in = np.linspace(0.0, 0.05, 8)
+    freqs_in = librosa.fft_frequencies(sr=sr, n_fft=16)
+    freqs_out = freqs_in[::2]
+
+    kinds: tuple[_InterpKind, ...] = ("linear", "nearest", "cubic")
+    for dtype, expected in (
+        (np.float32, np.float32),
+        (np.float64, np.float64),
+        (np.complex64, np.complex64),
+        (np.complex128, np.complex128),
+        (np.int32, np.float64),
+    ):
+        x = np.arange(len(freqs_in) * len(t_in), dtype=dtype).reshape(len(freqs_in), len(t_in))
+        for k in kinds:
+            assert librosa.interp_time(x, target_times=t_out, sr=sr, kind=k).dtype == expected
+            assert librosa.interp_time(x, target_times=t_out, times=t_in, kind=k).dtype == expected
+            assert librosa.interp_frequency(x, target_freqs=freqs_out, freqs=freqs_in, kind=k).dtype == expected

@@ -362,3 +362,14 @@ def test_decompose_custom_components_3d_roundtrip(rng):
     assert comps.shape == W_3d.shape
     assert acts.shape == (4, 20)
     assert np.allclose(comps, W_3d)
+
+
+def test_pitch_nmf_rejects_transformer(rng):
+    S = np.abs(librosa.stft(rng.standard_normal(2048).astype(np.float32), n_fft=512)) + np.float32(0.01)
+    with pytest.raises(librosa.ParameterTypeError, match="transformer"):
+        librosa.decompose.pitch_nmf(
+            S,
+            sr=22050,
+            n_fft=512,
+            transformer=sklearn.decomposition.NMF(n_components=4),
+        )

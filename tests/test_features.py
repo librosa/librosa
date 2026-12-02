@@ -1844,8 +1844,12 @@ def test_feature_return_types():
         bpm=bpm_frames,
         freqs=librosa.fourier_tempo_frequencies(sr=sr, win_length=16),
     )
-    assert_type(tgr_cplx, npt.NDArray[np.complex128])
-    assert tgr_cplx.dtype == np.complex128
+    assert_type(tgr_cplx, npt.NDArray[np.complex64])
+    assert tgr_cplx.dtype == np.complex64
+
+    tgr_agg = librosa.feature.tempogram_ratio(tg=tg, sr=sr, aggregate=np.argmax)
+    assert_type(tgr_agg, np.ndarray)
+    assert np.issubdtype(tgr_agg.dtype, np.integer)
 
     mg_real = librosa.feature.metrogram(tg=tg, freqs=librosa.tempo_frequencies(16, sr=sr))
     assert_type(mg_real, npt.NDArray[np.float64])
@@ -1856,8 +1860,8 @@ def test_feature_return_types():
     assert mg_int.dtype == np.float64
 
     mg_cplx = librosa.feature.metrogram(tg=ftg, freqs=librosa.fourier_tempo_frequencies(sr=sr, win_length=16))
-    assert_type(mg_cplx, npt.NDArray[np.complex128])
-    assert mg_cplx.dtype == np.complex128
+    assert_type(mg_cplx, npt.NDArray[np.complex64])
+    assert mg_cplx.dtype == np.complex64
 
     # utils.py
     d_mfcc = librosa.feature.delta(mfccs)
