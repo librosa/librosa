@@ -43,6 +43,31 @@ __all__ = [
 
 # -- Rhythmic features -- #
 @cache(level=30)
+@overload
+def tempogram[FloatT: np.floating](
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: npt.NDArray[FloatT],
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    norm: float | None = np.inf,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def tempogram[FloatT: np.floating](
+    *,
+    y: npt.NDArray[FloatT],
+    sr: float = 22050,
+    onset_envelope: None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    norm: float | None = np.inf,
+) -> npt.NDArray[FloatT]: ...
+@overload
 def tempogram(
     *,
     y: np.ndarray | None = None,
@@ -53,7 +78,18 @@ def tempogram(
     center: bool = True,
     window: _WindowSpec = "hann",
     norm: float | None = np.inf,
-) -> npt.NDArray[np.float64]:
+) -> npt.NDArray[np.float64]: ...
+def tempogram(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    norm: float | None = np.inf,
+) -> np.ndarray:
     """Compute the tempogram: local autocorrelation of the onset strength envelope. [#]_
 
     .. [#] Grosche, Peter, Meinard Müller, and Frank Kurth.
@@ -624,6 +660,52 @@ def tempogram_ratio[ScalarT: np.inexact](
     norm: float | None = np.inf,
 ) -> npt.NDArray[ScalarT]: ...
 @overload
+def tempogram_ratio[FloatT: np.floating](
+    *,
+    y: npt.NDArray[FloatT],
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    tg: None = None,
+    bpm: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    start_bpm: float = 120,
+    std_bpm: float = 1.0,
+    max_tempo: float | None = 320.0,
+    freqs: np.ndarray | None = None,
+    factors: np.ndarray | None = None,
+    aggregate: None = None,
+    prior: scipy.stats.rv_continuous | None = None,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+    norm: float | None = np.inf,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def tempogram_ratio[FloatT: np.floating](
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: npt.NDArray[FloatT],
+    tg: None = None,
+    bpm: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    start_bpm: float = 120,
+    std_bpm: float = 1.0,
+    max_tempo: float | None = 320.0,
+    freqs: np.ndarray | None = None,
+    factors: np.ndarray | None = None,
+    aggregate: None = None,
+    prior: scipy.stats.rv_continuous | None = None,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+    norm: float | None = np.inf,
+) -> npt.NDArray[FloatT]: ...
+@overload
 def tempogram_ratio(
     *,
     y: np.ndarray | None = None,
@@ -876,6 +958,35 @@ def tempogram_ratio(
 
 
 @cache(level=30)
+@overload
+def hybrid_tempogram[FloatT: np.floating](
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: npt.NDArray[FloatT],
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float | tuple[float, float] | Literal["extrapolate"] = 0.0,
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def hybrid_tempogram[FloatT: np.floating](
+    *,
+    y: npt.NDArray[FloatT],
+    sr: float = 22050,
+    onset_envelope: None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float | tuple[float, float] | Literal["extrapolate"] = 0.0,
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
 def hybrid_tempogram(
     *,
     y: np.ndarray | None = None,
@@ -888,7 +999,20 @@ def hybrid_tempogram(
     kind: _InterpKind = "linear",
     fill_value: float | tuple[float, float] | Literal["extrapolate"] = 0.0,
     **kwargs: Any,
-) -> npt.NDArray[np.float64]:
+) -> npt.NDArray[np.float64]: ...
+def hybrid_tempogram(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float | tuple[float, float] | Literal["extrapolate"] = 0.0,
+    **kwargs: Any,
+) -> np.ndarray:
     """Compute a hybrid tempogram.
 
     This function computes a hybrid representation by combining the

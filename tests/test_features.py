@@ -1778,8 +1778,8 @@ def test_feature_return_types():
     assert poly32.dtype == np.float32
 
     zcr = librosa.feature.zero_crossing_rate(y)
-    assert_type(zcr, npt.NDArray[np.float64])
-    assert zcr.dtype == np.float64
+    assert_type(zcr, npt.NDArray[np.float32])
+    assert zcr.dtype == np.float32
 
     chroma_s32 = librosa.feature.chroma_stft(y=y, sr=sr)
     assert_type(chroma_s32, npt.NDArray[np.float32])
@@ -1803,8 +1803,8 @@ def test_feature_return_types():
     assert chroma_vqt.dtype == np.float32
 
     ton = librosa.feature.tonnetz(chroma=chroma)
-    assert_type(ton, npt.NDArray[np.float64])
-    assert ton.dtype == np.float64
+    assert_type(ton, npt.NDArray[np.float32])
+    assert ton.dtype == np.float32
 
     melspec = librosa.feature.melspectrogram(y=y, sr=sr)
     assert_type(melspec, npt.NDArray[np.float32])
@@ -1875,8 +1875,8 @@ def test_feature_return_types():
 
     # rhythm.py
     tg = librosa.feature.tempogram(y=y, sr=sr, win_length=16)
-    assert_type(tg, npt.NDArray[np.float64])
-    assert tg.dtype == np.float64
+    assert_type(tg, npt.NDArray[np.float32])
+    assert tg.dtype == np.float32
 
     ftg = librosa.feature.fourier_tempogram(y=y, sr=sr, win_length=16)
     assert_type(ftg, npt.NDArray[np.complex64])
@@ -1896,16 +1896,16 @@ def test_feature_return_types():
     assert bpm_est.dtype == np.float64
 
     htg = librosa.feature.hybrid_tempogram(y=y, sr=sr, win_length=16)
-    assert_type(htg, npt.NDArray[np.float64])
-    assert htg.dtype == np.float64
+    assert_type(htg, npt.NDArray[np.float32])
+    assert htg.dtype == np.float32
 
     tgr_audio = librosa.feature.tempogram_ratio(y=y, sr=sr, win_length=16)
-    assert_type(tgr_audio, npt.NDArray[np.float64])
-    assert tgr_audio.dtype == np.float64
+    assert_type(tgr_audio, npt.NDArray[np.float32])
+    assert tgr_audio.dtype == np.float32
 
     tgr_real = librosa.feature.tempogram_ratio(tg=tg, sr=sr)
-    assert_type(tgr_real, npt.NDArray[np.float64])
-    assert tgr_real.dtype == np.float64
+    assert_type(tgr_real, npt.NDArray[np.float32])
+    assert tgr_real.dtype == np.float32
 
     bpm_frames = np.full(ftg.shape[-1], 120.0)
     tgr_cplx = librosa.feature.tempogram_ratio(
@@ -1922,8 +1922,8 @@ def test_feature_return_types():
     assert np.issubdtype(tgr_agg.dtype, np.integer)
 
     mg_real = librosa.feature.metrogram(tg=tg, freqs=librosa.tempo_frequencies(16, sr=sr))
-    assert_type(mg_real, npt.NDArray[np.float64])
-    assert mg_real.dtype == np.float64
+    assert_type(mg_real, npt.NDArray[np.float32])
+    assert mg_real.dtype == np.float32
 
     mg_int = librosa.feature.metrogram(tg=np.ones((16, 4), dtype=np.int_), freqs=librosa.tempo_frequencies(16, sr=sr))
     assert_type(mg_int, npt.NDArray[np.float64])

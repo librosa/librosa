@@ -1444,6 +1444,16 @@ def poly_features(
     return coefficients.astype(S.dtype, copy=False)
 
 
+@overload
+def zero_crossing_rate[FloatT: np.floating](
+    y: npt.NDArray[FloatT],
+    *,
+    frame_length: int = 2048,
+    hop_length: int = 512,
+    center: bool = True,
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
 def zero_crossing_rate(
     y: np.ndarray,
     *,
@@ -1451,7 +1461,15 @@ def zero_crossing_rate(
     hop_length: int = 512,
     center: bool = True,
     **kwargs: Any,
-) -> npt.NDArray[np.float64]:
+) -> npt.NDArray[np.float64]: ...
+def zero_crossing_rate(
+    y: np.ndarray,
+    *,
+    frame_length: int = 2048,
+    hop_length: int = 512,
+    center: bool = True,
+    **kwargs: Any,
+) -> np.ndarray:
     """Compute the zero-crossing rate of an audio time series.
 
     Parameters
@@ -2287,13 +2305,37 @@ def chroma_vqt(
 
 
 @cache(level=30)
+@overload
+def tonnetz[FloatT: np.floating](
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    chroma: npt.NDArray[FloatT],
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def tonnetz[FloatT: np.floating](
+    *,
+    y: npt.NDArray[FloatT],
+    sr: float = 22050,
+    chroma: None = None,
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
 def tonnetz(
     *,
     y: np.ndarray | None = None,
     sr: float = 22050,
     chroma: np.ndarray | None = None,
     **kwargs: Any,
-) -> npt.NDArray[np.float64]:
+) -> npt.NDArray[np.float64]: ...
+def tonnetz(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    chroma: np.ndarray | None = None,
+    **kwargs: Any,
+) -> np.ndarray:
     """Compute the tonal centroid features (tonnetz)
 
     This representation uses the method of [#]_ to project chroma features

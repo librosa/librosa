@@ -650,6 +650,8 @@ def test_onset_strength_detrend_float32_matches_float64(rng):
     oenv64 = librosa.onset.onset_strength(S=S, detrend=True)
     oenv32 = librosa.onset.onset_strength(S=S.astype(np.float32), detrend=True)
     np.testing.assert_allclose(oenv32, oenv64, rtol=1e-4, atol=1e-4 * np.abs(oenv64).max())
+
+
 def test_onset_return_types(ysr: tuple[npt.NDArray[np.float64], int]):
     y64, sr = ysr
     y32 = y64.astype(np.float32)
@@ -663,8 +665,8 @@ def test_onset_return_types(ysr: tuple[npt.NDArray[np.float64], int]):
     assert oenv64.dtype == np.float64
 
     oenv_detrend = librosa.onset.onset_strength(y=y32, sr=sr, detrend=True)
-    assert_type(oenv_detrend, npt.NDArray[np.float64])
-    assert oenv_detrend.dtype == np.float64
+    assert_type(oenv_detrend, npt.NDArray[np.float32])
+    assert oenv_detrend.dtype == np.float32
 
     S_c64: npt.NDArray[np.complex64] = librosa.stft(y32)
     oenv_c64 = librosa.onset.onset_strength(S=S_c64, sr=sr)
