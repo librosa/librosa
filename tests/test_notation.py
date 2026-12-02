@@ -8,10 +8,14 @@ import os
 with contextlib.suppress(KeyError):
     os.environ.pop("LIBROSA_CACHE_DIR")
 
+from typing import assert_type
+
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 import librosa
+from librosa._typing import _Array1D
 
 
 def test_key_to_notes_badkey():
@@ -510,3 +514,12 @@ def test_hz_to_fjs_scalar():
     fjs = librosa.hz_to_fjs(110, fmin=55, unicode=False)
 
     assert fjs == "A"
+
+
+def test_notation_return_types():
+    deg = librosa.key_to_degrees("C:maj")
+    assert_type(deg, _Array1D[np.int_])
+    assert deg.dtype == np.int_
+
+    bad_deg: npt.NDArray[np.float64] = deg  # type: ignore[assignment]
+    assert bad_deg.dtype == np.int_

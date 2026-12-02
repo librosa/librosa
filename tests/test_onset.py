@@ -14,8 +14,10 @@ with suppress(KeyError):
 
 
 import itertools
+from typing import assert_type
 
 import numpy as np
+import numpy.typing as npt
 
 import librosa
 
@@ -469,7 +471,7 @@ def test_onset_strength_mode_validation(ysr):
 
     # Invalid mode string
     with pytest.raises(librosa.ParameterValueError):
-        librosa.onset.onset_strength(y=y, sr=sr, mode="invalid")  # type: ignore[arg-type]
+        librosa.onset.onset_strength(y=y, sr=sr, mode="invalid")  # type: ignore[call-overload]
 
     # max_size > 1 with complex mode
     with pytest.raises(librosa.ParameterValueError):
@@ -648,3 +650,104 @@ def test_onset_strength_detrend_float32_matches_float64(rng):
     oenv64 = librosa.onset.onset_strength(S=S, detrend=True)
     oenv32 = librosa.onset.onset_strength(S=S.astype(np.float32), detrend=True)
     np.testing.assert_allclose(oenv32, oenv64, rtol=1e-4, atol=1e-4 * np.abs(oenv64).max())
+def test_onset_return_types(ysr: tuple[npt.NDArray[np.float64], int]):
+    y64, sr = ysr
+    y32 = y64.astype(np.float32)
+
+    oenv32 = librosa.onset.onset_strength(y=y32, sr=sr)
+    assert_type(oenv32, npt.NDArray[np.float32])
+    assert oenv32.dtype == np.float32
+
+    oenv64 = librosa.onset.onset_strength(y=y64, sr=sr)
+    assert_type(oenv64, npt.NDArray[np.float64])
+    assert oenv64.dtype == np.float64
+
+    oenv_detrend = librosa.onset.onset_strength(y=y32, sr=sr, detrend=True)
+    assert_type(oenv_detrend, npt.NDArray[np.float64])
+    assert oenv_detrend.dtype == np.float64
+
+    S_c64: npt.NDArray[np.complex64] = librosa.stft(y32)
+    oenv_c64 = librosa.onset.onset_strength(S=S_c64, sr=sr)
+    assert_type(oenv_c64, npt.NDArray[np.float32])
+    assert oenv_c64.dtype == np.float32
+
+    S_c128: npt.NDArray[np.complex128] = librosa.stft(y64)
+    oenv_c128 = librosa.onset.onset_strength(S=S_c128, sr=sr)
+    assert_type(oenv_c128, npt.NDArray[np.float64])
+    assert oenv_c128.dtype == np.float64
+
+    oenv_multi32 = librosa.onset.onset_strength_multi(y=y32, sr=sr)
+    assert_type(oenv_multi32, npt.NDArray[np.float32])
+    assert oenv_multi32.dtype == np.float32
+
+    oenv_multi64 = librosa.onset.onset_strength_multi(y=y64, sr=sr)
+    assert_type(oenv_multi64, npt.NDArray[np.float64])
+    assert oenv_multi64.dtype == np.float64
+
+    onsets_frames = librosa.onset.onset_detect(y=y32, sr=sr)
+    assert_type(onsets_frames, npt.NDArray[np.int_])
+    assert onsets_frames.dtype == np.int_
+
+    onsets_samples = librosa.onset.onset_detect(y=y32, sr=sr, units="samples")
+    assert_type(onsets_samples, npt.NDArray[np.int_])
+    assert onsets_samples.dtype == np.int_
+
+    onsets_time = librosa.onset.onset_detect(y=y32, sr=sr, units="time")
+    assert_type(onsets_time, npt.NDArray[np.float64])
+    assert onsets_time.dtype == np.float64
+
+    onsets_dense = librosa.onset.onset_detect(y=y32, sr=sr, sparse=False)
+    assert_type(onsets_dense, npt.NDArray[np.bool])
+    assert onsets_dense.dtype == np.bool_
+
+    dynamic_sparse: bool = True
+    onsets_dynamic = librosa.onset.onset_detect(y=y32, sr=sr, sparse=dynamic_sparse)
+    assert_type(onsets_dynamic, np.ndarray)
+    assert onsets_dynamic.dtype == np.int_
+
+    backtracked = librosa.onset.onset_backtrack(onsets_frames, oenv32)
+    assert_type(backtracked, npt.NDArray[np.int_])
+    assert backtracked.dtype == np.int_
+
+    tempo_est, beats = librosa.beat.beat_track(onset_envelope=oenv32, sr=sr)
+    assert_type(tempo_est, float | npt.NDArray[np.float64])
+    assert_type(beats, npt.NDArray[np.int_])
+    assert beats.dtype == np.int_
+
+    pulse32 = librosa.beat.plp(onset_envelope=oenv32, sr=sr, win_length=64)
+    assert_type(pulse32, npt.NDArray[np.float32])
+    assert pulse32.dtype == np.float32
+
+    pulse64 = librosa.beat.plp(y=y64, sr=sr, win_length=64)
+    assert_type(pulse64, npt.NDArray[np.float64])
+    assert pulse64.dtype == np.float64
+
+    # Mixed-dtype precedence: onset_envelope / S strictly overrides y
+    pulse_mix64 = librosa.beat.plp(y=y32, onset_envelope=oenv64, sr=sr, win_length=64)
+    assert_type(pulse_mix64, npt.NDArray[np.float64])
+    assert pulse_mix64.dtype == np.float64
+
+    pulse_mix32 = librosa.beat.plp(y=y64, onset_envelope=oenv32, sr=sr, win_length=64)
+    assert_type(pulse_mix32, npt.NDArray[np.float32])
+    assert pulse_mix32.dtype == np.float32
+
+    S64: npt.NDArray[np.float64] = np.abs(S_c128)
+    oenv_mix64 = librosa.onset.onset_strength(y=y32, S=S64, sr=sr)
+    assert_type(oenv_mix64, npt.NDArray[np.float64])
+    assert oenv_mix64.dtype == np.float64
+
+    oenv_mix_cplx = librosa.onset.onset_strength(y=y32, S=S_c128, sr=sr)
+    assert_type(oenv_mix_cplx, npt.NDArray[np.float64])
+    assert oenv_mix_cplx.dtype == np.float64
+
+    S32: npt.NDArray[np.float32] = np.abs(S_c64)
+    oenv_sref = librosa.onset.onset_strength(S=S32, S_ref=S64, sr=sr)
+    assert_type(oenv_sref, np.ndarray)
+    assert oenv_sref.dtype == np.float64
+
+    oenv_dt64 = librosa.onset.onset_strength(y=y32, sr=sr, dtype=np.float64)
+    assert_type(oenv_dt64, np.ndarray)
+    assert oenv_dt64.dtype == np.float64
+
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.beat.plp()  # type: ignore[call-overload]

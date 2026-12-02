@@ -5,7 +5,7 @@ import contextlib
 
 # Disable cache
 import os
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, assert_type, cast
 
 with contextlib.suppress(KeyError):
     os.environ.pop("LIBROSA_CACHE_DIR")
@@ -13,11 +13,13 @@ with contextlib.suppress(KeyError):
 import warnings
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import scipy
 from scipy.spatial.distance import cdist, pdist, squareform
 
 import librosa
+from librosa._typing import _Array2D
 
 if TYPE_CHECKING:
     from types import EllipsisType
@@ -890,6 +892,13 @@ def test_path_enhance_badratio(R_input):
         librosa.segment.path_enhance(R_input, n=5, min_ratio=3, max_ratio=2)
 
 
+def test_path_enhance_rejects_output(R_input):
+    with pytest.raises(librosa.ParameterTypeError, match="output"):
+        librosa.segment.path_enhance(R_input, 5, output=np.float64)
+    with pytest.raises(librosa.ParameterTypeError, match="output"):
+        librosa.segment.path_enhance(R_input, 5, output=np.empty_like(R_input))
+
+
 def test_path_enhance_multi(rng):
 
     R = rng.standard_normal(size=(2, 100, 100))
@@ -971,7 +980,7 @@ def test_diagonal_convolve_sparse_raises():
     K = np.ones((5, 5))
 
     with pytest.raises(librosa.ParameterTypeError):
-        librosa.segment.diagonal_convolve(R_sparse, K)  # type: ignore[arg-type]
+        librosa.segment.diagonal_convolve(R_sparse, K)  # type: ignore[call-overload]
 
 
 def test_diagonal_convolve_bad_inputs():
@@ -993,7 +1002,7 @@ def test_diagonal_convolve_bad_inputs():
         librosa.segment.diagonal_convolve(
             R,
             np.ones((3, 3)),
-            mode="invalid",  # type: ignore[arg-type]
+            mode="invalid",  # type: ignore[call-overload]
         )
 
 
@@ -1112,8 +1121,74 @@ def test_recurrence_novelty_exclude_kernel_types():
     nov_list = librosa.segment.recurrence_novelty(
         R,
         n=5,
-        kernel=[[1, -1], [-1, 1]],  # type: ignore[arg-type]
+        kernel=[[1, -1], [-1, 1]],  # type: ignore[call-overload]
         exclude=True,
     )
     assert np.all(nov_list[:2] == 0.0)
     assert np.all(nov_list[-2:] == 0.0)
+
+
+def test_segment_return_types(rng):
+    F32 = rng.standard_normal((8, 12)).astype(np.float32)
+    R32 = np.eye(12, dtype=np.float32)
+    R64 = np.eye(12, dtype=np.float64)
+    R16 = R32.astype(np.float16)
+    arr_any: np.ndarray = R32
+
+    cs_conn = librosa.segment.cross_similarity(F32, F32)
+    cs_dist = librosa.segment.cross_similarity(F32, F32, mode="distance")
+    cs_sp = librosa.segment.cross_similarity(F32, F32, sparse=True)
+    assert_type(cs_conn, _Array2D[np.bool])
+    assert_type(cs_dist, np.ndarray)
+    assert_type(cs_sp, scipy.sparse.csc_array)
+    assert cs_conn.dtype == np.bool_
+    assert cs_dist.dtype == np.float64
+
+    rm_conn = librosa.segment.recurrence_matrix(F32)
+    rm_aff = librosa.segment.recurrence_matrix(F32, mode="affinity")
+    rm_sp = librosa.segment.recurrence_matrix(F32, sparse=True)
+    assert_type(rm_conn, _Array2D[np.bool])
+    assert_type(rm_aff, np.ndarray)
+    assert_type(rm_sp, scipy.sparse.csc_array)
+
+    pe32 = librosa.segment.path_enhance(R32, 5)
+    pe_any = librosa.segment.path_enhance(arr_any, 5)
+    assert_type(pe32, npt.NDArray[np.float32])
+    assert_type(pe_any, np.ndarray)
+    assert pe32.dtype == np.float32
+
+    dc32 = librosa.segment.diagonal_convolve(R32, np.ones(3, dtype=np.float32))
+    dc64 = librosa.segment.diagonal_convolve(R64, np.ones(3, dtype=np.float64))
+    dc_mix = librosa.segment.diagonal_convolve(R32, np.ones(3, dtype=np.float64))
+    dc_inl64 = librosa.segment.diagonal_convolve(np.ones((12, 12), dtype=np.float64), np.ones(3, dtype=np.float32))
+    dc_inl16 = librosa.segment.diagonal_convolve(np.ones((12, 12), dtype=np.float16), np.ones(3, dtype=np.float16))
+    assert_type(dc32, npt.NDArray[np.float32])
+    assert_type(dc64, npt.NDArray[np.float64])
+    assert_type(dc_mix, np.ndarray)
+    assert_type(dc_inl64, npt.NDArray[np.float64])
+    assert_type(dc_inl16, np.ndarray)
+    assert dc32.dtype == np.float32
+    assert dc64.dtype == np.float64
+    assert dc_mix.dtype == np.float64
+    assert dc_inl64.dtype == np.float64
+    assert dc_inl16.dtype == np.float16
+
+    rn32 = librosa.segment.recurrence_novelty(R32, n=5)
+    rn16 = librosa.segment.recurrence_novelty(R16, n=5)
+    rn64 = librosa.segment.recurrence_novelty(R64, n=5)
+    rn_bool = librosa.segment.recurrence_novelty(rm_conn, n=5)
+    rn_k = librosa.segment.recurrence_novelty(R32, kernel=np.ones(5, dtype=np.float64))
+    assert_type(rn32, npt.NDArray[np.float32])
+    assert_type(rn16, npt.NDArray[np.float32])
+    assert_type(rn64, npt.NDArray[np.float64])
+    assert_type(rn_bool, npt.NDArray[np.float32])
+    assert_type(rn_k, np.ndarray)
+    assert rn32.dtype == np.float32
+    assert rn16.dtype == np.float32
+    assert rn64.dtype == np.float64
+    assert rn_bool.dtype == np.float32
+
+    bad_pe: npt.NDArray[np.float64] = pe32  # type: ignore[assignment]
+    bad_rn: npt.NDArray[np.float64] = rn32  # type: ignore[assignment]
+    assert bad_pe.dtype == np.float32
+    assert bad_rn.dtype == np.float32

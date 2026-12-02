@@ -13,7 +13,10 @@ with contextlib.suppress(KeyError):
     os.environ.pop("LIBROSA_CACHE_DIR")
 
 
+from typing import assert_type
+
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 import librosa
@@ -992,3 +995,82 @@ def test_pseudo_cqt_fmin_over(y_cqt):
 )
 def test_num_two_factors(x, expected):
     assert librosa.core.constantq.__num_two_factors(x) == expected
+
+
+def test_constantq_return_types():
+    sr = 22050
+    y32 = np.sin(2 * np.pi * 440 * np.arange(sr) / sr).astype(np.float32)
+    y64 = y32.astype(np.float64)
+    y16 = y32.astype(np.float16)
+
+    C32 = librosa.cqt(y32, sr=sr)
+    C64 = librosa.cqt(y64, sr=sr)
+    C16 = librosa.cqt(y16, sr=sr, res_type="scipy")
+    C_128 = librosa.cqt(y32, sr=sr, dtype=np.complex128)
+    C_str = librosa.cqt(y32, sr=sr, dtype="complex128")
+    assert_type(C32, npt.NDArray[np.complex64])
+    assert_type(C64, npt.NDArray[np.complex128])
+    assert_type(C16, npt.NDArray[np.complex64])
+    assert_type(C_128, npt.NDArray[np.complex128])
+    assert_type(C_str, np.ndarray)
+    assert C32.dtype == np.complex64
+    assert C64.dtype == np.complex128
+    assert C16.dtype == np.complex64
+    assert C_128.dtype == np.complex128
+    assert C_str.dtype == np.complex128
+
+    V32 = librosa.vqt(y32, sr=sr)
+    V64 = librosa.vqt(y64, sr=sr)
+    V_128 = librosa.vqt(y32, sr=sr, dtype=np.complex128)
+    assert_type(V32, npt.NDArray[np.complex64])
+    assert_type(V64, npt.NDArray[np.complex128])
+    assert_type(V_128, npt.NDArray[np.complex128])
+    assert V32.dtype == np.complex64
+    assert V64.dtype == np.complex128
+
+    with pytest.warns(FutureWarning, match="hybrid_cqt"):
+        H32 = librosa.hybrid_cqt(y32, sr=sr)
+        H64 = librosa.hybrid_cqt(y64, sr=sr)
+        H_c128 = librosa.hybrid_cqt(y32, sr=sr, dtype=np.complex128)
+        H16 = librosa.hybrid_cqt(y16, sr=sr, res_type="scipy")
+    assert_type(H32, np.ndarray)
+    assert_type(H64, np.ndarray)
+    assert_type(H_c128, np.ndarray)
+    assert_type(H16, np.ndarray)
+    assert H32.dtype == np.float32
+    assert H64.dtype == np.float64
+    assert H_c128.dtype == np.float64
+    assert H16.dtype == np.float32
+
+    with pytest.warns(FutureWarning, match="pseudo_cqt"):
+        P32 = librosa.pseudo_cqt(y32, sr=sr)
+        P64 = librosa.pseudo_cqt(y64, sr=sr)
+        P_c128 = librosa.pseudo_cqt(y32, sr=sr, dtype=np.complex128)
+        P16 = librosa.pseudo_cqt(y16, sr=sr)
+    assert_type(P32, np.ndarray)
+    assert_type(P64, np.ndarray)
+    assert_type(P_c128, np.ndarray)
+    assert_type(P16, np.ndarray)
+    assert P32.dtype == np.float32
+    assert P64.dtype == np.float64
+    assert P_c128.dtype == np.float64
+    assert P16.dtype == np.float32
+
+    ic_def = librosa.icqt(C32, sr=sr)
+    ic_f32 = librosa.icqt(C32, sr=sr, dtype=np.float32)
+    assert_type(ic_def, npt.NDArray[np.float64])
+    assert_type(ic_f32, npt.NDArray[np.float32])
+    assert ic_def.dtype == np.float64
+    assert ic_f32.dtype == np.float32
+
+    gl_def = librosa.griffinlim_cqt(np.abs(C32), sr=sr, n_iter=2)
+    gl_f32 = librosa.griffinlim_cqt(np.abs(C32), sr=sr, n_iter=2, dtype=np.float32)
+    assert_type(gl_def, npt.NDArray[np.float64])
+    assert_type(gl_f32, npt.NDArray[np.float32])
+    assert gl_def.dtype == np.float64
+    assert gl_f32.dtype == np.float32
+
+    bad_cqt: npt.NDArray[np.complex128] = C32  # type: ignore[assignment]
+    bad_icqt: npt.NDArray[np.float32] = ic_def  # type: ignore[assignment]
+    assert bad_cqt.dtype == np.complex64
+    assert bad_icqt.dtype == np.float64

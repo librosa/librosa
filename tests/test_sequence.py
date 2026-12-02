@@ -1,6 +1,9 @@
 #!/usr/bin/env python
 
+from typing import Any, assert_type
+
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 import librosa
@@ -870,3 +873,53 @@ def test_dtw_3d_consistency(rng):
     D_2d, wp_2d = librosa.sequence.dtw(X.reshape(-1, 12), Y.reshape(-1, 15), metric="euclidean")
     assert np.allclose(D_3d, D_2d)
     assert np.array_equal(wp_3d, wp_2d)
+
+
+def test_rqa_return_types():
+    sim32 = np.eye(4, dtype=np.float32)
+    score32, path32 = librosa.sequence.rqa(sim32, backtrack=True)
+    assert_type(score32, np.ndarray[tuple[int, int], np.dtype[np.float32]])
+    assert_type(path32, np.ndarray[tuple[int, int], np.dtype[np.uint]])
+    assert score32.dtype == np.float32
+    assert path32.dtype == np.uint
+
+    score_only32 = librosa.sequence.rqa(sim32, backtrack=False)
+    assert_type(score_only32, np.ndarray[tuple[int, int], np.dtype[np.float32]])
+    assert score_only32.dtype == np.float32
+
+    dyn_bt: bool = True
+    res_dyn = librosa.sequence.rqa(sim32, backtrack=dyn_bt)
+    assert_type(
+        res_dyn,
+        np.ndarray[tuple[int, int], np.dtype[np.float32]]
+        | tuple[np.ndarray[tuple[int, int], np.dtype[np.float32]], np.ndarray[tuple[int, int], np.dtype[np.uint]]],
+    )
+
+    bad_score: np.ndarray[tuple[int, int], np.dtype[np.float64]] = score32  # type: ignore[assignment]
+    assert bad_score.dtype == np.float32
+
+    sim_i32 = np.eye(4, dtype=np.int32)
+    score_i32, path_i32 = librosa.sequence.rqa(sim_i32, backtrack=True)
+    assert_type(score_i32, np.ndarray[tuple[int, int], np.dtype[np.int32]])
+    assert_type(path_i32, np.ndarray[tuple[int, int], np.dtype[np.uint]])
+    assert score_i32.dtype == np.int32
+    assert path_i32.dtype == np.uint
+
+    sim_bool: npt.NDArray[np.bool] = np.eye(4, dtype=bool)
+    score_bool = librosa.sequence.rqa(sim_bool, backtrack=False)
+    assert_type(score_bool, np.ndarray[tuple[int, int], np.dtype[np.bool]])
+    assert score_bool.dtype == np.bool_
+
+    def _check_untyped(sim_any: np.ndarray) -> None:
+        s_any, p_any = librosa.sequence.rqa(sim_any)
+        assert_type(s_any, np.ndarray[tuple[int, int], np.dtype[Any]])
+        assert_type(p_any, np.ndarray[tuple[int, int], np.dtype[np.uint]])
+        assert s_any.dtype == sim_any.dtype
+
+    _check_untyped(sim32)
+
+    # Exercise np.integer start conversion in Numba-jitted __dtw_backtracking
+    steps = np.zeros((4, 4), dtype=np.int_)
+    wp = librosa.sequence.dtw_backtracking(steps, subseq=True, start=np.int64(2))
+    assert_type(wp, np.ndarray[tuple[int, int], np.dtype[np.int_]])
+    assert wp.dtype == np.int_

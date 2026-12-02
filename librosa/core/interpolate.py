@@ -1,17 +1,25 @@
 #!/usr/bin/env python
 """Interpolation along time and frequency axes."""
 
+from __future__ import annotations
+
 import warnings
-from typing import Literal
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
-from .._typing import _InterpKind
 from ..exceptions import ParameterShapeError
 from ..util._interp import _interp1d
 from ..util.deprecation import _warn_interp_kind
 from ..util.utils import is_unique
 from .convert import times_like
+
+if TYPE_CHECKING:
+    from typing import Literal
+
+    from numpy.typing import NDArray
+
+    from .._typing import _InterpKind
 
 __all__ = ["interp_time", "interp_frequency"]
 
@@ -95,10 +103,11 @@ def _interp_slice(
     res : np.ndarray
         Interpolated values at target coordinates.
     """
+    out_dtype = v.dtype if np.issubdtype(v.dtype, np.inexact) else np.dtype(np.float64)
     idx = np.isfinite(c) & np.isfinite(v)
     if np.count_nonzero(idx) < 1:
         fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
-        return np.full(len(t), fill, dtype=v.dtype)
+        return np.full(len(t), fill, dtype=out_dtype)
 
     c_clean = c[idx]
     v_clean = v[idx]
@@ -108,8 +117,8 @@ def _interp_slice(
         c_clean, inv, counts = np.unique(c_clean, return_inverse=True, return_counts=True)
         if len(c_clean) < 2:
             fill = v_clean[0] if len(c_clean) == 1 else (fill_value if isinstance(fill_value, (int, float)) else 0.0)
-            return np.full(len(t), fill, dtype=v.dtype)
-        v_clean = np.bincount(inv, weights=v_clean) / counts
+            return np.full(len(t), fill, dtype=out_dtype)
+        v_clean = (np.bincount(inv, weights=v_clean) / counts).astype(out_dtype, copy=False)
         assume_sorted = True
 
     fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
@@ -126,7 +135,7 @@ def _interp_slice(
                 kind=kind,
             )
     except (ValueError, FloatingPointError):
-        return np.full(len(t), fill, dtype=v.dtype)
+        return np.full(len(t), fill, dtype=out_dtype)
 
     return np.asarray(np.nan_to_num(res, copy=False, nan=fill))
 
@@ -276,6 +285,45 @@ def _interp_axis(
     return np.swapaxes(res_s, norm_ax, -1)
 
 
+@overload
+def interp_time[ScalarT: np.inexact](
+    x: NDArray[ScalarT],
+    *,
+    target_times: np.ndarray,
+    times: np.ndarray | None = ...,
+    sr: float = ...,
+    hop_length: int = ...,
+    kind: _InterpKind = ...,
+    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
+    axis: int = ...,
+    assume_sorted: bool = ...,
+) -> NDArray[ScalarT]: ...
+@overload
+def interp_time(
+    x: NDArray[np.integer],
+    *,
+    target_times: np.ndarray,
+    times: np.ndarray | None = ...,
+    sr: float = ...,
+    hop_length: int = ...,
+    kind: _InterpKind = ...,
+    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
+    axis: int = ...,
+    assume_sorted: bool = ...,
+) -> NDArray[np.float64]: ...
+@overload
+def interp_time(
+    x: np.ndarray,
+    *,
+    target_times: np.ndarray,
+    times: np.ndarray | None = ...,
+    sr: float = ...,
+    hop_length: int = ...,
+    kind: _InterpKind = ...,
+    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
+    axis: int = ...,
+    assume_sorted: bool = ...,
+) -> np.ndarray: ...
 def interp_time(
     x: np.ndarray,
     *,
@@ -382,6 +430,39 @@ def interp_time(
     )
 
 
+@overload
+def interp_frequency[ScalarT: np.inexact](
+    x: NDArray[ScalarT],
+    *,
+    target_freqs: np.ndarray,
+    freqs: np.ndarray,
+    kind: _InterpKind = ...,
+    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
+    axis: int = ...,
+    assume_sorted: bool = ...,
+) -> NDArray[ScalarT]: ...
+@overload
+def interp_frequency(
+    x: NDArray[np.integer],
+    *,
+    target_freqs: np.ndarray,
+    freqs: np.ndarray,
+    kind: _InterpKind = ...,
+    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
+    axis: int = ...,
+    assume_sorted: bool = ...,
+) -> NDArray[np.float64]: ...
+@overload
+def interp_frequency(
+    x: np.ndarray,
+    *,
+    target_freqs: np.ndarray,
+    freqs: np.ndarray,
+    kind: _InterpKind = ...,
+    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
+    axis: int = ...,
+    assume_sorted: bool = ...,
+) -> np.ndarray: ...
 def interp_frequency(
     x: np.ndarray,
     *,

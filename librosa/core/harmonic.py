@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
@@ -16,19 +16,58 @@ from .interpolate import _validate_coords, interp_frequency
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from numpy.typing import ArrayLike
+    from numpy.typing import ArrayLike, NDArray
 
     from .._typing import _InterpKind
 
 __all__ = ["salience", "interp_harmonics", "f0_harmonics"]
 
 
+@overload
+def salience[ScalarT: np.inexact](
+    S: NDArray[ScalarT],
+    *,
+    freqs: np.ndarray,
+    harmonics: Sequence[float] | np.ndarray,
+    weights: ArrayLike | None = ...,
+    aggregate: None = ...,
+    filter_peaks: bool = ...,
+    fill_value: float = ...,
+    kind: _InterpKind = ...,
+    axis: int = ...,
+) -> NDArray[ScalarT]: ...
+@overload
+def salience(
+    S: NDArray[np.integer],
+    *,
+    freqs: np.ndarray,
+    harmonics: Sequence[float] | np.ndarray,
+    weights: ArrayLike | None = ...,
+    aggregate: None = ...,
+    filter_peaks: bool = ...,
+    fill_value: float = ...,
+    kind: _InterpKind = ...,
+    axis: int = ...,
+) -> NDArray[np.float64]: ...
+@overload
+def salience(
+    S: np.ndarray,
+    *,
+    freqs: np.ndarray,
+    harmonics: Sequence[float] | np.ndarray,
+    weights: ArrayLike | None = ...,
+    aggregate: Callable | None = ...,
+    filter_peaks: bool = ...,
+    fill_value: float = ...,
+    kind: _InterpKind = ...,
+    axis: int = ...,
+) -> np.ndarray: ...
 @cache(level=30)
 def salience(
     S: np.ndarray,
     *,
     freqs: np.ndarray,
-    harmonics: Sequence[float],
+    harmonics: Sequence[float] | np.ndarray,
     weights: ArrayLike | None = None,
     aggregate: Callable | None = None,
     filter_peaks: bool = True,
@@ -131,12 +170,13 @@ def salience(
     if aggregate is None:
         aggregate = np.average
 
-    if weights is None:
-        weights = np.ones((len(harmonics),))
-    else:
-        weights = np.array(weights, dtype=float)
-
     S_harm = interp_harmonics(S, freqs=freqs, harmonics=harmonics, kind=kind, axis=axis)
+
+    weights_dtype = S_harm.real.dtype
+    if weights is None:
+        weights = np.ones((len(harmonics),), dtype=weights_dtype)
+    else:
+        weights = np.array(weights, dtype=weights_dtype)
 
     S_sal: np.ndarray
     if aggregate is np.average:
@@ -148,8 +188,8 @@ def salience(
         import scipy.signal
 
         S_peaks = scipy.signal.argrelmax(S, axis=axis)
-        S_out = np.empty(S.shape)
-        S_out.fill(fill_value)
+        out_dtype = S_sal.dtype if np.issubdtype(S_sal.dtype, np.inexact) else np.result_type(S_sal.dtype, fill_value)
+        S_out = np.full(S_sal.shape, fill_value, dtype=out_dtype)
         S_out[S_peaks] = S_sal[S_peaks]
 
         S_sal = S_out
@@ -157,6 +197,36 @@ def salience(
     return S_sal
 
 
+@overload
+def interp_harmonics[ScalarT: np.inexact](
+    x: NDArray[ScalarT],
+    *,
+    freqs: np.ndarray,
+    harmonics: ArrayLike,
+    kind: _InterpKind = ...,
+    fill_value: float = ...,
+    axis: int = ...,
+) -> NDArray[ScalarT]: ...
+@overload
+def interp_harmonics(
+    x: NDArray[np.integer],
+    *,
+    freqs: np.ndarray,
+    harmonics: ArrayLike,
+    kind: _InterpKind = ...,
+    fill_value: float = ...,
+    axis: int = ...,
+) -> NDArray[np.float64]: ...
+@overload
+def interp_harmonics(
+    x: np.ndarray,
+    *,
+    freqs: np.ndarray,
+    harmonics: ArrayLike,
+    kind: _InterpKind = ...,
+    fill_value: float = ...,
+    axis: int = ...,
+) -> np.ndarray: ...
 @cache(level=30)
 def interp_harmonics(
     x: np.ndarray,
@@ -317,6 +387,39 @@ def interp_harmonics(
         raise ParameterShapeError(f"freqs.shape={freqs.shape} is incompatible with input shape={x.shape}")
 
 
+@overload
+def f0_harmonics[ScalarT: np.inexact](
+    x: NDArray[ScalarT],
+    *,
+    f0: np.ndarray,
+    freqs: np.ndarray,
+    harmonics: ArrayLike,
+    kind: _InterpKind = ...,
+    fill_value: float = ...,
+    axis: int = ...,
+) -> NDArray[ScalarT]: ...
+@overload
+def f0_harmonics(
+    x: NDArray[np.integer],
+    *,
+    f0: np.ndarray,
+    freqs: np.ndarray,
+    harmonics: ArrayLike,
+    kind: _InterpKind = ...,
+    fill_value: float = ...,
+    axis: int = ...,
+) -> NDArray[np.float64]: ...
+@overload
+def f0_harmonics(
+    x: np.ndarray,
+    *,
+    f0: np.ndarray,
+    freqs: np.ndarray,
+    harmonics: ArrayLike,
+    kind: _InterpKind = ...,
+    fill_value: float = ...,
+    axis: int = ...,
+) -> np.ndarray: ...
 def f0_harmonics(
     x: np.ndarray,
     *,

@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_type
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import scipy.interpolate
 
@@ -301,7 +302,8 @@ def test_internal_interp1d_dtypes_and_edge_cases(dtype, kind):
 
     ref = scipy.interpolate.interp1d(x, y, kind=kind, bounds_error=False, fill_value=0.0)(x_new)
     got = _interp1d(x, y, x_new, axis=0, kind=kind, bounds_error=False, fill_value=0.0)
-    assert got.dtype == ref.dtype
+    expected_dtype = dtype if np.issubdtype(dtype, np.inexact) else np.float64
+    assert got.dtype == expected_dtype
     assert np.allclose(got, ref, rtol=1e-5, atol=1e-5, equal_nan=True)
 
 
@@ -642,14 +644,14 @@ def test_internal_interp1d_scipy_parity_gaps(rng):
         ref_sp_nan = scipy.interpolate.interp1d(x_nu, y_nu, kind=k, bounds_error=False, fill_value=0.0)(xq_sp_nan)
         assert np.allclose(got_sp_nan, ref_sp_nan, equal_nan=True)
 
-    # 4. Integer source coords with float32 y and x_new (phase_vocoder pattern)
+    # 4. Integer source coords with float32 y and x_new preserve float32 consistently
     x_int = np.arange(5)
     xq_in = np.array([0.5, 1.5, 2.5], dtype=np.float32)
     int_kinds: tuple[_InterpKind, ...] = ("linear", "nearest", "cubic")
     for k in int_kinds:
         got_int = _interp1d(x_int, y_f32, xq_in, kind=k)
         ref_int = scipy.interpolate.interp1d(x_int, y_f32, kind=k)(xq_in)
-        assert got_int.dtype == ref_int.dtype
+        assert got_int.dtype == np.float32
         assert np.allclose(got_int, ref_int)
 
     # 5. bounds_error=True above x[-1] and deprecated copy=True passthrough
@@ -702,3 +704,80 @@ def test_internal_interp1d_scipy_parity_gaps(rng):
     got_ext = _interp1d(x_int_d, y_int_d, xq_int_d, kind="linear", fill_value="extrapolate")
     got_num = _interp1d(x_int_d, y_int_d, xq_int_d, kind="linear", bounds_error=False, fill_value=-1.0)
     assert np.allclose(got_ext[in_bounds], got_num[in_bounds])
+
+
+def test_interp_dtype_preservation():
+    sr = 22050
+    t_out = np.linspace(0.0, 0.05, 5)
+    t_in = np.linspace(0.0, 0.05, 8)
+    freqs_in = librosa.fft_frequencies(sr=sr, n_fft=16)
+    freqs_out = freqs_in[::2]
+
+    kinds: tuple[_InterpKind, ...] = ("linear", "nearest", "cubic")
+    for dtype, expected in (
+        (np.float32, np.float32),
+        (np.float64, np.float64),
+        (np.complex64, np.complex64),
+        (np.complex128, np.complex128),
+        (np.int32, np.float64),
+    ):
+        x = np.arange(len(freqs_in) * len(t_in), dtype=dtype).reshape(len(freqs_in), len(t_in))
+        for k in kinds:
+            assert librosa.interp_time(x, target_times=t_out, sr=sr, kind=k).dtype == expected
+            assert librosa.interp_time(x, target_times=t_out, times=t_in, kind=k).dtype == expected
+            assert librosa.interp_frequency(x, target_freqs=freqs_out, freqs=freqs_in, kind=k).dtype == expected
+
+
+def test_interpolate_return_types():
+    sr = 22050
+    S32, _ = librosa.magphase(librosa.stft(np.ones(2048, dtype=np.float32), n_fft=512))
+    S64 = S32.astype(np.float64)
+    D64 = S64.astype(np.complex128)
+    t32 = np.linspace(0, 0.05, 5, dtype=np.float32)
+    t_in32 = np.linspace(0, 0.05, S32.shape[1], dtype=np.float32)
+    freqs32 = librosa.fft_frequencies(sr=sr, n_fft=512).astype(np.float32)
+    freqs64 = librosa.fft_frequencies(sr=sr, n_fft=512)
+    arr_any: np.ndarray = S32
+
+    it_imp32 = librosa.interp_time(S32, target_times=t32, sr=sr)
+    it_imp_c64 = librosa.interp_time(S32.astype(np.complex64), target_times=t32, sr=sr)
+    it_imp_ld = librosa.interp_time(S32.astype(np.longdouble), target_times=t32, sr=sr)
+    it_imp_i32 = librosa.interp_time(S32.astype(np.int32), target_times=t32, sr=sr)
+    it_exp32 = librosa.interp_time(S32, target_times=t32, times=t_in32)
+    it_exp64 = librosa.interp_time(S64, target_times=t32, times=t_in32)
+    it_exp_c128 = librosa.interp_time(D64, target_times=t32, times=t_in32)
+    it_any = librosa.interp_time(arr_any, target_times=t32, times=t_in32)
+    assert_type(it_imp32, npt.NDArray[np.float32])
+    assert_type(it_imp_c64, npt.NDArray[np.complex64])
+    assert_type(it_imp_ld, npt.NDArray[np.longdouble])
+    assert_type(it_imp_i32, npt.NDArray[np.float64])
+    assert_type(it_exp32, npt.NDArray[np.float32])
+    assert_type(it_exp64, npt.NDArray[np.float64])
+    assert_type(it_exp_c128, npt.NDArray[np.complex128])
+    it_any_chk: np.ndarray = it_any
+    assert it_any_chk.dtype == np.float32
+    assert it_imp32.dtype == np.float32
+    assert it_imp_c64.dtype == np.complex64
+    assert it_imp_ld.dtype == np.longdouble
+    assert it_imp_i32.dtype == np.float64
+    assert it_exp32.dtype == np.float32
+    assert it_exp64.dtype == np.float64
+
+    if_32 = librosa.interp_frequency(S32, target_freqs=freqs32[:10], freqs=freqs32)
+    if_64 = librosa.interp_frequency(S64, target_freqs=freqs64[:10], freqs=freqs64)
+    if_c128 = librosa.interp_frequency(D64, target_freqs=freqs64[:10], freqs=freqs64)
+    if_i32 = librosa.interp_frequency(S32.astype(np.int32), target_freqs=freqs32[:10], freqs=freqs32)
+    if_any = librosa.interp_frequency(arr_any, target_freqs=freqs32[:10], freqs=freqs32)
+    assert_type(if_32, npt.NDArray[np.float32])
+    assert_type(if_64, npt.NDArray[np.float64])
+    assert_type(if_c128, npt.NDArray[np.complex128])
+    assert_type(if_i32, npt.NDArray[np.float64])
+    if_any_chk: np.ndarray = if_any
+    assert if_any_chk.dtype == np.float32
+    assert if_32.dtype == np.float32
+    assert if_64.dtype == np.float64
+    assert if_c128.dtype == np.complex128
+    assert if_i32.dtype == np.float64
+
+    bad_it: npt.NDArray[np.float64] = it_imp32  # type: ignore[assignment]
+    assert bad_it.dtype == np.float32

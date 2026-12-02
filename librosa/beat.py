@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Literal, overload
 
 import numba
 import numpy as np
@@ -19,67 +19,74 @@ from .util.exceptions import (
 )
 
 if TYPE_CHECKING:
-    from typing import TypeVar
-
     import numpy.typing as npt
     import scipy.stats
 
-    from ._typing import _Array1D
-
-    type _BpmLike = float | np.floating[Any] | np.integer[Any] | npt.NDArray[np.floating[Any]]
-
-    # Python 3.13 adds support for type parameter defaults (PEP 696).
-    _SparseBpmT = TypeVar("_SparseBpmT", bound=_BpmLike, default=float | npt.NDArray[np.float64])
-    _DenseBpmT = TypeVar("_DenseBpmT", bound=_BpmLike, default=npt.NDArray[np.float64])
+    type _BpmLike = float | np.floating | np.integer | npt.NDArray[np.floating]
 
 __all__ = ["beat_track", "plp"]
 
 
 @overload  # units="frames" | "samples", sparse=True (default)
-def beat_track(
+def beat_track[BpmT: _BpmLike = float | npt.NDArray[np.float64]](
     *,
-    y: npt.NDArray[np.floating[Any]] | None = None,
+    y: npt.NDArray[np.floating] | None = None,
     sr: float = 22050,
-    onset_envelope: npt.NDArray[np.floating[Any]] | None = None,
+    onset_envelope: npt.NDArray[np.floating] | None = None,
     hop_length: int = 512,
     start_bpm: float = 120.0,
     tightness: float = 100,
     trim: bool = True,
-    bpm: _SparseBpmT | None = None,
+    bpm: BpmT | None = None,
     prior: scipy.stats.rv_continuous | None = None,
     units: Literal["frames", "samples"] = "frames",
     sparse: Literal[True] = True,
-) -> tuple[_SparseBpmT, npt.NDArray[np.int_]]: ...
+) -> tuple[BpmT, npt.NDArray[np.int_]]: ...
 @overload  # units="time", sparse=True (default)
-def beat_track(
+def beat_track[BpmT: _BpmLike = float | npt.NDArray[np.float64]](
     *,
-    y: npt.NDArray[np.floating[Any]] | None = None,
+    y: npt.NDArray[np.floating] | None = None,
     sr: float = 22050,
-    onset_envelope: npt.NDArray[np.floating[Any]] | None = None,
+    onset_envelope: npt.NDArray[np.floating] | None = None,
     hop_length: int = 512,
     start_bpm: float = 120.0,
     tightness: float = 100,
     trim: bool = True,
-    bpm: _SparseBpmT | None = None,
+    bpm: BpmT | None = None,
     prior: scipy.stats.rv_continuous | None = None,
     units: Literal["time"],
     sparse: Literal[True] = True,
-) -> tuple[_SparseBpmT, npt.NDArray[np.float64]]: ...
+) -> tuple[BpmT, npt.NDArray[np.float64]]: ...
 @overload  # sparse=False
-def beat_track(
+def beat_track[BpmT: _BpmLike = npt.NDArray[np.float64]](
     *,
-    y: npt.NDArray[np.floating[Any]] | None = None,
+    y: npt.NDArray[np.floating] | None = None,
     sr: float = 22050,
-    onset_envelope: npt.NDArray[np.floating[Any]] | None = None,
+    onset_envelope: npt.NDArray[np.floating] | None = None,
     hop_length: int = 512,
     start_bpm: float = 120.0,
     tightness: float = 100,
     trim: bool = True,
-    bpm: _DenseBpmT | None = None,
+    bpm: BpmT | None = None,
     prior: scipy.stats.rv_continuous | None = None,
     units: Literal["frames", "samples", "time"] = "frames",
     sparse: Literal[False],
-) -> tuple[_DenseBpmT, npt.NDArray[np.bool]]: ...
+) -> tuple[BpmT, npt.NDArray[np.bool]]: ...
+@overload  # gradual fallback for dynamic sparse/units/bpm
+def beat_track(
+    *,
+    y: npt.NDArray[np.floating] | None = None,
+    sr: float = 22050,
+    onset_envelope: npt.NDArray[np.floating] | None = None,
+    hop_length: int = 512,
+    start_bpm: float = 120.0,
+    tightness: float = 100,
+    trim: bool = True,
+    bpm: _BpmLike | None = None,
+    prior: scipy.stats.rv_continuous | None = None,
+    units: str = "frames",
+    sparse: bool = True,
+) -> tuple[float | np.floating | np.integer | np.ndarray, np.ndarray]: ...
 @cache(level=30)
 def beat_track(
     *,
@@ -94,7 +101,7 @@ def beat_track(
     prior: scipy.stats.rv_continuous | None = None,
     units: str = "frames",
     sparse: bool = True,
-) -> tuple[float | np.floating[Any] | np.integer[Any] | np.ndarray, np.ndarray]:
+) -> tuple[float | np.floating | np.integer | np.ndarray, np.ndarray]:
     r"""Dynamic programming beat tracker.
 
     Beats are detected in three stages, following the method of [#]_:
@@ -318,18 +325,42 @@ def beat_track(
     return (bpm, beats)
 
 
-@cache(level=30)
-def plp[FloatT: np.floating[Any]](
+@overload
+def plp[FloatT: np.floating](
     *,
-    y: npt.NDArray[FloatT] | None = None,
+    y: np.ndarray | None = None,
     sr: float = 22050,
-    onset_envelope: npt.NDArray[FloatT] | None = None,
+    onset_envelope: npt.NDArray[FloatT],
     hop_length: int = 512,
     win_length: int = 384,
     tempo_min: float | None = 30,
     tempo_max: float | None = 300,
     prior: scipy.stats.rv_continuous | None = None,
-) -> npt.NDArray[FloatT]:
+) -> npt.NDArray[FloatT]: ...
+@overload
+def plp[FloatT: np.floating](
+    *,
+    y: npt.NDArray[FloatT],
+    sr: float = 22050,
+    onset_envelope: None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    tempo_min: float | None = 30,
+    tempo_max: float | None = 300,
+    prior: scipy.stats.rv_continuous | None = None,
+) -> npt.NDArray[FloatT]: ...
+@cache(level=30)
+def plp(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    tempo_min: float | None = 30,
+    tempo_max: float | None = 300,
+    prior: scipy.stats.rv_continuous | None = None,
+) -> np.ndarray:
     """Predominant local pulse (PLP) estimation. [#]_
 
     The PLP method analyzes the onset strength envelope in the frequency domain
@@ -521,7 +552,7 @@ def plp[FloatT: np.floating[Any]](
 
 def __beat_tracker(
     onset_envelope: np.ndarray, bpm: np.ndarray, frame_rate: float, tightness: float, trim: bool
-) -> _Array1D[np.bool]:
+) -> npt.NDArray[np.bool]:
     """Track beats in an onset strength envelope.
 
     Parameters

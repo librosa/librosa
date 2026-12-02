@@ -131,41 +131,21 @@ def _check_bounds(below: np.ndarray, above: np.ndarray, check_bounds: bool) -> N
         raise ParameterValueError("A value in x_new is outside the interpolation range.")
 
 
-def _output_dtype(
-    x_dtype: np.dtype[Any],
-    y_dtype: np.dtype[Any],
-    x_new_dtype: np.dtype[Any],
-    kind: _InterpKind,
-) -> np.dtype[Any]:
-    """Determine output dtype for interpolation given input coordinate and value dtypes.
+def _output_dtype(y_dtype: np.dtype[Any]) -> np.dtype[Any]:
+    """Determine output dtype for interpolation given input value dtype.
 
     Parameters
     ----------
-    x_dtype : np.dtype
-        Dtype of the source coordinate array ``x``.
     y_dtype : np.dtype
         Dtype of the source value array ``y``.
-    x_new_dtype : np.dtype
-        Dtype of the query coordinate array ``x_new``.
-    kind : _InterpKind
-        Interpolation mode identifier.
 
     Returns
     -------
     out_dtype : np.dtype
-        Result dtype for linear or step interpolation, matching
-        ``scipy.interpolate.interp1d`` while preserving ``float32`` precision
-        on ``"zero"`` step interpolation.
+        Inexact result dtype preserving ``y_dtype`` when floating or complex,
+        and promoting integer or boolean inputs to ``float64``.
     """
-    y_inexact = y_dtype if np.issubdtype(y_dtype, np.inexact) else np.dtype(np.float64)
-    if kind == "linear":
-        if np.issubdtype(x_dtype, np.floating) and np.issubdtype(x_new_dtype, np.floating):
-            x_float = np.result_type(x_dtype, x_new_dtype, np.float32)
-        else:
-            x_float = np.dtype(np.float64)
-        return np.result_type(y_inexact, x_float)
-
-    return np.dtype(y_inexact)
+    return y_dtype if np.issubdtype(y_dtype, np.inexact) else np.dtype(np.float64)
 
 
 def _normalize_axis(axis: int, ndim: int) -> int:
@@ -622,10 +602,10 @@ def _interp1d(
     _check_bounds(below, above, check_bounds)
     broadcast_shape = (1,) * norm_axis + x_new_arr.shape + (1,) * (y_arr.ndim - 1 - norm_axis)
 
+    out_dtype = _output_dtype(y_arr.dtype)
     if kind in _SPLINE_ORDERS:
-        out = _interp1d_spline(x_arr, y_arr, x_new_arr, axis=norm_axis, kind=kind)
+        out = _interp1d_spline(x_arr, y_arr, x_new_arr, axis=norm_axis, kind=kind).astype(out_dtype, copy=False)
     else:
-        out_dtype = _output_dtype(x_arr.dtype, y_arr.dtype, x_new_arr.dtype, kind)
         if n_coords == 1:
             out = _gather_axis(y_arr, np.zeros(x_new_arr.shape, dtype=np.int64), axis=norm_axis, dtype=out_dtype)
         else:

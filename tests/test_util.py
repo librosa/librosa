@@ -13,13 +13,15 @@ with contextlib.suppress(KeyError):
 
 import platform
 import warnings
-from typing import Any
+from typing import Any, assert_type
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import scipy.sparse
 
 import librosa
+from librosa._typing import _Array1D
 
 
 @pytest.mark.parametrize("frame_length", [4, 8])
@@ -1629,6 +1631,21 @@ def test_abs2_complex_dtype():
     # force it to float64
     assert z.dtype == np.float64
 
+    s64 = librosa.util.abs2(np.complex128(3 + 4j))
+    assert np.isscalar(s64)
+    assert isinstance(s64, np.float64)
+    assert np.isclose(s64, 25.0)
+
+    s64_py = librosa.util.abs2(3 + 4j)
+    assert np.isscalar(s64_py)
+    assert isinstance(s64_py, np.float64)
+    assert np.isclose(s64_py, 25.0)
+
+    s32 = librosa.util.abs2(np.complex64(3 + 4j))
+    assert np.isscalar(s32)
+    assert isinstance(s32, np.float32)
+    assert np.isclose(s32, 25.0)
+
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 @pytest.mark.parametrize("angles", [np.pi / 2, [np.pi / 2, -np.pi / 3]])
@@ -1832,3 +1849,244 @@ def test_align_samples():
         librosa.util.align_samples(512, orig_sr=-22050)
     with pytest.raises(librosa.ParameterValueError, match=r"target_sr"):
         librosa.util.align_samples(512, orig_sr=22050, target_sr=-11025)
+
+
+def test_util_return_types():
+    s32 = np.array([[3.0, 1.0], [2.0, 4.0]], dtype=np.float32)
+    sorted32 = librosa.util.axis_sort(s32)
+    assert_type(sorted32, np.ndarray[tuple[int, int], np.dtype[np.float32]])
+    assert sorted32.dtype == np.float32
+
+    sorted32_idx, idx = librosa.util.axis_sort(s32, index=True)
+    assert_type(sorted32_idx, np.ndarray[tuple[int, int], np.dtype[np.float32]])
+    assert_type(idx, np.ndarray[tuple[int], np.dtype[np.int_]])
+    assert sorted32_idx.dtype == np.float32
+    assert idx.dtype == np.int_
+
+    dyn_idx: bool = False
+    sorted_dyn = librosa.util.axis_sort(s32, index=dyn_idx)
+    assert_type(
+        sorted_dyn,
+        np.ndarray[tuple[int, int], np.dtype[np.float32]]
+        | tuple[np.ndarray[tuple[int, int], np.dtype[np.float32]], np.ndarray[tuple[int], np.dtype[np.int_]]],
+    )
+
+    x32 = np.array([0.0, 1.0, 0.0, 2.0, 0.0], dtype=np.float32)
+    pk_sparse = librosa.util.peak_pick(
+        x32, pre_max=1, post_max=1, pre_avg=1, post_avg=1, delta=0.1, wait=0, sparse=True
+    )
+    assert_type(pk_sparse, npt.NDArray[np.int_])
+    assert pk_sparse.dtype == np.int_
+
+    pk_dense = librosa.util.peak_pick(
+        x32, pre_max=1, post_max=1, pre_avg=1, post_avg=1, delta=0.1, wait=0, sparse=False
+    )
+    assert_type(pk_dense, npt.NDArray[np.bool])
+    assert pk_dense.dtype == np.bool_
+
+    dyn_sparse: bool = True
+    pk_dyn = librosa.util.peak_pick(
+        x32, pre_max=1, post_max=1, pre_avg=1, post_avg=1, delta=0.1, wait=0, sparse=dyn_sparse
+    )
+    assert_type(pk_dyn, np.ndarray)
+    assert pk_dyn.dtype == np.int_
+
+    t32 = librosa.util.tiny(x32)
+    assert_type(t32, np.float32)
+    assert isinstance(t32, np.float32)
+
+    def _check_untyped(arr_any: np.ndarray) -> None:
+        s_any = librosa.util.axis_sort(arr_any)
+        assert_type(s_any, np.ndarray[tuple[int, int], np.dtype[Any]])
+        assert s_any.dtype == arr_any.dtype
+
+    _check_untyped(s32)
+
+    bad_sorted: np.ndarray[tuple[int, int], np.dtype[np.float64]] = sorted32  # type: ignore[assignment]
+    assert bad_sorted.dtype == np.float32
+
+
+def test_util_phase2_return_types():
+    f32 = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
+    c64 = np.array([1.0 + 2.0j, 3.0 + 4.0j, 5.0 + 6.0j, 7.0 + 8.0j], dtype=np.complex64)
+    i32 = np.array([1, 2, 3, 4], dtype=np.int32)
+
+    # Dtype-preserving shape/norm primitives
+    assert_type(librosa.util.frame(f32, frame_length=2, hop_length=1), npt.NDArray[np.float32])
+    assert_type(librosa.util.frame(c64, frame_length=2, hop_length=1), npt.NDArray[np.complex64])
+    assert_type(librosa.util.frame(i32, frame_length=2, hop_length=1), npt.NDArray[np.int32])
+    assert_type(librosa.util.pad_center(f32, size=6), npt.NDArray[np.float32])
+    assert_type(librosa.util.pad_center(c64, size=6), npt.NDArray[np.complex64])
+    assert_type(librosa.util.fix_length(f32, size=6), npt.NDArray[np.float32])
+    assert_type(librosa.util.fix_length(i32, size=6), npt.NDArray[np.int32])
+    assert_type(librosa.util.normalize(f32), npt.NDArray[np.float32])
+    assert_type(librosa.util.normalize(c64), npt.NDArray[np.complex64])
+    assert librosa.util.frame(f32, frame_length=2, hop_length=1).dtype == np.float32
+    assert librosa.util.pad_center(c64, size=6).dtype == np.complex64
+    assert librosa.util.fix_length(i32, size=6).dtype == np.int32
+    assert librosa.util.normalize(f32).dtype == np.float32
+
+    # buf_to_float
+    b = np.array([0, 1], dtype=np.int16)
+    bf_def = librosa.util.buf_to_float(b)
+    bf_64 = librosa.util.buf_to_float(b, dtype=np.float64)
+    bf_str = librosa.util.buf_to_float(b, dtype="float64")
+    assert_type(bf_def, npt.NDArray[np.float32])
+    assert_type(bf_64, npt.NDArray[np.float64])
+    assert_type(bf_str, np.ndarray)
+    assert bf_def.dtype == np.float32
+    assert bf_64.dtype == np.float64
+    assert bf_str.dtype == np.float64
+
+    # dtype_r2c & dtype_c2r
+    r2c_32 = librosa.util.dtype_r2c(f32.dtype)
+    r2c_64 = librosa.util.dtype_r2c(np.float64)
+    r2c_str = librosa.util.dtype_r2c("float32")
+    assert_type(r2c_32, np.dtype[np.complex64])
+    assert_type(r2c_64, np.dtype[np.complex128])
+    assert_type(r2c_str, np.dtype[np.complexfloating])
+    assert r2c_32 == np.complex64
+    assert r2c_64 == np.complex128
+
+    c2r_32 = librosa.util.dtype_c2r(c64.dtype)
+    c2r_64 = librosa.util.dtype_c2r(np.float64)
+    c2r_str = librosa.util.dtype_c2r("complex128")
+    assert_type(c2r_32, np.dtype[np.float32])
+    assert_type(c2r_64, np.dtype[np.float64])
+    assert_type(c2r_str, np.dtype[np.floating])
+    assert c2r_32 == np.float32
+    assert c2r_64 == np.float64
+
+    # tiny
+    assert_type(librosa.util.tiny(1), np.float32)
+    assert_type(librosa.util.tiny(1.0), np.float64)
+    assert_type(librosa.util.tiny(np.float32(1.0)), np.float32)
+    assert_type(librosa.util.tiny(np.complex64(1.0)), np.float32)
+    assert_type(librosa.util.tiny(np.complex128(1.0)), np.float64)
+    assert_type(librosa.util.tiny(i32), np.float32)
+    assert_type(librosa.util.tiny(np.array([1.0], dtype=np.float64)), np.float64)
+    assert isinstance(librosa.util.tiny(1), np.float32)
+    assert isinstance(librosa.util.tiny(1.0), np.float64)
+    assert isinstance(librosa.util.tiny(i32), np.float32)
+
+    # abs2
+    a2_f32 = librosa.util.abs2(f32)
+    a2_c64 = librosa.util.abs2(c64)
+    a2_c64_64 = librosa.util.abs2(c64, dtype=np.float64)
+    a2_i32 = librosa.util.abs2(i32)
+    a2_s_int = librosa.util.abs2(2)
+    a2_s_flt = librosa.util.abs2(2.0)
+    a2_s_f32 = librosa.util.abs2(np.float32(2.0))
+    a2_s_c64 = librosa.util.abs2(np.complex64(1.0 + 2.0j))
+    a2_s_cplx = librosa.util.abs2(1.0 + 2.0j)
+    a2_s_cast = librosa.util.abs2(np.float32(2.0), dtype=np.float64)
+    assert_type(a2_f32, npt.NDArray[np.float32])
+    assert_type(a2_c64, npt.NDArray[np.float32])
+    assert_type(a2_c64_64, npt.NDArray[np.float64])
+    assert_type(a2_i32, npt.NDArray[np.int32])
+    assert_type(a2_s_int, np.int_)
+    assert_type(a2_s_flt, np.float64)
+    assert_type(a2_s_f32, np.float32)
+    assert_type(a2_s_c64, np.float32)
+    assert_type(a2_s_cplx, np.float64)
+    assert_type(a2_s_cast, np.float64)
+    assert a2_c64.dtype == np.float32
+    assert a2_c64_64.dtype == np.float64
+    assert a2_i32.dtype == np.int32
+    assert isinstance(a2_s_c64, np.float32)
+    assert isinstance(a2_s_cplx, np.float64)
+
+    # phasor (mag does not widen output dtype)
+    ph_f32 = librosa.util.phasor(f32, mag=np.float64(2.0))
+    ph_i32 = librosa.util.phasor(i32)
+    ph_f64 = librosa.util.phasor(np.array([0.5], dtype=np.float64))
+    ph_s_f32 = librosa.util.phasor(np.float32(0.5), mag=np.float64(2.0))
+    ph_s_flt = librosa.util.phasor(0.5)
+    ph_s_int = librosa.util.phasor(1)
+    assert_type(ph_f32, npt.NDArray[np.complex64])
+    assert_type(ph_i32, npt.NDArray[np.complex64])
+    assert_type(ph_f64, npt.NDArray[np.complex128])
+    assert_type(ph_s_f32, np.complex64)
+    assert_type(ph_s_flt, np.complex128)
+    assert_type(ph_s_int, np.complex64)
+    assert ph_f32.dtype == np.complex64
+    assert ph_i32.dtype == np.complex64
+    assert ph_f64.dtype == np.complex128
+    assert isinstance(ph_s_f32, np.complex64)
+
+    # Negative checks
+    frame_f32 = librosa.util.frame(f32, frame_length=2, hop_length=1)
+    bad_frame: npt.NDArray[np.float64] = frame_f32  # type: ignore[assignment]
+    bad_bf: npt.NDArray[np.float64] = bf_def  # type: ignore[assignment]
+    bad_tiny: np.float64 = librosa.util.tiny(1)  # type: ignore[assignment]
+    bad_abs2: npt.NDArray[np.float64] = a2_c64  # type: ignore[assignment]
+    bad_phasor: npt.NDArray[np.complex128] = ph_f32  # type: ignore[assignment]
+    bad_r2c: np.dtype[np.complex128] = r2c_32  # type: ignore[assignment]
+    assert bad_frame.dtype == np.float32
+    assert bad_bf.dtype == np.float32
+    assert isinstance(bad_tiny, np.float32)
+    assert bad_abs2.dtype == np.float32
+    assert bad_phasor.dtype == np.complex64
+    assert bad_r2c == np.complex64
+
+
+def test_util_phase4_return_types():
+    f32 = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
+    f64 = f32.astype(np.float64)
+    i32 = np.array([1, 2, 3, 4], dtype=np.int32)
+    arr_any: np.ndarray = np.ones((4, 4), dtype=np.float32)
+
+    ex32 = librosa.util.expand_to(f32, ndim=3, axes=1)
+    assert_type(ex32, npt.NDArray[np.float32])
+    assert ex32.dtype == np.float32
+
+    S32 = np.ones((4, 8), dtype=np.float32)
+    S64 = S32.astype(np.float64)
+    sy32 = librosa.util.sync(S32, [0, 4, 8])
+    sy_any = librosa.util.sync(arr_any, [0, 2, 4])
+    assert_type(sy32, npt.NDArray[np.float32])
+    assert_type(sy_any, np.ndarray)
+    assert sy32.dtype == np.float32
+
+    sm32 = librosa.util.softmask(S32, S64, power=2)
+    sm_inf = librosa.util.softmask(S32, S64, power=np.inf)
+    assert_type(sm32, npt.NDArray[np.float32])
+    assert_type(sm_inf, np.ndarray)
+    assert sm32.dtype == np.float32
+    assert sm_inf.dtype == np.bool_
+
+    cg32 = librosa.util.cyclic_gradient(f32)
+    cg_i32 = librosa.util.cyclic_gradient(i32)
+    cg_any = librosa.util.cyclic_gradient(arr_any)
+    assert_type(cg32, npt.NDArray[np.float32])
+    assert_type(cg_i32, npt.NDArray[np.float64])
+    cg_any_chk: np.ndarray = cg_any
+    assert cg_any_chk.dtype == np.float32
+    assert cg32.dtype == np.float32
+    assert cg_i32.dtype == np.float64
+
+    sh32 = librosa.util.shear(S32)
+    assert_type(sh32, npt.NDArray[np.float32])
+    assert sh32.dtype == np.float32
+
+    st32 = librosa.util.stack([f32, f32])
+    st_mix = librosa.util.stack([f32, f64])
+    assert_type(st32, npt.NDArray[np.float32])
+    assert_type(st_mix, np.ndarray)
+    assert st32.dtype == np.float32
+    assert st_mix.dtype == np.float64
+
+    A32 = np.eye(4, dtype=np.float32)
+    B64 = np.ones((4, 3), dtype=np.float64)
+    nn32 = librosa.util.nnls(A32, B64)
+    assert_type(nn32, npt.NDArray[np.float32])
+    assert nn32.dtype == np.float32
+
+    me = librosa.util.match_events(np.array([0, 7, 14]), np.array([0, 10, 20]))
+    assert_type(me, _Array1D[np.int32])
+    assert me.dtype == np.int32
+
+    bad_sync: npt.NDArray[np.float64] = sy32  # type: ignore[assignment]
+    bad_sm: npt.NDArray[np.float64] = sm32  # type: ignore[assignment]
+    assert bad_sync.dtype == np.float32
+    assert bad_sm.dtype == np.float32
