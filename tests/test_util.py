@@ -1927,19 +1927,16 @@ def test_util_phase2_return_types():
     assert librosa.util.normalize(f32).dtype == np.float32
 
     # buf_to_float
-    b = b"\x00\x00\x01\x00"
+    b = np.array([0, 1], dtype=np.int16)
     bf_def = librosa.util.buf_to_float(b)
     bf_64 = librosa.util.buf_to_float(b, dtype=np.float64)
     bf_str = librosa.util.buf_to_float(b, dtype="float64")
-    bf_arr = librosa.util.buf_to_float(np.array([0, 1], dtype=np.int16))
     assert_type(bf_def, npt.NDArray[np.float32])
     assert_type(bf_64, npt.NDArray[np.float64])
     assert_type(bf_str, np.ndarray)
-    assert_type(bf_arr, npt.NDArray[np.float32])
     assert bf_def.dtype == np.float32
     assert bf_64.dtype == np.float64
     assert bf_str.dtype == np.float64
-    assert bf_arr.dtype == np.float32
 
     # dtype_r2c & dtype_c2r
     r2c_32 = librosa.util.dtype_r2c(f32.dtype)

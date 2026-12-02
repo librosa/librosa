@@ -21,7 +21,7 @@ from ._interp import _interp1d
 from .deprecation import _warn_interp_kind, _warn_spmatrix
 
 if TYPE_CHECKING:
-    from collections.abc import Buffer, Callable, Sequence
+    from collections.abc import Callable, Sequence
     from typing import Any, Literal
 
     from numpy.typing import DTypeLike, NDArray
@@ -965,7 +965,7 @@ def axis_sort(
 
 
 @cache(level=40)
-def normalize[ScalarT: np.generic](
+def normalize[ScalarT: np.number](
     S: NDArray[ScalarT],
     *,
     norm: float | None = np.inf,
@@ -1175,24 +1175,23 @@ def normalize[ScalarT: np.generic](
     small_idx = length < threshold
 
     Snorm = np.empty_like(S)
-    S_arr: np.ndarray = S
     if fill is None:
         # Leave small indices un-normalized
         length[small_idx] = 1.0
-        Snorm[:] = S_arr / length
+        Snorm[:] = S / length
 
     elif fill:
         # If we have a non-zero fill value, we locate those entries by
         # doing a nan-divide.
         # If S was finite, then length is finite (except for small positions)
         length[small_idx] = np.nan
-        Snorm[:] = S_arr / length
+        Snorm[:] = S / length
         Snorm[np.isnan(Snorm)] = fill_norm
     else:
         # Set small values to zero by doing an inf-divide.
         # This is safe (by IEEE-754) as long as S is finite.
         length[small_idx] = np.inf
-        Snorm[:] = S_arr / length
+        Snorm[:] = S / length
 
     return Snorm
 
@@ -1785,12 +1784,14 @@ def sparsify_rows(x: np.ndarray, *, quantile: float = 0.01, dtype: DTypeLike | N
 
 
 @overload
-def buf_to_float(x: Buffer, *, n_bytes: int = ..., dtype: _DType[np.float32] = ...) -> NDArray[np.float32]: ...
+def buf_to_float(x: np.ndarray, *, n_bytes: int = ..., dtype: _DType[np.float32] = ...) -> NDArray[np.float32]: ...
 @overload
-def buf_to_float[FloatT: np.floating](x: Buffer, *, n_bytes: int = ..., dtype: _DType[FloatT]) -> NDArray[FloatT]: ...
+def buf_to_float[FloatT: np.floating](
+    x: np.ndarray, *, n_bytes: int = ..., dtype: _DType[FloatT]
+) -> NDArray[FloatT]: ...
 @overload
-def buf_to_float(x: Buffer, *, n_bytes: int = ..., dtype: DTypeLike) -> np.ndarray: ...
-def buf_to_float(x: Buffer, *, n_bytes: int = 2, dtype: DTypeLike = np.float32) -> np.ndarray:
+def buf_to_float(x: np.ndarray, *, n_bytes: int = ..., dtype: DTypeLike) -> np.ndarray: ...
+def buf_to_float(x: np.ndarray, *, n_bytes: int = 2, dtype: DTypeLike = np.float32) -> np.ndarray:
     """Convert an integer buffer to floating point values.
 
     This is primarily useful when loading integer-valued wav data
@@ -1879,7 +1880,7 @@ def index_to_slice(
 
 
 @cache(level=40)
-def sync[ScalarT: np.generic](
+def sync[ScalarT: np.number](
     data: NDArray[ScalarT],
     idx: Sequence[int] | Sequence[slice],
     *,
@@ -1992,12 +1993,11 @@ def sync[ScalarT: np.generic](
 
     idx_in = [slice(None)] * data.ndim
     idx_agg = [slice(None)] * data_agg.ndim
-    data_arr: np.ndarray = data
 
     for i, segment in enumerate(slices):
         idx_in[axis] = segment  # type: ignore
         idx_agg[axis] = i  # type: ignore
-        data_agg[tuple(idx_agg)] = aggregate(data_arr[tuple(idx_in)], axis=axis)
+        data_agg[tuple(idx_agg)] = aggregate(data[tuple(idx_in)], axis=axis)
 
     return data_agg
 
