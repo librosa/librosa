@@ -842,3 +842,153 @@ def test_blocks_to_frames_return_types():
     bad_scalar: np.int64 = f_i32  # type: ignore[assignment]
     assert bad_arr.dtype == np.int32
     assert isinstance(bad_scalar, np.int32)
+
+
+def test_convert_phase2_return_types():
+    # 5 dtype=np.float64 frequency grid generators
+    for fn, call_def, call_32, call_str in [
+        (
+            "fft_frequencies",
+            librosa.fft_frequencies(sr=22050, n_fft=2048),
+            librosa.fft_frequencies(sr=22050, n_fft=2048, dtype=np.float32),
+            librosa.fft_frequencies(sr=22050, n_fft=2048, dtype="float32"),
+        ),
+        (
+            "cqt_frequencies",
+            librosa.cqt_frequencies(12, fmin=32.7),
+            librosa.cqt_frequencies(12, fmin=32.7, dtype=np.float32),
+            librosa.cqt_frequencies(12, fmin=32.7, dtype="float32"),
+        ),
+        (
+            "mel_frequencies",
+            librosa.mel_frequencies(n_mels=40),
+            librosa.mel_frequencies(n_mels=40, dtype=np.float32),
+            librosa.mel_frequencies(n_mels=40, dtype="float32"),
+        ),
+        (
+            "tempo_frequencies",
+            librosa.tempo_frequencies(100),
+            librosa.tempo_frequencies(100, dtype=np.float32),
+            librosa.tempo_frequencies(100, dtype="float32"),
+        ),
+        (
+            "fourier_tempo_frequencies",
+            librosa.fourier_tempo_frequencies(sr=22050),
+            librosa.fourier_tempo_frequencies(sr=22050, dtype=np.float32),
+            librosa.fourier_tempo_frequencies(sr=22050, dtype="float32"),
+        ),
+    ]:
+        assert_type(call_def, npt.NDArray[np.float64])
+        assert_type(call_32, npt.NDArray[np.float32])
+        assert_type(call_str, np.ndarray)
+        assert call_def.dtype == np.float64, fn
+        assert call_32.dtype == np.float32, fn
+        assert call_str.dtype == np.float32, fn
+
+    # Explicit concrete array generators
+    x32 = np.zeros((4, 10), dtype=np.float32)
+    sl = librosa.samples_like(x32)
+    assert_type(sl, npt.NDArray[np.int_])
+    assert sl.dtype == np.int_
+
+    tl = librosa.times_like(x32)
+    assert_type(tl, npt.NDArray[np.float64])
+    assert tl.dtype == np.float64
+
+    f32 = np.array([100.0, 1000.0], dtype=np.float32)
+    mw = librosa.multi_frequency_weighting(f32)
+    assert_type(mw, npt.NDArray[np.float64])
+    assert mw.dtype == np.float64
+
+    # Group A: always float64
+    for a_scalar, a_seq, a_arr in [
+        (
+            librosa.hz_to_midi(np.float32(440.0)),
+            librosa.hz_to_midi([440.0, 880.0]),
+            librosa.hz_to_midi(f32),
+        ),
+        (
+            librosa.A4_to_tuning(np.float32(440.0)),
+            librosa.A4_to_tuning([440.0, 442.0]),
+            librosa.A4_to_tuning(f32),
+        ),
+        (
+            librosa.A_weighting(np.float32(440.0)),
+            librosa.A_weighting([440.0, 880.0]),
+            librosa.A_weighting(f32),
+        ),
+        (
+            librosa.B_weighting(np.float32(440.0)),
+            librosa.B_weighting([440.0, 880.0]),
+            librosa.B_weighting(f32),
+        ),
+        (
+            librosa.C_weighting(np.float32(440.0)),
+            librosa.C_weighting([440.0, 880.0]),
+            librosa.C_weighting(f32),
+        ),
+        (
+            librosa.D_weighting(np.float32(440.0)),
+            librosa.D_weighting([440.0, 880.0]),
+            librosa.D_weighting(f32),
+        ),
+        (
+            librosa.Z_weighting(np.float32(440.0)),
+            librosa.Z_weighting([440.0, 880.0]),
+            librosa.Z_weighting(f32),
+        ),
+        (
+            librosa.frequency_weighting(np.float32(440.0)),
+            librosa.frequency_weighting([440.0, 880.0]),
+            librosa.frequency_weighting(f32),
+        ),
+    ]:
+        assert_type(a_scalar, np.float64)
+        assert_type(a_seq, np.ndarray[tuple[int], np.dtype[np.float64]])
+        assert_type(a_arr, npt.NDArray[np.float64])
+        assert isinstance(a_scalar, np.float64)
+        assert a_seq.dtype == np.float64
+        assert a_arr.dtype == np.float64
+
+    # Group B: FloatT preserved on numpy floats; Python/int/bool -> float64
+    i32 = np.array([60, 72], dtype=np.int32)
+    b_s_f32 = librosa.midi_to_hz(np.float32(69.0))
+    assert_type(b_s_f32, np.float32)
+    assert isinstance(b_s_f32, np.float32)
+    assert_type(librosa.midi_to_hz(69.0), np.float64)
+    assert_type(librosa.midi_to_hz(np.array([69.0], dtype=np.float32)), npt.NDArray[np.float32])
+    assert_type(librosa.midi_to_hz(i32), npt.NDArray[np.float64])
+    assert_type(librosa.midi_to_hz([60.0, 72.0]), np.ndarray[tuple[int], np.dtype[np.float64]])
+    assert librosa.midi_to_hz(np.array([69.0], dtype=np.float32)).dtype == np.float32
+    assert librosa.midi_to_hz(i32).dtype == np.float64
+
+    assert_type(librosa.hz_to_octs(np.float32(440.0)), np.float32)
+    assert_type(librosa.hz_to_octs(f32), npt.NDArray[np.float32])
+    assert_type(librosa.octs_to_hz(np.float32(4.0)), np.float32)
+    assert_type(librosa.octs_to_hz(np.array([4.0], dtype=np.float32)), npt.NDArray[np.float32])
+    assert_type(librosa.tuning_to_A4(np.float32(0.1)), np.float32)
+    assert_type(librosa.tuning_to_A4(np.array([0.1], dtype=np.float32)), npt.NDArray[np.float32])
+
+    # Group C: hz_to_mel / mel_to_hz
+    assert_type(librosa.hz_to_mel(np.float32(440.0), htk=True), np.float32)
+    assert_type(librosa.hz_to_mel(np.float32(440.0), htk=False), np.floating)
+    assert_type(librosa.hz_to_mel(440.0), np.float64)
+    assert_type(librosa.hz_to_mel(f32), npt.NDArray[np.float32])
+    assert_type(librosa.hz_to_mel(i32), npt.NDArray[np.float64])
+    assert librosa.hz_to_mel(f32).dtype == np.float32
+    assert librosa.hz_to_mel(f32, htk=True).dtype == np.float32
+
+    assert_type(librosa.mel_to_hz(np.float32(10.0), htk=True), np.float32)
+    assert_type(librosa.mel_to_hz(np.float32(10.0), htk=False), np.floating)
+    assert_type(librosa.mel_to_hz(10.0), np.float64)
+    assert_type(librosa.mel_to_hz(np.array([10.0], dtype=np.float32)), npt.NDArray[np.float32])
+    assert librosa.mel_to_hz(np.array([10.0], dtype=np.float32)).dtype == np.float32
+
+    # Negative checks
+    bad_fft: npt.NDArray[np.float32] = librosa.fft_frequencies()  # type: ignore[assignment]
+    bad_wt: npt.NDArray[np.float32] = librosa.A_weighting(f32)  # type: ignore[assignment]
+    hz_f32 = librosa.midi_to_hz(np.array([69.0], dtype=np.float32))
+    bad_hz: npt.NDArray[np.float64] = hz_f32  # type: ignore[assignment]
+    assert bad_fft.dtype == np.float64
+    assert bad_wt.dtype == np.float64
+    assert bad_hz.dtype == np.float32

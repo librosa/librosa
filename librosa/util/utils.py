@@ -21,7 +21,7 @@ from ._interp import _interp1d
 from .deprecation import _warn_interp_kind, _warn_spmatrix
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Buffer, Callable, Sequence
     from typing import Any, Literal
 
     from numpy.typing import DTypeLike, NDArray
@@ -141,15 +141,15 @@ __all__ = [
 ]
 
 
-def frame(
-    x: np.ndarray,
+def frame[ScalarT: np.generic](
+    x: NDArray[ScalarT],
     *,
     frame_length: int,
     hop_length: int,
     axis: int = -1,
     writeable: bool = False,
     subok: bool = False,
-) -> np.ndarray:
+) -> NDArray[ScalarT]:
     """Slice a data array into (overlapping) frames.
 
     This implementation uses low-level stride manipulation to avoid
@@ -554,7 +554,9 @@ def valid_intervals(intervals: np.ndarray) -> bool:
     return True
 
 
-def pad_center(data: np.ndarray, *, size: int, axis: int = -1, **kwargs: Any) -> np.ndarray:
+def pad_center[ScalarT: np.generic](
+    data: NDArray[ScalarT], *, size: int, axis: int = -1, **kwargs: Any
+) -> NDArray[ScalarT]:
     """Pad an array to a target length along a target axis.
 
     This differs from `np.pad` by centering the data prior to padding,
@@ -689,7 +691,9 @@ def expand_to(x: np.ndarray, *, ndim: int, axes: int | slice | Sequence[int] | S
     return x.reshape(shape)
 
 
-def fix_length(data: np.ndarray, *, size: int, axis: int = -1, **kwargs: Any) -> np.ndarray:
+def fix_length[ScalarT: np.generic](
+    data: NDArray[ScalarT], *, size: int, axis: int = -1, **kwargs: Any
+) -> NDArray[ScalarT]:
     """Fix the length an array ``data`` to exactly ``size`` along a target axis.
 
     If ``data.shape[axis] < n``, pad according to the provided kwargs.
@@ -958,14 +962,14 @@ def axis_sort(
 
 
 @cache(level=40)
-def normalize(
-    S: np.ndarray,
+def normalize[ScalarT: np.generic](
+    S: NDArray[ScalarT],
     *,
     norm: float | None = np.inf,
     axis: int | None = 0,
     threshold: _FloatLike_co | None = None,
     fill: bool | None = None,
-) -> np.ndarray:
+) -> NDArray[ScalarT]:
     """Normalize an array along a chosen axis.
 
     Given a norm (described below) and a target axis, the input
@@ -1168,23 +1172,24 @@ def normalize(
     small_idx = length < threshold
 
     Snorm = np.empty_like(S)
+    S_arr: np.ndarray = S
     if fill is None:
         # Leave small indices un-normalized
         length[small_idx] = 1.0
-        Snorm[:] = S / length
+        Snorm[:] = S_arr / length
 
     elif fill:
         # If we have a non-zero fill value, we locate those entries by
         # doing a nan-divide.
         # If S was finite, then length is finite (except for small positions)
         length[small_idx] = np.nan
-        Snorm[:] = S / length
+        Snorm[:] = S_arr / length
         Snorm[np.isnan(Snorm)] = fill_norm
     else:
         # Set small values to zero by doing an inf-divide.
         # This is safe (by IEEE-754) as long as S is finite.
         length[small_idx] = np.inf
-        Snorm[:] = S / length
+        Snorm[:] = S_arr / length
 
     return Snorm
 
@@ -1776,7 +1781,17 @@ def sparsify_rows(x: np.ndarray, *, quantile: float = 0.01, dtype: DTypeLike | N
     return scipy.sparse.csr_array(out)
 
 
-def buf_to_float(x: np.ndarray, *, n_bytes: int = 2, dtype: DTypeLike = np.float32) -> np.ndarray:
+@overload
+def buf_to_float(
+    x: Buffer, *, n_bytes: int = ..., dtype: type[np.float32] | np.dtype[np.float32] = ...
+) -> NDArray[np.float32]: ...
+@overload
+def buf_to_float[FloatT: np.floating](
+    x: Buffer, *, n_bytes: int = ..., dtype: type[FloatT] | np.dtype[FloatT]
+) -> NDArray[FloatT]: ...
+@overload
+def buf_to_float(x: Buffer, *, n_bytes: int = ..., dtype: DTypeLike) -> np.ndarray: ...
+def buf_to_float(x: Buffer, *, n_bytes: int = 2, dtype: DTypeLike = np.float32) -> np.ndarray:
     """Convert an integer buffer to floating point values.
 
     This is primarily useful when loading integer-valued wav data
@@ -2103,7 +2118,23 @@ def softmask(X: np.ndarray, X_ref: np.ndarray, *, power: float = 1, split_zeros:
     return mask
 
 
-def tiny(x: complex | np.ndarray) -> np.floating:
+@overload
+def tiny(  # type: ignore[overload-overlap]
+    x: int
+    | np.integer
+    | np.float32
+    | np.complex64
+    | NDArray[np.integer]
+    | NDArray[np.float32]
+    | NDArray[np.complex64],
+) -> np.float32: ...
+@overload
+def tiny(
+    x: complex | np.float64 | np.complex128 | NDArray[np.float64] | NDArray[np.complex128],
+) -> np.float64: ...
+@overload
+def tiny(x: complex | np.number | np.ndarray) -> np.floating: ...
+def tiny(x: complex | np.number | np.ndarray) -> np.floating:
     """Compute the tiny-value corresponding to an input's data type.
 
     This is the smallest "usable" number representable in ``x.dtype``
@@ -2547,6 +2578,20 @@ def stack(arrays: list[np.ndarray], *, axis: int = 0) -> np.ndarray:
         return result
 
 
+@overload
+def dtype_r2c(  # type: ignore[overload-overlap]
+    d: type[np.float32 | np.complex64] | np.dtype[np.float32] | np.dtype[np.complex64],
+    *,
+    default: type[np.complexfloating] = ...,
+) -> np.dtype[np.complex64]: ...
+@overload
+def dtype_r2c(
+    d: type[np.float64 | np.complex128] | np.dtype[np.float64] | np.dtype[np.complex128],
+    *,
+    default: type[np.complexfloating] = ...,
+) -> np.dtype[np.complex128]: ...
+@overload
+def dtype_r2c(d: DTypeLike, *, default: type[np.complexfloating] = ...) -> np.dtype[np.complexfloating]: ...
 def dtype_r2c(d: DTypeLike, *, default: type[np.complexfloating] = np.complex64) -> np.dtype[np.complexfloating]:
     """Find the complex numpy dtype corresponding to a real dtype.
 
@@ -2602,6 +2647,20 @@ def dtype_r2c(d: DTypeLike, *, default: type[np.complexfloating] = np.complex64)
     return np.dtype(mapping.get(dt, default))
 
 
+@overload
+def dtype_c2r(  # type: ignore[overload-overlap]
+    d: type[np.complex64 | np.float32] | np.dtype[np.complex64] | np.dtype[np.float32],
+    *,
+    default: type[np.floating] | None = ...,
+) -> np.dtype[np.float32]: ...
+@overload
+def dtype_c2r(
+    d: type[np.complex128 | np.float64] | np.dtype[np.complex128] | np.dtype[np.float64],
+    *,
+    default: type[np.floating] | None = ...,
+) -> np.dtype[np.float64]: ...
+@overload
+def dtype_c2r(d: DTypeLike, *, default: type[np.floating] | None = ...) -> np.dtype[np.floating]: ...
 def dtype_c2r(d: DTypeLike, *, default: type[np.floating] | None = np.float32) -> np.dtype[np.floating]:
     """Find the real numpy dtype corresponding to a complex dtype.
 
@@ -2768,10 +2827,36 @@ def _cabs2(x: _ComplexLike_co) -> _FloatLike_co:  # pragma: no cover
 
 
 @overload
-def abs2(x: np.ndarray, dtype: DTypeLike | None = ...) -> np.ndarray: ...
+def abs2[ScalarT: np.number](x: np.ndarray, dtype: type[ScalarT] | np.dtype[ScalarT]) -> NDArray[ScalarT]: ...
 @overload
-def abs2(x: _Complex, dtype: DTypeLike | None = ...) -> np.floating: ...
-def abs2(x: np.ndarray | _Real | _Complex, dtype: DTypeLike | None = None) -> np.ndarray | np.floating:
+def abs2(x: NDArray[np.float32] | NDArray[np.complex64], dtype: None = None) -> NDArray[np.float32]: ...  # type: ignore[overload-overlap]
+@overload
+def abs2(x: NDArray[np.float64] | NDArray[np.complex128], dtype: None = None) -> NDArray[np.float64]: ...
+@overload
+def abs2[ScalarT: np.integer | np.floating](x: NDArray[ScalarT], dtype: None = None) -> NDArray[ScalarT]: ...
+@overload
+def abs2(x: NDArray[np.bool], dtype: None = None) -> NDArray[np.int8]: ...
+@overload
+def abs2(x: np.ndarray, dtype: DTypeLike | None = None) -> np.ndarray: ...
+@overload
+def abs2(x: bool | np.bool, dtype: None = None) -> np.int8: ...
+@overload
+def abs2(x: int, dtype: None = None) -> np.int_: ...
+@overload
+def abs2(x: float, dtype: None = None) -> np.float64: ...
+@overload
+def abs2[ScalarT: np.integer | np.floating](x: ScalarT, dtype: None = None) -> ScalarT: ...
+@overload
+def abs2[ScalarT: np.number](x: _Real, dtype: type[ScalarT] | np.dtype[ScalarT]) -> ScalarT: ...
+@overload
+def abs2(x: np.complex64, dtype: None = None) -> NDArray[np.float32]: ...  # type: ignore[overload-overlap]
+@overload
+def abs2(x: complex | np.complex128, dtype: None = None) -> NDArray[np.float64]: ...
+@overload
+def abs2(x: complex | _Complex | np.bool, dtype: DTypeLike | None = None) -> np.ndarray | np.number: ...
+def abs2(
+    x: np.ndarray | complex | _Real | _Complex | np.bool, dtype: DTypeLike | None = None
+) -> np.ndarray | np.number:
     """Compute the squared magnitude of a real or complex array.
 
     This function is equivalent to calling `np.abs(x)**2` but it
@@ -2819,9 +2904,19 @@ def _phasor_angles(x) -> np.complexfloating:
 
 
 @overload
-def phasor(angles: np.ndarray, *, mag: np.ndarray | None = ...) -> np.ndarray: ...
+def phasor(  # type: ignore[overload-overlap]
+    angles: NDArray[np.float32] | NDArray[np.integer], *, mag: np.ndarray | _Number | None = None
+) -> NDArray[np.complex64]: ...
 @overload
-def phasor(angles: _Real, *, mag: _Number | None = ...) -> np.complexfloating: ...
+def phasor(angles: NDArray[np.float64], *, mag: np.ndarray | _Number | None = None) -> NDArray[np.complex128]: ...
+@overload
+def phasor(angles: np.ndarray, *, mag: np.ndarray | _Number | None = None) -> np.ndarray: ...
+@overload
+def phasor(angles: int | np.integer | np.float32, *, mag: _Number | None = None) -> np.complex64: ...  # type: ignore[overload-overlap]
+@overload
+def phasor(angles: float | np.float64, *, mag: _Number | None = None) -> np.complex128: ...
+@overload
+def phasor(angles: _Real, *, mag: _Number | None = None) -> np.complexfloating: ...
 def phasor(
     angles: np.ndarray | _Real,
     *,
