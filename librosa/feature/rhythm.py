@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import Any, Literal
 
+    import numpy.typing as npt
     import scipy
 
     from .._typing import _InterpKind, _WindowSpec
@@ -52,7 +53,7 @@ def tempogram(
     center: bool = True,
     window: _WindowSpec = "hann",
     norm: float | None = np.inf,
-) -> np.ndarray:
+) -> npt.NDArray[np.float64]:
     """Compute the tempogram: local autocorrelation of the onset strength envelope. [#]_
 
     .. [#] Grosche, Peter, Meinard Müller, and Frank Kurth.
@@ -230,6 +231,61 @@ def tempogram(
     return util.normalize(autocorrelate(odf_frame * ac_window, axis=-2), norm=norm, axis=-2)
 
 
+@overload
+def fourier_tempogram(  # type: ignore[overload-overlap]
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: npt.NDArray[np.float32],
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+) -> npt.NDArray[np.complex64]: ...
+@overload
+def fourier_tempogram(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: npt.NDArray[np.float64],
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+) -> npt.NDArray[np.complex128]: ...
+@overload
+def fourier_tempogram(  # type: ignore[overload-overlap]
+    *,
+    y: npt.NDArray[np.float32],
+    sr: float = 22050,
+    onset_envelope: None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+) -> npt.NDArray[np.complex64]: ...
+@overload
+def fourier_tempogram(
+    *,
+    y: npt.NDArray[np.float64],
+    sr: float = 22050,
+    onset_envelope: None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+) -> npt.NDArray[np.complex128]: ...
+@overload
+def fourier_tempogram(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+) -> np.ndarray: ...
 @cache(level=30)
 def fourier_tempogram(
     *,
@@ -349,7 +405,7 @@ def tempo(
     max_tempo: float | None = 320.0,
     aggregate: Callable[..., Any] | None = np.mean,
     prior: scipy.stats.rv_continuous | None = None,
-) -> np.ndarray:
+) -> npt.NDArray[np.float64]:
     """Estimate the tempo (beats per minute)
 
     Parameters
@@ -538,10 +594,79 @@ def tempo(
     # Using log1p here for numerical stability
     best_period = np.argmax(np.log1p(1e6 * tg) + logprior, axis=-2)
 
-    tempo_est: np.ndarray = np.take(bpms, best_period)
+    tempo_est: npt.NDArray[np.float64] = np.take(bpms, best_period)
     return tempo_est
 
 
+@overload
+def tempogram_ratio(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    tg: npt.NDArray[np.floating | np.integer] | None = None,
+    bpm: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    start_bpm: float = 120,
+    std_bpm: float = 1.0,
+    max_tempo: float | None = 320.0,
+    freqs: np.ndarray | None = None,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = None,
+    prior: scipy.stats.rv_continuous | None = None,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+    norm: float | None = np.inf,
+) -> npt.NDArray[np.float64]: ...
+@overload
+def tempogram_ratio(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    tg: npt.NDArray[np.complexfloating],
+    bpm: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    start_bpm: float = 120,
+    std_bpm: float = 1.0,
+    max_tempo: float | None = 320.0,
+    freqs: np.ndarray | None = None,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = None,
+    prior: scipy.stats.rv_continuous | None = None,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+    norm: float | None = np.inf,
+) -> npt.NDArray[np.complex128]: ...
+@overload
+def tempogram_ratio(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    onset_envelope: np.ndarray | None = None,
+    tg: np.ndarray | None = None,
+    bpm: np.ndarray | None = None,
+    hop_length: int = 512,
+    win_length: int = 384,
+    start_bpm: float = 120,
+    std_bpm: float = 1.0,
+    max_tempo: float | None = 320.0,
+    freqs: np.ndarray | None = None,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = None,
+    prior: scipy.stats.rv_continuous | None = None,
+    center: bool = True,
+    window: _WindowSpec = "hann",
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+    norm: float | None = np.inf,
+) -> np.ndarray: ...
 @cache(level=40)
 def tempogram_ratio(
     *,
@@ -743,7 +868,7 @@ def tempogram_ratio(
     tgr = f0_harmonics(tg, freqs=freqs, f0=bpm, harmonics=factors, kind=kind, fill_value=fill_value)
 
     if aggregate is not None:
-        return aggregate(tgr, axis=-1)  # type: ignore
+        return aggregate(tgr, axis=-1)  # type: ignore[no-any-return]
 
     return tgr
 
@@ -761,7 +886,7 @@ def hybrid_tempogram(
     kind: _InterpKind = "linear",
     fill_value: float | tuple[float, float] | Literal["extrapolate"] = 0.0,
     **kwargs: Any,
-) -> np.ndarray:
+) -> npt.NDArray[np.float64]:
     """Compute a hybrid tempogram.
 
     This function computes a hybrid representation by combining the
@@ -940,6 +1065,36 @@ def hybrid_tempogram(
     return np.asarray(hybrid)
 
 
+@overload
+def metrogram(
+    *,
+    tg: npt.NDArray[np.floating | np.integer],
+    freqs: np.ndarray,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = np.sum,
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+) -> npt.NDArray[np.float64]: ...
+@overload
+def metrogram(
+    *,
+    tg: npt.NDArray[np.complexfloating],
+    freqs: np.ndarray,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = np.sum,
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+) -> npt.NDArray[np.complex128]: ...
+@overload
+def metrogram(
+    *,
+    tg: np.ndarray,
+    freqs: np.ndarray,
+    factors: np.ndarray | None = None,
+    aggregate: Callable[..., Any] | None = np.sum,
+    kind: _InterpKind = "linear",
+    fill_value: float = 0,
+) -> np.ndarray: ...
 @cache(level=40)
 def metrogram(
     *,
