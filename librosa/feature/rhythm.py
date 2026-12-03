@@ -42,7 +42,6 @@ __all__ = [
 
 
 # -- Rhythmic features -- #
-@cache(level=30)
 @overload
 def tempogram[FloatT: np.floating](
     *,
@@ -79,6 +78,7 @@ def tempogram(
     window: _WindowSpec = "hann",
     norm: float | None = np.inf,
 ) -> npt.NDArray[np.float64]: ...
+@cache(level=30)
 def tempogram(
     *,
     y: np.ndarray | None = None,
@@ -957,7 +957,6 @@ def tempogram_ratio(
     return tgr
 
 
-@cache(level=30)
 @overload
 def hybrid_tempogram[FloatT: np.floating](
     *,
@@ -1000,6 +999,7 @@ def hybrid_tempogram(
     fill_value: float | tuple[float, float] | Literal["extrapolate"] = 0.0,
     **kwargs: Any,
 ) -> npt.NDArray[np.float64]: ...
+@cache(level=30)
 def hybrid_tempogram(
     *,
     y: np.ndarray | None = None,

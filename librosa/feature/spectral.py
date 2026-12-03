@@ -2304,7 +2304,6 @@ def chroma_vqt(
     return chroma
 
 
-@cache(level=30)
 @overload
 def tonnetz[FloatT: np.floating](
     *,
@@ -2329,6 +2328,7 @@ def tonnetz(
     chroma: np.ndarray | None = None,
     **kwargs: Any,
 ) -> npt.NDArray[np.float64]: ...
+@cache(level=30)
 def tonnetz(
     *,
     y: np.ndarray | None = None,
