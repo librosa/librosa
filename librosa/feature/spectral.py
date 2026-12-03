@@ -1444,6 +1444,16 @@ def poly_features(
     return coefficients.astype(S.dtype, copy=False)
 
 
+@overload
+def zero_crossing_rate[FloatT: np.floating](
+    y: npt.NDArray[FloatT],
+    *,
+    frame_length: int = 2048,
+    hop_length: int = 512,
+    center: bool = True,
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
 def zero_crossing_rate(
     y: np.ndarray,
     *,
@@ -1451,7 +1461,15 @@ def zero_crossing_rate(
     hop_length: int = 512,
     center: bool = True,
     **kwargs: Any,
-) -> npt.NDArray[np.float64]:
+) -> npt.NDArray[np.float64]: ...
+def zero_crossing_rate(
+    y: np.ndarray,
+    *,
+    frame_length: int = 2048,
+    hop_length: int = 512,
+    center: bool = True,
+    **kwargs: Any,
+) -> np.ndarray:
     """Compute the zero-crossing rate of an audio time series.
 
     Parameters
@@ -1514,7 +1532,7 @@ def zero_crossing_rate(
 
     crossings = zero_crossings(y_framed, **kwargs)
 
-    zcrate: npt.NDArray[np.float64] = np.mean(crossings, axis=-2, keepdims=True)
+    zcrate: np.ndarray = np.mean(crossings, axis=-2, keepdims=True, dtype=y.dtype)
     return zcrate
 
 
@@ -2286,6 +2304,30 @@ def chroma_vqt(
     return chroma
 
 
+@overload
+def tonnetz[FloatT: np.floating](
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    chroma: npt.NDArray[FloatT],
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def tonnetz[FloatT: np.floating](
+    *,
+    y: npt.NDArray[FloatT],
+    sr: float = 22050,
+    chroma: None = None,
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
+@overload
+def tonnetz(
+    *,
+    y: np.ndarray | None = None,
+    sr: float = 22050,
+    chroma: np.ndarray | None = None,
+    **kwargs: Any,
+) -> npt.NDArray[np.float64]: ...
 @cache(level=30)
 def tonnetz(
     *,
@@ -2293,7 +2335,7 @@ def tonnetz(
     sr: float = 22050,
     chroma: np.ndarray | None = None,
     **kwargs: Any,
-) -> npt.NDArray[np.float64]:
+) -> np.ndarray:
     """Compute the tonal centroid features (tonnetz)
 
     This representation uses the method of [#]_ to project chroma features
@@ -2405,17 +2447,21 @@ def tonnetz(
     if chroma is None:
         chroma = chroma_cqt(y=y, sr=sr, **kwargs)
 
-    # Generate Transformation matrix
-    dim_map = np.linspace(0, 12, num=chroma.shape[-2], endpoint=False)
+    # Build the transform at the precision of the input so that a float32
+    # chromagram does not get promoted (integer inputs still get a float type)
+    dtype = np.result_type(chroma.dtype, np.float32)
 
-    scale = np.asarray([7.0 / 6, 7.0 / 6, 3.0 / 2, 3.0 / 2, 2.0 / 3, 2.0 / 3])
+    # Generate Transformation matrix
+    dim_map = np.linspace(0, 12, num=chroma.shape[-2], endpoint=False, dtype=dtype)
+
+    scale = np.asarray([7.0 / 6, 7.0 / 6, 3.0 / 2, 3.0 / 2, 2.0 / 3, 2.0 / 3], dtype=dtype)
 
     V = np.multiply.outer(scale, dim_map)
 
     # Even rows compute sin()
     V[::2] -= 0.5
 
-    R = np.array([1, 1, 1, 1, 0.5, 0.5])  # Fifths  # Minor  # Major
+    R = np.asarray([1, 1, 1, 1, 0.5, 0.5], dtype=dtype)  # Fifths  # Minor  # Major
 
     phi = R[:, np.newaxis] * np.cos(np.pi * V)
 

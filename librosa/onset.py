@@ -289,11 +289,11 @@ def onset_detect(
 
 
 @overload
-def onset_strength(
+def onset_strength[FloatT: np.floating](
     *,
     y: np.ndarray | None = None,
     sr: float = 22050,
-    S: np.ndarray | None = None,
+    S: npt.NDArray[FloatT],
     lag: int = 1,
     max_size: int = 1,
     S_ref: np.ndarray | None = None,
@@ -305,7 +305,25 @@ def onset_strength(
     mode: Literal["flux", "complex"] | None = None,
     ref: np.ndarray | Deprecated | None = Deprecated(),
     **kwargs: Any,
-) -> npt.NDArray[np.float64]: ...
+) -> npt.NDArray[FloatT]: ...
+@overload
+def onset_strength[FloatT: np.floating](
+    *,
+    y: npt.NDArray[FloatT],
+    sr: float = 22050,
+    S: None = None,
+    lag: int = 1,
+    max_size: int = 1,
+    S_ref: np.ndarray | None = None,
+    detrend: Literal[True],
+    center: bool = True,
+    feature: Callable | None = None,
+    aggregate: Callable | bool | None = None,
+    top_db: float | None = 80.0,
+    mode: Literal["flux", "complex"] | None = None,
+    ref: np.ndarray | Deprecated | None = Deprecated(),
+    **kwargs: Any,
+) -> npt.NDArray[FloatT]: ...
 @overload
 def onset_strength[FloatT: np.floating](
     *,
@@ -1156,7 +1174,11 @@ def onset_strength_multi(
     if detrend:
         import scipy.signal
 
-        onset_env = scipy.signal.lfilter([1.0, -1.0], [1.0, -0.99], onset_env, axis=-1)
+        # construct the filter coefficients at the precision of the input so
+        # that a float32 envelope is not promoted to float64
+        b = np.asarray([1.0, -1.0], dtype=onset_env.dtype)
+        a = np.asarray([1.0, -0.99], dtype=onset_env.dtype)
+        onset_env = scipy.signal.lfilter(b, a, onset_env, axis=-1)
 
     # Trim to match the input duration
     if center:

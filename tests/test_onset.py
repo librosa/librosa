@@ -636,6 +636,37 @@ def test_onset_strength_complex_dtypes_and_edge_cases(rng):
     assert np.all(res_nocenter == 0.0)
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_onset_strength_detrend_dtype(dtype, rng):
+    # regression: the detrend filter coefficients were built in float64, which
+    # promoted a float32 onset envelope to float64 (see #2151)
+    S = np.abs(rng.standard_normal(size=(128, 200))).astype(dtype)
+    oenv = librosa.onset.onset_strength(S=S, detrend=True)
+    assert oenv.dtype == dtype
+
+
+@pytest.mark.parametrize("dtype, expected", [(np.complex64, np.float32), (np.complex128, np.float64)])
+def test_onset_strength_detrend_complex_dtype(dtype, expected, rng):
+    # complex input takes the complex onset mode; detrend must keep the
+    # precision of the magnitude (see #2151)
+    S = (rng.standard_normal(size=(128, 200)) + 1j * rng.standard_normal(size=(128, 200))).astype(dtype)
+    oenv = librosa.onset.onset_strength(S=S, detrend=True)
+    assert oenv.dtype == expected
+
+    # with mode="flux" the complex spectrogram is converted to magnitude
+    # first, so the result must match detrending the real magnitude
+    oenv_flux = librosa.onset.onset_strength(S=S, detrend=True, mode="flux")
+    oenv_real = librosa.onset.onset_strength(S=np.abs(S).astype(expected), detrend=True)
+    np.testing.assert_allclose(oenv_flux, oenv_real, rtol=1e-6, atol=1e-6 * np.abs(oenv_real).max())
+
+
+def test_onset_strength_detrend_float32_matches_float64(rng):
+    S = np.abs(rng.standard_normal(size=(128, 400)))
+    oenv64 = librosa.onset.onset_strength(S=S, detrend=True)
+    oenv32 = librosa.onset.onset_strength(S=S.astype(np.float32), detrend=True)
+    np.testing.assert_allclose(oenv32, oenv64, rtol=1e-4, atol=1e-4 * np.abs(oenv64).max())
+
+
 def test_onset_return_types(ysr: tuple[npt.NDArray[np.float64], int]):
     y64, sr = ysr
     y32 = y64.astype(np.float32)
@@ -649,8 +680,8 @@ def test_onset_return_types(ysr: tuple[npt.NDArray[np.float64], int]):
     assert oenv64.dtype == np.float64
 
     oenv_detrend = librosa.onset.onset_strength(y=y32, sr=sr, detrend=True)
-    assert_type(oenv_detrend, npt.NDArray[np.float64])
-    assert oenv_detrend.dtype == np.float64
+    assert_type(oenv_detrend, npt.NDArray[np.float32])
+    assert oenv_detrend.dtype == np.float32
 
     S_c64: npt.NDArray[np.complex64] = librosa.stft(y32)
     oenv_c64 = librosa.onset.onset_strength(S=S_c64, sr=sr)

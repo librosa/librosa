@@ -1258,6 +1258,76 @@ def test_hybrid_tempogram():
     assert htg_multi.shape == (5, len(freqs), htg.shape[-1]), "Multi-channel shape mismatch"
 
 
+# -- dtype preservation (see #2151) -------------------------------------------
+#
+# These features internally construct helper arrays (transform matrices,
+# analysis windows, frequency grids, filter coefficients) in float64, which
+# silently promoted float32 inputs.  Each of them now builds its helpers at
+# the precision of the input.
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_zero_crossing_rate_dtype(dtype, rng):
+    y = rng.standard_normal(size=4096).astype(dtype)
+    zcr = librosa.feature.zero_crossing_rate(y)
+    assert zcr.dtype == dtype
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_tonnetz_dtype(dtype, rng):
+    chroma = np.abs(rng.standard_normal(size=(12, 10))).astype(dtype)
+    assert librosa.feature.tonnetz(chroma=chroma).dtype == dtype
+
+
+def test_tonnetz_integer_chroma_is_floating(rng):
+    chroma = rng.integers(0, 3, size=(12, 10))
+    assert librosa.feature.tonnetz(chroma=chroma).dtype.kind == "f"
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_tempogram_dtype(dtype, rng):
+    odf = np.abs(rng.standard_normal(size=2048)).astype(dtype)
+    assert librosa.feature.tempogram(onset_envelope=odf).dtype == dtype
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_metrogram_dtype(dtype, rng):
+    # drop the first (0-lag, infinite BPM) bin to avoid nans
+    freqs = librosa.tempo_frequencies(64)[1:].astype(dtype)
+    tg = np.abs(rng.standard_normal(size=(freqs.size, 10))).astype(dtype)
+    assert librosa.feature.metrogram(tg=tg, freqs=freqs).dtype == dtype
+
+
+def test_metrogram_integer_tg_is_floating(rng):
+    freqs = librosa.tempo_frequencies(64)[1:].astype(np.float32)
+    tg = rng.integers(0, 5, size=(freqs.size, 10))
+    assert librosa.feature.metrogram(tg=tg, freqs=freqs).dtype.kind == "f"
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_metrogram_complex_dtype(dtype, rng):
+    freqs = librosa.tempo_frequencies(64)[1:].astype(np.float32)
+    tg = (rng.standard_normal(size=(freqs.size, 10)) + 1j * rng.standard_normal(size=(freqs.size, 10))).astype(dtype)
+    assert librosa.feature.metrogram(tg=tg, freqs=freqs).dtype == dtype
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_hybrid_tempogram_dtype(dtype, rng):
+    odf = np.abs(rng.standard_normal(size=1024)).astype(dtype)
+    htg = librosa.feature.hybrid_tempogram(onset_envelope=odf, win_length=256)
+    assert htg.dtype == dtype
+
+
+def test_hybrid_tempogram_float32_agreement(rng):
+    odf = np.abs(rng.standard_normal(size=1024))
+    htg64 = librosa.feature.hybrid_tempogram(onset_envelope=odf, win_length=256)
+    htg32 = librosa.feature.hybrid_tempogram(onset_envelope=odf.astype(np.float32), win_length=256)
+    # float32 interpolation through the hybrid grid agrees to well within
+    # float32 precision on the bins that carry any energy
+    scale = np.abs(htg64).max()
+    np.testing.assert_allclose(htg32, htg64, rtol=1e-3, atol=1e-3 * scale)
+
+
 # -- top_db passthrough (see #2094) -------------------------------------------
 #
 # power_to_db reduces the peak over the whole array, time axis included, so a
@@ -1708,8 +1778,8 @@ def test_feature_return_types():
     assert poly32.dtype == np.float32
 
     zcr = librosa.feature.zero_crossing_rate(y)
-    assert_type(zcr, npt.NDArray[np.float64])
-    assert zcr.dtype == np.float64
+    assert_type(zcr, npt.NDArray[np.float32])
+    assert zcr.dtype == np.float32
 
     chroma_s32 = librosa.feature.chroma_stft(y=y, sr=sr)
     assert_type(chroma_s32, npt.NDArray[np.float32])
@@ -1733,8 +1803,8 @@ def test_feature_return_types():
     assert chroma_vqt.dtype == np.float32
 
     ton = librosa.feature.tonnetz(chroma=chroma)
-    assert_type(ton, npt.NDArray[np.float64])
-    assert ton.dtype == np.float64
+    assert_type(ton, npt.NDArray[np.float32])
+    assert ton.dtype == np.float32
 
     melspec = librosa.feature.melspectrogram(y=y, sr=sr)
     assert_type(melspec, npt.NDArray[np.float32])
@@ -1805,8 +1875,8 @@ def test_feature_return_types():
 
     # rhythm.py
     tg = librosa.feature.tempogram(y=y, sr=sr, win_length=16)
-    assert_type(tg, npt.NDArray[np.float64])
-    assert tg.dtype == np.float64
+    assert_type(tg, npt.NDArray[np.float32])
+    assert tg.dtype == np.float32
 
     ftg = librosa.feature.fourier_tempogram(y=y, sr=sr, win_length=16)
     assert_type(ftg, npt.NDArray[np.complex64])
@@ -1826,16 +1896,16 @@ def test_feature_return_types():
     assert bpm_est.dtype == np.float64
 
     htg = librosa.feature.hybrid_tempogram(y=y, sr=sr, win_length=16)
-    assert_type(htg, npt.NDArray[np.float64])
-    assert htg.dtype == np.float64
+    assert_type(htg, npt.NDArray[np.float32])
+    assert htg.dtype == np.float32
 
     tgr_audio = librosa.feature.tempogram_ratio(y=y, sr=sr, win_length=16)
-    assert_type(tgr_audio, npt.NDArray[np.float64])
-    assert tgr_audio.dtype == np.float64
+    assert_type(tgr_audio, npt.NDArray[np.float32])
+    assert tgr_audio.dtype == np.float32
 
     tgr_real = librosa.feature.tempogram_ratio(tg=tg, sr=sr)
-    assert_type(tgr_real, npt.NDArray[np.float64])
-    assert tgr_real.dtype == np.float64
+    assert_type(tgr_real, npt.NDArray[np.float32])
+    assert tgr_real.dtype == np.float32
 
     bpm_frames = np.full(ftg.shape[-1], 120.0)
     tgr_cplx = librosa.feature.tempogram_ratio(
@@ -1852,8 +1922,8 @@ def test_feature_return_types():
     assert np.issubdtype(tgr_agg.dtype, np.integer)
 
     mg_real = librosa.feature.metrogram(tg=tg, freqs=librosa.tempo_frequencies(16, sr=sr))
-    assert_type(mg_real, npt.NDArray[np.float64])
-    assert mg_real.dtype == np.float64
+    assert_type(mg_real, npt.NDArray[np.float32])
+    assert mg_real.dtype == np.float32
 
     mg_int = librosa.feature.metrogram(tg=np.ones((16, 4), dtype=np.int_), freqs=librosa.tempo_frequencies(16, sr=sr))
     assert_type(mg_int, npt.NDArray[np.float64])
