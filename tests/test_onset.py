@@ -645,6 +645,21 @@ def test_onset_strength_detrend_dtype(dtype, rng):
     assert oenv.dtype == dtype
 
 
+@pytest.mark.parametrize("dtype, expected", [(np.complex64, np.float32), (np.complex128, np.float64)])
+def test_onset_strength_detrend_complex_dtype(dtype, expected, rng):
+    # complex input takes the complex onset mode; detrend must keep the
+    # precision of the magnitude (see #2151)
+    S = (rng.standard_normal(size=(128, 200)) + 1j * rng.standard_normal(size=(128, 200))).astype(dtype)
+    oenv = librosa.onset.onset_strength(S=S, detrend=True)
+    assert oenv.dtype == expected
+
+    # with mode="flux" the complex spectrogram is converted to magnitude
+    # first, so the result must match detrending the real magnitude
+    oenv_flux = librosa.onset.onset_strength(S=S, detrend=True, mode="flux")
+    oenv_real = librosa.onset.onset_strength(S=np.abs(S).astype(expected), detrend=True)
+    np.testing.assert_allclose(oenv_flux, oenv_real, rtol=1e-6, atol=1e-6 * np.abs(oenv_real).max())
+
+
 def test_onset_strength_detrend_float32_matches_float64(rng):
     S = np.abs(rng.standard_normal(size=(128, 400)))
     oenv64 = librosa.onset.onset_strength(S=S, detrend=True)
