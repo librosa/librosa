@@ -2910,15 +2910,6 @@ def abs2(x: np.ndarray | complex | _Real | _Complex, dtype: DTypeLike | None = N
         return np.square(x, dtype=dtype)
 
 
-@numba.jit(nopython=True, cache=True)
-def _phasor_angles(x, z):
-    # Write into z directly instead of using a dynamic vectorize: for float32 input
-    # that computes in complex128 and casts into z through a buffer, which also
-    # reads the uninitialized contents of z and can warn about invalid values.
-    for i in range(x.shape[0]):
-        z[i] = np.cos(x[i]) + 1j * np.sin(x[i])
-
-
 @overload
 def phasor(  # type: ignore[overload-overlap]
     angles: NDArray[np.float32] | NDArray[np.integer], *, mag: np.ndarray | _Number | None = None
@@ -2992,10 +2983,9 @@ def phasor(
     array([5.000e-01+0.j , 9.185e-17+1.5j])
     """
     angles = np.asarray(angles)
-    # Keep Fortran order for Fortran-ordered input, e.g. STFT phases
-    order: Literal["C", "F"] = "F" if np.isfortran(angles) else "C"
-    z = np.empty(angles.shape, dtype=dtype_r2c(angles.dtype), order=order)
-    _phasor_angles(angles.ravel(order=order), z.ravel(order=order))
+    z = np.empty_like(angles, dtype=dtype_r2c(angles.dtype))
+    np.cos(angles, out=z.real)
+    np.sin(angles, out=z.imag)
 
     if mag is not None:
         z *= mag
