@@ -1664,6 +1664,20 @@ def test_phasor(dtype, angles, mag):
     assert z2.dtype == librosa.util.dtype_r2c(dtype)
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_phasor_order(dtype, order):
+    angles = np.linspace(-10, 10, 600, dtype=dtype).reshape((20, 30), order=order)
+    z = librosa.util.phasor(angles)
+    # STFT phases are Fortran-ordered, so the output should keep the input layout
+    assert z.flags.f_contiguous == angles.flags.f_contiguous
+    assert np.allclose(z, np.exp(1j * angles))
+
+    # Non-contiguous input
+    angles = angles[::2, ::-3]
+    assert np.allclose(librosa.util.phasor(angles), np.exp(1j * angles))
+
+
 @pytest.mark.network
 @pytest.mark.parametrize("bib", [False, True])
 def test_cite_released(bib):

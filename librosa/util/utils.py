@@ -2910,11 +2910,6 @@ def abs2(x: np.ndarray | complex | _Real | _Complex, dtype: DTypeLike | None = N
         return np.square(x, dtype=dtype)
 
 
-@numba.vectorize(nopython=True, cache=True, identity=1)  # type: ignore
-def _phasor_angles(x) -> np.complexfloating:
-    return np.cos(x) + 1j * np.sin(x)  # type: ignore
-
-
 @overload
 def phasor(  # type: ignore[overload-overlap]
     angles: NDArray[np.float32] | NDArray[np.integer], *, mag: np.ndarray | _Number | None = None
@@ -2987,8 +2982,10 @@ def phasor(
     >>> librosa.util.phasor(np.array([0, np.pi / 2]), mag=np.array([0.5, 1.5]))
     array([5.000e-01+0.j , 9.185e-17+1.5j])
     """
-    z = np.empty_like(angles, dtype=dtype_r2c(np.asarray(angles).dtype))
-    _phasor_angles(angles, z)
+    angles = np.asarray(angles)
+    z = np.empty_like(angles, dtype=dtype_r2c(angles.dtype))
+    np.cos(angles, out=z.real)
+    np.sin(angles, out=z.imag)
 
     if mag is not None:
         z *= mag
