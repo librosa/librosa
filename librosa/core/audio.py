@@ -2479,7 +2479,8 @@ def mu_compress(
     if np.any(x < -1) or np.any(x > 1):
         raise ParameterValueError(f"mu-law input x={x} must be in the range [-1, +1].")
 
-    x_comp: np.ndarray = np.sign(x) * np.log1p(mu * np.abs(x)) / np.log1p(mu)
+    # Divide by a Python float so that float32 input is not promoted to float64
+    x_comp: np.ndarray = np.sign(x) * np.log1p(mu * np.abs(x)) / float(np.log1p(mu))
 
     if quantize:
         y: np.ndarray = (

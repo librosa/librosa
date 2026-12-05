@@ -3004,20 +3004,26 @@ def pcen(
 
     import scipy.signal
 
+    # Build the filter in the precision of the input,
+    # so that float32 input is not promoted to float64
+    dtype = np.result_type(S_ref.dtype, np.float32)
+    b_coef = np.array([b], dtype=dtype)
+    a_coef = np.array([1, b - 1], dtype=dtype)
+
     if zi is None:
         # Make sure zi matches dimension to input
         shape = tuple([1] * S_ref.ndim)
-        zi = np.empty(shape)
-        zi[:] = scipy.signal.lfilter_zi([b], [1, b - 1])[:]
+        zi = np.empty(shape, dtype=dtype)
+        zi[:] = scipy.signal.lfilter_zi(b_coef, a_coef)[:]
 
     # Temporal integration
     S_smooth: np.ndarray
     zf: np.ndarray
-    S_smooth, zf = scipy.signal.lfilter([b], [1, b - 1], S_ref, zi=zi, axis=axis)
+    S_smooth, zf = scipy.signal.lfilter(b_coef, a_coef, S_ref, zi=zi, axis=axis)
 
     # Adaptive gain control
     # Working in log-space gives us some stability, and a slight speedup
-    smooth = np.exp(-gain * (np.log(eps) + np.log1p(S_smooth / eps)))
+    smooth = np.exp(-gain * (float(np.log(eps)) + np.log1p(S_smooth / eps)))
 
     # Dynamic range compression
     S_out: np.ndarray
