@@ -2584,6 +2584,21 @@ def test_pcen_complex():
 
 
 @pytest.mark.parametrize("max_size", [1, 3])
+@pytest.mark.parametrize("bias, power", [(2.0, 0.5), (0.0, 0.5), (2.0, 0.0)])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_pcen_dtype(max_size, bias, power, dtype):
+    S = np.abs(np.random.default_rng(0).standard_normal((9, 30))).astype(dtype)
+
+    P, zf = librosa.pcen(S, max_size=max_size, bias=bias, power=power, return_zf=True)
+    assert P.dtype == dtype
+    assert zf.dtype == dtype
+
+    # Values match the float64 computation within float32 tolerance
+    P64 = librosa.pcen(S.astype(np.float64), max_size=max_size, bias=bias, power=power)
+    assert np.allclose(P, P64, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("max_size", [1, 3])
 @pytest.mark.parametrize("Z", [np.zeros((9, 30))])
 def test_pcen_zeros(max_size, Z):
     P = librosa.pcen(
@@ -3105,6 +3120,18 @@ def test_mu_expand(mu, quantize):
     if not quantize:
         # Without quantization, companding should be exact
         assert np.allclose(x, z)
+
+
+@pytest.mark.parametrize("mu", [15, 255])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_mu_compress_dtype(mu, dtype):
+    # Without quantization, companding preserves the input precision
+    x = np.linspace(-1, 1, num=5, endpoint=True, dtype=dtype)
+    y = librosa.mu_compress(x, mu=mu, quantize=False)
+    assert y.dtype == dtype
+
+    z = librosa.mu_expand(y, mu=mu, quantize=False)
+    assert z.dtype == dtype
 
 
 def test_mu_expand_badmu():
