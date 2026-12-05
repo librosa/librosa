@@ -2589,9 +2589,7 @@ def test_pcen_complex():
 def test_pcen_dtype(max_size, bias, power, dtype):
     S = np.abs(np.random.default_rng(0).standard_normal((9, 30))).astype(dtype)
 
-    P, zf = librosa.pcen(
-        S, max_size=max_size, bias=bias, power=power, return_zf=True
-    )
+    P, zf = librosa.pcen(S, max_size=max_size, bias=bias, power=power, return_zf=True)
     assert P.dtype == dtype
     assert zf.dtype == dtype
 
