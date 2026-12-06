@@ -2586,8 +2586,8 @@ def test_pcen_complex():
 @pytest.mark.parametrize("max_size", [1, 3])
 @pytest.mark.parametrize("bias, power", [(2.0, 0.5), (0.0, 0.5), (2.0, 0.0)])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_pcen_dtype(max_size, bias, power, dtype):
-    S = np.abs(np.random.default_rng(0).standard_normal((9, 30))).astype(dtype)
+def test_pcen_dtype(max_size, bias, power, dtype, rng):
+    S = np.abs(rng.standard_normal((9, 30))).astype(dtype)
 
     P, zf = librosa.pcen(S, max_size=max_size, bias=bias, power=power, return_zf=True)
     assert P.dtype == dtype
