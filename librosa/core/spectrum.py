@@ -2675,6 +2675,66 @@ def fmt(
 
 
 @overload
+def pcen[FloatT: np.floating](
+    S: NDArray[FloatT],
+    *,
+    sr: float = ...,
+    hop_length: int = ...,
+    gain: float = ...,
+    bias: float = ...,
+    power: float = ...,
+    time_constant: float = ...,
+    eps: float = ...,
+    b: float | None = ...,
+    max_size: int = ...,
+    S_ref: NDArray[FloatT] | None = ...,
+    axis: int = ...,
+    max_axis: int | None = ...,
+    zi: NDArray[FloatT] | None = ...,
+    return_zf: Literal[False] = ...,
+    ref: np.ndarray | Deprecated | None = ...,
+) -> NDArray[FloatT]: ...
+@overload
+def pcen[FloatT: np.floating](
+    S: NDArray[FloatT],
+    *,
+    sr: float = ...,
+    hop_length: int = ...,
+    gain: float = ...,
+    bias: float = ...,
+    power: float = ...,
+    time_constant: float = ...,
+    eps: float = ...,
+    b: float | None = ...,
+    max_size: int = ...,
+    S_ref: NDArray[FloatT] | None = ...,
+    axis: int = ...,
+    max_axis: int | None = ...,
+    zi: NDArray[FloatT] | None = ...,
+    return_zf: Literal[True],
+    ref: np.ndarray | Deprecated | None = ...,
+) -> tuple[NDArray[FloatT], NDArray[FloatT]]: ...
+@overload
+def pcen[FloatT: np.floating](
+    S: NDArray[FloatT],
+    *,
+    sr: float = ...,
+    hop_length: int = ...,
+    gain: float = ...,
+    bias: float = ...,
+    power: float = ...,
+    time_constant: float = ...,
+    eps: float = ...,
+    b: float | None = ...,
+    max_size: int = ...,
+    S_ref: NDArray[FloatT] | None = ...,
+    axis: int = ...,
+    max_axis: int | None = ...,
+    zi: NDArray[FloatT] | None = ...,
+    return_zf: bool = ...,
+    ref: np.ndarray | Deprecated | None = ...,
+) -> NDArray[FloatT] | tuple[NDArray[FloatT], NDArray[FloatT]]: ...
+@overload
 def pcen(
     S: np.ndarray,
     *,
@@ -2693,7 +2753,7 @@ def pcen(
     zi: np.ndarray | None = ...,
     return_zf: Literal[False] = ...,
     ref: np.ndarray | Deprecated | None = ...,
-) -> NDArray[np.float64]: ...
+) -> NDArray[np.floating]: ...
 @overload
 def pcen(
     S: np.ndarray,
@@ -2713,7 +2773,7 @@ def pcen(
     zi: np.ndarray | None = ...,
     return_zf: Literal[True],
     ref: np.ndarray | Deprecated | None = ...,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+) -> tuple[NDArray[np.floating], NDArray[np.floating]]: ...
 @overload
 def pcen(
     S: np.ndarray,
@@ -2733,7 +2793,7 @@ def pcen(
     zi: np.ndarray | None = ...,
     return_zf: bool = ...,
     ref: np.ndarray | Deprecated | None = ...,
-) -> NDArray[np.float64] | tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+) -> NDArray[np.floating] | tuple[NDArray[np.floating], NDArray[np.floating]]: ...
 @cache(level=30)
 def pcen(
     S: np.ndarray,
@@ -2753,7 +2813,7 @@ def pcen(
     zi: np.ndarray | None = None,
     return_zf: bool = False,
     ref: np.ndarray | Deprecated | None = Deprecated(),
-) -> NDArray[np.float64] | tuple[NDArray[np.float64], NDArray[np.float64]]:
+) -> NDArray[np.floating] | tuple[NDArray[np.floating], NDArray[np.floating]]:
     """Per-channel energy normalization (PCEN)
 
     This function normalizes a time-frequency representation ``S`` by
