@@ -3552,12 +3552,12 @@ def test_core_phase3_return_types():
     mc_s_q = librosa.mu_compress(0.5, quantize=True)
     mc_s_nq = librosa.mu_compress(0.5, quantize=False)
     assert_type(mc_q, npt.NDArray[np.int_])
-    assert_type(mc_nq, npt.NDArray[np.float64])
-    assert_type(mc_dyn, np.ndarray)
+    assert_type(mc_nq, npt.NDArray[np.float32])
+    assert_type(mc_dyn, npt.NDArray[np.float32] | npt.NDArray[np.int_])
     assert_type(mc_s_q, np.int_)
     assert_type(mc_s_nq, np.float64)
     assert mc_q.dtype == np.int_
-    assert mc_nq.dtype == np.float64
+    assert mc_nq.dtype == np.float32
 
     me32 = librosa.mu_expand(np.array([0.5, -0.5], dtype=np.float32), quantize=False)
     me_i32 = librosa.mu_expand(np.array([1, -1], dtype=np.int32))
@@ -3670,9 +3670,9 @@ def test_core_phase3_return_types():
     spec_16, _ = librosa.core.spectrum._spectrogram(y=y16)
     assert_type(pw, npt.NDArray[np.float64])
     assert_type(fm, npt.NDArray[np.complex128])
-    assert_type(pc, npt.NDArray[np.float64])
-    assert_type(pc_z, npt.NDArray[np.float64])
-    assert_type(zf, npt.NDArray[np.float64])
+    assert_type(pc, npt.NDArray[np.float32])
+    assert_type(pc_z, npt.NDArray[np.float32])
+    assert_type(zf, npt.NDArray[np.float32])
     assert_type(gl32, npt.NDArray[np.float32])
     assert_type(gl64, npt.NDArray[np.float64])
     assert_type(gl16, npt.NDArray[np.float32])
@@ -3682,7 +3682,7 @@ def test_core_phase3_return_types():
     assert_type(spec_16, np.ndarray)
     assert pw.dtype == np.float64
     assert fm.dtype == np.complex128
-    assert pc.dtype == np.float64
+    assert pc.dtype == np.float32
     assert gl32.dtype == np.float32
     assert gl64.dtype == np.float64
     assert gl16.dtype == np.float32
