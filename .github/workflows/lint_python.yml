@@ -17,6 +17,8 @@ jobs:
   lint_python:
     name: "Lint and code analysis"
     runs-on: ubuntu-latest
+    env:
+      MPLBACKEND: Agg
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -37,7 +39,7 @@ jobs:
     - name: Install lint dependencies
       shell: bash -el {0}
       run: |
-        uv pip install --prefix "$CONDA_PREFIX" --group lint
+        uv pip install --prefix "$CONDA_PREFIX" -e . --group lint
         micromamba info
         uv pip list --prefix "$CONDA_PREFIX"
 
@@ -80,6 +82,14 @@ jobs:
     - name: Type check package
       shell: bash -el {0}
       run: python -m mypy --pretty librosa
+
+    - name: Type check implementations (stubs hidden)
+      shell: bash -el {0}
+      run: python scripts/mypy_impl.py
+
+    - name: Check stubs against runtime
+      shell: bash -el {0}
+      run: python -m mypy.stubtest librosa --allowlist stubtest_allowlist.txt --mypy-config-file pyproject.toml
     
     - name: Type check tests
       shell: bash -el {0}

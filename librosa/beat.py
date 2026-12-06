@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, overload
+from typing import TYPE_CHECKING
 
 import numba
 import numpy as np
@@ -27,66 +27,6 @@ if TYPE_CHECKING:
 __all__ = ["beat_track", "plp"]
 
 
-@overload  # units="frames" | "samples", sparse=True (default)
-def beat_track[BpmT: _BpmLike = float | npt.NDArray[np.float64]](
-    *,
-    y: npt.NDArray[np.floating] | None = None,
-    sr: float = 22050,
-    onset_envelope: npt.NDArray[np.floating] | None = None,
-    hop_length: int = 512,
-    start_bpm: float = 120.0,
-    tightness: float = 100,
-    trim: bool = True,
-    bpm: BpmT | None = None,
-    prior: scipy.stats.rv_continuous | None = None,
-    units: Literal["frames", "samples"] = "frames",
-    sparse: Literal[True] = True,
-) -> tuple[BpmT, npt.NDArray[np.int_]]: ...
-@overload  # units="time", sparse=True (default)
-def beat_track[BpmT: _BpmLike = float | npt.NDArray[np.float64]](
-    *,
-    y: npt.NDArray[np.floating] | None = None,
-    sr: float = 22050,
-    onset_envelope: npt.NDArray[np.floating] | None = None,
-    hop_length: int = 512,
-    start_bpm: float = 120.0,
-    tightness: float = 100,
-    trim: bool = True,
-    bpm: BpmT | None = None,
-    prior: scipy.stats.rv_continuous | None = None,
-    units: Literal["time"],
-    sparse: Literal[True] = True,
-) -> tuple[BpmT, npt.NDArray[np.float64]]: ...
-@overload  # sparse=False
-def beat_track[BpmT: _BpmLike = npt.NDArray[np.float64]](
-    *,
-    y: npt.NDArray[np.floating] | None = None,
-    sr: float = 22050,
-    onset_envelope: npt.NDArray[np.floating] | None = None,
-    hop_length: int = 512,
-    start_bpm: float = 120.0,
-    tightness: float = 100,
-    trim: bool = True,
-    bpm: BpmT | None = None,
-    prior: scipy.stats.rv_continuous | None = None,
-    units: Literal["frames", "samples", "time"] = "frames",
-    sparse: Literal[False],
-) -> tuple[BpmT, npt.NDArray[np.bool]]: ...
-@overload  # gradual fallback for dynamic sparse/units/bpm
-def beat_track(
-    *,
-    y: npt.NDArray[np.floating] | None = None,
-    sr: float = 22050,
-    onset_envelope: npt.NDArray[np.floating] | None = None,
-    hop_length: int = 512,
-    start_bpm: float = 120.0,
-    tightness: float = 100,
-    trim: bool = True,
-    bpm: _BpmLike | None = None,
-    prior: scipy.stats.rv_continuous | None = None,
-    units: str = "frames",
-    sparse: bool = True,
-) -> tuple[float | np.floating | np.integer | np.ndarray, np.ndarray]: ...
 @cache(level=30)
 def beat_track(
     *,
@@ -317,38 +257,14 @@ def beat_track(
         if units == "frames":
             pass
         elif units == "samples":
-            return (bpm, core.frames_to_samples(beats, hop_length=hop_length))
+            return (bpm, np.asarray(core.frames_to_samples(beats, hop_length=hop_length)))
         elif units == "time":
-            return (bpm, core.frames_to_time(beats, hop_length=hop_length, sr=sr))
+            return (bpm, np.asarray(core.frames_to_time(beats, hop_length=hop_length, sr=sr)))
         else:
             raise ParameterValueError(f"Invalid unit type: {units}")
     return (bpm, beats)
 
 
-@overload
-def plp[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    onset_envelope: npt.NDArray[FloatT],
-    hop_length: int = 512,
-    win_length: int = 384,
-    tempo_min: float | None = 30,
-    tempo_max: float | None = 300,
-    prior: scipy.stats.rv_continuous | None = None,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def plp[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    onset_envelope: None = None,
-    hop_length: int = 512,
-    win_length: int = 384,
-    tempo_min: float | None = 30,
-    tempo_max: float | None = 300,
-    prior: scipy.stats.rv_continuous | None = None,
-) -> npt.NDArray[FloatT]: ...
 @cache(level=30)
 def plp(
     *,

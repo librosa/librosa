@@ -12,6 +12,7 @@ from .matching import match_events as match_events
 from .matching import match_intervals as match_intervals
 from .utils import MAX_MEM_BLOCK as MAX_MEM_BLOCK
 from .utils import _ensure_hz as _ensure_hz
+from .utils import _ensure_hz_optional as _ensure_hz_optional
 from .utils import _ensure_pitch_class as _ensure_pitch_class
 from .utils import abs2 as abs2
 from .utils import align_samples as align_samples

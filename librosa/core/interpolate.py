@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -16,8 +16,6 @@ from .convert import times_like
 
 if TYPE_CHECKING:
     from typing import Literal
-
-    from numpy.typing import NDArray
 
     from .._typing import _InterpKind
 
@@ -285,45 +283,6 @@ def _interp_axis(
     return np.swapaxes(res_s, norm_ax, -1)
 
 
-@overload
-def interp_time[ScalarT: np.inexact](
-    x: NDArray[ScalarT],
-    *,
-    target_times: np.ndarray,
-    times: np.ndarray | None = ...,
-    sr: float = ...,
-    hop_length: int = ...,
-    kind: _InterpKind = ...,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
-    axis: int = ...,
-    assume_sorted: bool = ...,
-) -> NDArray[ScalarT]: ...
-@overload
-def interp_time(
-    x: NDArray[np.integer],
-    *,
-    target_times: np.ndarray,
-    times: np.ndarray | None = ...,
-    sr: float = ...,
-    hop_length: int = ...,
-    kind: _InterpKind = ...,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
-    axis: int = ...,
-    assume_sorted: bool = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def interp_time(
-    x: np.ndarray,
-    *,
-    target_times: np.ndarray,
-    times: np.ndarray | None = ...,
-    sr: float = ...,
-    hop_length: int = ...,
-    kind: _InterpKind = ...,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
-    axis: int = ...,
-    assume_sorted: bool = ...,
-) -> np.ndarray: ...
 def interp_time(
     x: np.ndarray,
     *,
@@ -430,39 +389,6 @@ def interp_time(
     )
 
 
-@overload
-def interp_frequency[ScalarT: np.inexact](
-    x: NDArray[ScalarT],
-    *,
-    target_freqs: np.ndarray,
-    freqs: np.ndarray,
-    kind: _InterpKind = ...,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
-    axis: int = ...,
-    assume_sorted: bool = ...,
-) -> NDArray[ScalarT]: ...
-@overload
-def interp_frequency(
-    x: NDArray[np.integer],
-    *,
-    target_freqs: np.ndarray,
-    freqs: np.ndarray,
-    kind: _InterpKind = ...,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
-    axis: int = ...,
-    assume_sorted: bool = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def interp_frequency(
-    x: np.ndarray,
-    *,
-    target_freqs: np.ndarray,
-    freqs: np.ndarray,
-    kind: _InterpKind = ...,
-    fill_value: float | tuple[float, float] | Literal["extrapolate"] = ...,
-    axis: int = ...,
-    assume_sorted: bool = ...,
-) -> np.ndarray: ...
 def interp_frequency(
     x: np.ndarray,
     *,

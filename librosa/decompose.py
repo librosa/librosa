@@ -9,7 +9,7 @@ general matrix decomposition (e.g. NMF).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING
 
 import numpy as np
 import scipy.sparse
@@ -26,7 +26,7 @@ from .util.deprecation import _warn_spmatrix
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
-    from typing import Any, Literal
+    from typing import Any
 
     from numpy.typing import ArrayLike, NDArray
 
@@ -35,42 +35,6 @@ if TYPE_CHECKING:
 __all__ = ["decompose", "hpss", "nn_filter", "pitch_basis", "pitch_nmf"]
 
 
-@overload
-def decompose(
-    S: NDArray[np.float64] | NDArray[np.float16] | NDArray[np.longdouble] | NDArray[np.integer],
-    *,
-    n_components: int | None = ...,
-    transformer: None = ...,
-    sort: bool = ...,
-    fit: bool = ...,
-    components: np.ndarray | None = ...,
-    activations: np.ndarray | None = ...,
-    **kwargs: Any,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
-@overload
-def decompose(
-    S: NDArray[np.float32],
-    *,
-    n_components: int | None = ...,
-    transformer: None = ...,
-    sort: bool = ...,
-    fit: bool = ...,
-    components: np.ndarray | None = ...,
-    activations: np.ndarray | None = ...,
-    **kwargs: Any,
-) -> tuple[NDArray[np.float32], NDArray[np.float32]]: ...
-@overload
-def decompose(
-    S: np.ndarray,
-    *,
-    n_components: int | None = ...,
-    transformer: object | None = ...,
-    sort: bool = ...,
-    fit: bool = ...,
-    components: np.ndarray | None = ...,
-    activations: np.ndarray | None = ...,
-    **kwargs: Any,
-) -> tuple[np.ndarray, np.ndarray]: ...
 def decompose(
     S: np.ndarray,
     *,
@@ -486,42 +450,6 @@ def pitch_nmf[FloatT: np.floating](
     )
 
 
-@overload
-def hpss[ScalarT: np.inexact](
-    S: NDArray[ScalarT],
-    *,
-    kernel_size: _IntLike_co | tuple[_IntLike_co, _IntLike_co] | list[_IntLike_co] = ...,
-    power: float = ...,
-    mask: Literal[False] = ...,
-    margin: _FloatLike_co | tuple[_FloatLike_co, _FloatLike_co] | list[_FloatLike_co] = ...,
-) -> tuple[NDArray[ScalarT], NDArray[ScalarT]]: ...
-@overload
-def hpss(  # type: ignore[overload-overlap]
-    S: NDArray[np.float32] | NDArray[np.complex64],
-    *,
-    kernel_size: _IntLike_co | tuple[_IntLike_co, _IntLike_co] | list[_IntLike_co] = ...,
-    power: int = ...,
-    mask: Literal[True],
-    margin: _FloatLike_co | tuple[_FloatLike_co, _FloatLike_co] | list[_FloatLike_co] = ...,
-) -> tuple[NDArray[np.float32], NDArray[np.float32]]: ...
-@overload
-def hpss(
-    S: NDArray[np.float64] | NDArray[np.complex128],
-    *,
-    kernel_size: _IntLike_co | tuple[_IntLike_co, _IntLike_co] | list[_IntLike_co] = ...,
-    power: int = ...,
-    mask: Literal[True],
-    margin: _FloatLike_co | tuple[_FloatLike_co, _FloatLike_co] | list[_FloatLike_co] = ...,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
-@overload
-def hpss(
-    S: np.ndarray,
-    *,
-    kernel_size: _IntLike_co | tuple[_IntLike_co, _IntLike_co] | list[_IntLike_co] = ...,
-    power: float = ...,
-    mask: bool = ...,
-    margin: _FloatLike_co | tuple[_FloatLike_co, _FloatLike_co] | list[_FloatLike_co] = ...,
-) -> tuple[np.ndarray, np.ndarray]: ...
 @cache(level=30)
 def hpss(
     S: np.ndarray,
@@ -853,7 +781,7 @@ def nn_filter[ScalarT: np.number](
     if rec is None:
         kwargs = dict(kwargs)
         kwargs["sparse"] = True
-        rec_s = segment.recurrence_matrix(S, axis=axis, **kwargs)
+        rec_s = scipy.sparse.csc_array(segment.recurrence_matrix(S, axis=axis, **kwargs))
     elif not scipy.sparse.issparse(rec):
         rec_s = scipy.sparse.csc_array(rec)
     else:

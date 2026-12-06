@@ -108,6 +108,7 @@ exclude = ["tests*", "docs*"]
 librosa = [
     "util/example_data/*",
     "py.typed",
+    "**/*.pyi",
     "core/intervals.msgpack",
 ]
 
@@ -135,7 +136,6 @@ exclude_lines = [
     "@numba.vectorize",
     "pragma: no cover",
     "if TYPE_CHECKING:",
-    "@overload",
 ]
 
 [tool.mypy]
@@ -190,6 +190,7 @@ select = [
     "ISC",   # flake8-implicit-str-concat
     "RSE",   # flake8-raise
     "FURB",  # refurb (modern python idioms)
+    "TID251",  # flake8-tidy-imports (ban typing.overload in .py implementations)
 ]
 ignore = [
     "D107",  # This only affects inherited classes for us
@@ -203,7 +204,6 @@ ignore = [
     "D415",  # First line punctuation is not that important
     "D416",  # Section name colon is not compatible with numpydoc
     "D417",  # Missing argument descriptions are okay sometimes
-    "S101",  # Sometimes we need asserts for type checking to work
     "SIM108",  # Ternary operators are bad for readability
     "SIM300",  # Yoda condition is different in numpy vectorized code
     "RUF022",  # We actually like having control over __all__ ordering
@@ -214,9 +214,13 @@ ignore = [
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.overload".msg = "Overloads belong in the module's .pyi stub, not the .py implementation."
+
 [tool.ruff.lint.per-file-ignores]
 "**/__init__.py" = ["F401"]
 "**/__init__.pyi" = ["F401"]
+"*.pyi" = ["TID251"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["librosa.util.deprecation.Deprecated"]
@@ -263,4 +267,8 @@ exclude_files = [
 ]
 "tests/**/*.py" = [
     "D",     # Disable strict pydocstyle checks for unit tests
+    "S101",  # Pytest uses assert statements
+]
+"scripts/**/*.py" = [
+    "S101",  # Maintenance scripts may use assert statements
 ]

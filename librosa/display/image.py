@@ -453,8 +453,8 @@ def specshow(
     >>> ax[1].label_outer()
     >>> librosa.display.colorbar_db(img, ax=ax)
     """
-    fmin = util._ensure_hz(fmin)
-    fmax = util._ensure_hz(fmax)
+    fmin = util._ensure_hz_optional(fmin)
+    fmax = util._ensure_hz_optional(fmax)
 
     all_params = dict(
         kwargs=kwargs,

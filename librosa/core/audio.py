@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, overload
+from typing import TYPE_CHECKING, Literal
 
 import lazy_loader as lazy
 import numpy as np
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import DTypeLike, NDArray
 
-    from .._typing import _Array1D, _DType, _FloatLike_co, _IntLike_co, _Real, _SequenceLike
+    from .._typing import _Array1D, _FloatLike_co, _IntLike_co, _Real, _SequenceLike
 
 
 # Lazy-load optional dependencies
@@ -67,39 +67,6 @@ __all__ = [
 # -- CORE ROUTINES --#
 # Load should never be cached, since we cannot verify that the contents of
 # 'path' are unchanged across calls.
-@overload
-def load(
-    path: str | int | os.PathLike[Any] | sf.SoundFile | BinaryIO,
-    *,
-    sr: float | None = ...,
-    mono: bool = ...,
-    offset: float = ...,
-    duration: float | None = ...,
-    dtype: _DType[np.float32] = ...,
-    res_type: str = ...,
-) -> tuple[NDArray[np.float32], int | float]: ...
-@overload
-def load[FloatT: np.floating](
-    path: str | int | os.PathLike[Any] | sf.SoundFile | BinaryIO,
-    *,
-    sr: float | None = ...,
-    mono: bool = ...,
-    offset: float = ...,
-    duration: float | None = ...,
-    dtype: _DType[FloatT],
-    res_type: str = ...,
-) -> tuple[NDArray[FloatT], int | float]: ...
-@overload
-def load(
-    path: str | int | os.PathLike[Any] | sf.SoundFile | BinaryIO,
-    *,
-    sr: float | None = ...,
-    mono: bool = ...,
-    offset: float = ...,
-    duration: float | None = ...,
-    dtype: DTypeLike,
-    res_type: str = ...,
-) -> tuple[np.ndarray, int | float]: ...
 def load(
     path: str | int | os.PathLike[Any] | sf.SoundFile | BinaryIO,
     *,
@@ -242,29 +209,6 @@ def __soundfile_load(path, offset, duration, dtype):
     return y, sr_native
 
 
-@overload
-def loadx(
-    key: str,
-    *,
-    hq: bool | None = ...,
-    dtype: _DType[np.float32] = ...,
-    **kwargs: Any,
-) -> tuple[NDArray[np.float32], int | float]: ...
-@overload
-def loadx[FloatT: np.floating](
-    key: str,
-    *,
-    hq: bool | None = ...,
-    dtype: _DType[FloatT],
-    **kwargs: Any,
-) -> tuple[NDArray[FloatT], int | float]: ...
-@overload
-def loadx(
-    key: str,
-    *,
-    hq: bool | None = ...,
-    **kwargs: Any,
-) -> tuple[np.ndarray, int | float]: ...
 def loadx(key: str, *, hq: bool | None = None, **kwargs: Any) -> tuple[np.ndarray, int | float]:
     """Load an example audio file by key.
 
@@ -355,29 +299,6 @@ def _init_output(out: np.ndarray | None, shape: tuple[int, ...], dtype: np.dtype
     return out
 
 
-@overload
-def to_mono[FloatT: np.floating](
-    *signals: np.ndarray,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: NDArray[FloatT],
-) -> NDArray[FloatT]: ...
-@overload
-def to_mono[FloatT: np.floating](
-    signal: NDArray[FloatT],
-    /,
-    *,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: None = ...,
-) -> NDArray[FloatT]: ...
-@overload
-def to_mono(
-    *signals: np.ndarray,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: np.ndarray | None = ...,
-) -> np.ndarray: ...
 def to_mono(
     *signals: np.ndarray,
     pad: bool = True,
@@ -491,46 +412,6 @@ def to_mono(
     return output
 
 
-@overload
-def to_stereo[FloatT: np.floating](
-    *,
-    left: np.ndarray | None,
-    right: np.ndarray | None,
-    downmix: bool = ...,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: NDArray[FloatT],
-) -> NDArray[FloatT]: ...
-@overload
-def to_stereo(  # type: ignore[overload-overlap]
-    *,
-    left: NDArray[np.float32] | None,
-    right: NDArray[np.float32] | None,
-    downmix: bool = ...,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: None = ...,
-) -> NDArray[np.float32]: ...
-@overload
-def to_stereo(
-    *,
-    left: NDArray[np.float64] | None,
-    right: NDArray[np.float64] | None,
-    downmix: bool = ...,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: None = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def to_stereo(
-    *,
-    left: np.ndarray | None,
-    right: np.ndarray | None,
-    downmix: bool = ...,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: np.ndarray | None = ...,
-) -> np.ndarray: ...
 def to_stereo(
     *,
     left: np.ndarray | None,
@@ -612,10 +493,9 @@ def to_stereo(
     """
     # This flag tracks whether we had only one signal to begin with
     onesided = True
-    if left is None and right is None:
-        raise ParameterValueError("At least one of 'left' or 'right' must be provided")
-
-    elif left is None:
+    if left is None:
+        if right is None:
+            raise ParameterValueError("At least one of 'left' or 'right' must be provided")
         # These are somewhat inefficient ways to allocate a silent channel,
         # but it makes the logic simple and clear below
         left = np.zeros_like(right)
@@ -623,9 +503,6 @@ def to_stereo(
         right = np.zeros_like(left)
     else:
         onesided = False
-
-    # This assert tells mypy that both arrays now exist
-    assert left is not None and right is not None
 
     # First, deal with padding
     if pad:
@@ -669,32 +546,6 @@ def to_stereo(
     return output
 
 
-@overload
-def to_multi[FloatT: np.floating](
-    *signals: np.ndarray,
-    downmix: bool = ...,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: NDArray[FloatT],
-) -> NDArray[FloatT]: ...
-@overload
-def to_multi[FloatT: np.floating](
-    signal: NDArray[FloatT],
-    /,
-    *,
-    downmix: bool = ...,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: None = ...,
-) -> NDArray[FloatT]: ...
-@overload
-def to_multi(
-    *signals: np.ndarray,
-    downmix: bool = ...,
-    pad: bool = ...,
-    norm: bool = ...,
-    out: np.ndarray | None = ...,
-) -> np.ndarray: ...
 def to_multi(
     *signals: np.ndarray,
     downmix: bool = True,
@@ -1123,18 +974,6 @@ def get_samplerate(path: str | int | sf.SoundFile | BinaryIO) -> float:
     return sf.info(path).samplerate  # type: ignore
 
 
-@overload
-def autocorrelate(
-    y: NDArray[np.float16] | NDArray[np.float32], *, max_size: int | None = ..., axis: int = ...
-) -> NDArray[np.float32]: ...
-@overload
-def autocorrelate[ScalarT: np.inexact](
-    y: NDArray[ScalarT], *, max_size: int | None = ..., axis: int = ...
-) -> NDArray[ScalarT]: ...
-@overload
-def autocorrelate(y: NDArray[np.integer], *, max_size: int | None = ..., axis: int = ...) -> NDArray[np.float64]: ...
-@overload
-def autocorrelate(y: np.ndarray, *, max_size: int | None = ..., axis: int = ...) -> np.ndarray: ...
 @cache(level=20)
 def autocorrelate(y: np.ndarray, *, max_size: int | None = None, axis: int = -1) -> np.ndarray:
     """Bounded-lag auto-correlation
@@ -1191,13 +1030,13 @@ def autocorrelate(y: np.ndarray, *, max_size: int | None = None, axis: int = -1)
     autocorr: np.ndarray
     if real:
         # Compute the power spectrum along the chosen axis
-        powspec = util.abs2(scipy.fft.rfft(y, n=n_pad, axis=axis))
+        powspec = np.asarray(util.abs2(scipy.fft.rfft(y, n=n_pad, axis=axis)))
 
         # Convert back to time domain
         autocorr = scipy.fft.irfft(powspec, n=n_pad, axis=axis)
     else:
         # Compute the power spectrum along the chosen axis
-        powspec = util.abs2(scipy.fft.fft(y, n=n_pad, axis=axis))
+        powspec = np.asarray(util.abs2(scipy.fft.fft(y, n=n_pad, axis=axis)))
 
         # Convert back to time domain
         autocorr = scipy.fft.ifft(powspec, n=n_pad, axis=axis)
@@ -1756,10 +1595,10 @@ def clicks(
         if frames is None:
             raise ParameterValueError('either "times" or "frames" must be provided')
 
-        positions = frames_to_samples(frames, hop_length=hop_length)
+        positions = np.asarray(frames_to_samples(frames, hop_length=hop_length))
     else:
         # Convert times to positions
-        positions = time_to_samples(times, sr=sr)
+        positions = np.asarray(time_to_samples(times, sr=sr))
 
     if click is not None:
         # Check that we have a well-formed audio buffer
@@ -2045,7 +1884,7 @@ def chirp(
             freqs = float(fmin) * np.power(float(fmax) / float(fmin), t / duration)
 
         if weighting is not None:
-            weight_db = frequency_weighting(freqs, kind=weighting)
+            weight_db = np.asarray(frequency_weighting(freqs, kind=weighting))
             amp = 10.0 ** (weight_db / 20.0)
             amp[freqs < 30.0] = 0.0
         else:
@@ -2391,30 +2230,6 @@ def shepard_risset_glissando(
     return y
 
 
-@overload
-def mu_compress(x: _FloatLike_co, *, mu: float = ..., quantize: Literal[True] = ...) -> np.int_: ...
-@overload
-def mu_compress(x: _FloatLike_co, *, mu: float = ..., quantize: Literal[False]) -> np.float64: ...
-@overload
-def mu_compress(x: _FloatLike_co, *, mu: float = ..., quantize: bool = ...) -> np.int_ | np.float64: ...
-@overload
-def mu_compress[FloatT: np.floating](
-    x: NDArray[FloatT], *, mu: float = ..., quantize: Literal[True] = ...
-) -> NDArray[np.int_]: ...
-@overload
-def mu_compress[FloatT: np.floating](
-    x: NDArray[FloatT], *, mu: float = ..., quantize: Literal[False]
-) -> NDArray[FloatT]: ...
-@overload
-def mu_compress[FloatT: np.floating](
-    x: NDArray[FloatT], *, mu: float = ..., quantize: bool = ...
-) -> NDArray[FloatT] | NDArray[np.int_]: ...
-@overload
-def mu_compress(x: np.ndarray, *, mu: float = ..., quantize: Literal[True] = ...) -> NDArray[np.int_]: ...
-@overload
-def mu_compress(x: np.ndarray, *, mu: float = ..., quantize: Literal[False]) -> NDArray[np.float64]: ...
-@overload
-def mu_compress(x: np.ndarray, *, mu: float = ..., quantize: bool = ...) -> np.ndarray: ...
 def mu_compress(
     x: np.ndarray | _FloatLike_co, *, mu: float = 255, quantize: bool = True
 ) -> np.ndarray | np.int_ | np.float64:
@@ -2503,18 +2318,6 @@ def mu_compress(
     return x_comp
 
 
-@overload
-def mu_expand[FloatT: np.floating](x: FloatT, *, mu: float = ..., quantize: bool = ...) -> FloatT: ...
-@overload
-def mu_expand(x: float | np.integer, *, mu: float = ..., quantize: bool = ...) -> np.float64: ...
-@overload
-def mu_expand[FloatT: np.floating](
-    x: NDArray[FloatT], *, mu: float = ..., quantize: bool = ...
-) -> NDArray[FloatT]: ...
-@overload
-def mu_expand(x: NDArray[np.integer], *, mu: float = ..., quantize: bool = ...) -> NDArray[np.float64]: ...
-@overload
-def mu_expand(x: np.ndarray, *, mu: float = ..., quantize: bool = ...) -> np.ndarray: ...
 def mu_expand(x: np.ndarray | _Real, *, mu: float = 255.0, quantize: bool = True) -> np.ndarray | np.floating:
     """Expansion by μ-law
 

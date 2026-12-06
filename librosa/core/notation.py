@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numba import jit
@@ -24,7 +24,6 @@ if TYPE_CHECKING:
         _FloatLike_co,
         _IterableLike,
         _ScalarOrSequence,
-        _SequenceLike,
     )
 
 __all__ = [
@@ -506,12 +505,6 @@ def list_thaat() -> list[str]:
     return list(THAAT_MAP.keys())
 
 
-@overload
-def __note_to_degree(key: str) -> int: ...
-@overload
-def __note_to_degree(key: _IterableLike[str]) -> _Array1D[np.int_]: ...
-@overload
-def __note_to_degree(key: Iterable[str]) -> int | _Array1D[np.int_]: ...
 def __note_to_degree(key: str | _IterableLike[str] | Iterable[str]) -> int | _Array1D[np.int_]:
     """Take a note name and return the degree of that note (e.g. 'C#' -> 1). We allow possibilities like "C#b".
 
@@ -540,16 +533,6 @@ def __note_to_degree(key: str | _IterableLike[str] | Iterable[str]) -> int | _Ar
     return (pitch_map[letter] + sum([ACC_MAP[acc] * counter[acc] for acc in ACC_MAP])) % 12
 
 
-@overload
-def __simplify_note(key: str, additional_acc: str = ..., unicode: bool = ...) -> str: ...
-@overload
-def __simplify_note(
-    key: _IterableLike[str], additional_acc: str = ..., unicode: bool = ...
-) -> npt.NDArray[np.str_]: ...
-@overload
-def __simplify_note(
-    key: Iterable[str], additional_acc: str = ..., unicode: bool = ...
-) -> str | npt.NDArray[np.str_]: ...
 def __simplify_note(
     key: str | _IterableLike[str] | Iterable[str], additional_acc: str = "", unicode: bool = True
 ) -> str | npt.NDArray[np.str_]:
@@ -612,7 +595,7 @@ def __mode_to_key(signature: str, unicode: bool = True) -> str:
     if match.group("scale") or not match.group("mode"):
         # We're already fine here, but let's pass the key through __simpify_note()
         # to ensure good formatting.
-        signature = __simplify_note(match.group("tonic").upper() + match.group("accidental"), unicode=unicode) + (
+        signature = str(__simplify_note(match.group("tonic").upper() + match.group("accidental"), unicode=unicode)) + (
             ":" + match.group("scale") if match.group("scale") else ""
         )
         return signature
@@ -623,7 +606,7 @@ def __mode_to_key(signature: str, unicode: bool = True) -> str:
     # Get the relative major
     tonic = MAJOR_DICT[mode][match.group("tonic").upper()]
 
-    return __simplify_note(tonic + match.group("accidental"), unicode=unicode) + ":maj"
+    return str(__simplify_note(tonic + match.group("accidental"), unicode=unicode)) + ":maj"
 
 
 def key_to_notes(key: str, *, unicode: bool = True, natural: bool = False) -> list[str]:
@@ -762,7 +745,7 @@ def key_to_notes(key: str, *, unicode: bool = True, natural: bool = False) -> li
         sign_map = {+1: "♯", -1: "♭"}
         additional_acc = sign_map[np.sign(offset)]
         intermediate_notes = key_to_notes(tonic + additional_acc * (abs(offset) - 1) + ":" + scale, natural=False)
-        notes = [__simplify_note(note, additional_acc) for note in intermediate_notes]
+        notes = [str(__simplify_note(note, additional_acc)) for note in intermediate_notes]
         degrees = __note_to_degree(notes)
         notes = np.roll(notes, shift=-np.argwhere(degrees == 0)[0])
 
@@ -1064,22 +1047,6 @@ SUPER_TRANS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 SUB_TRANS = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
 
 
-@overload
-def interval_to_fjs(
-    interval: _FloatLike_co,
-    *,
-    unison: str = ...,
-    tolerance: float = ...,
-    unicode: bool = ...,
-) -> str: ...
-@overload
-def interval_to_fjs(
-    interval: _SequenceLike[_FloatLike_co],
-    *,
-    unison: str = ...,
-    tolerance: float = ...,
-    unicode: bool = ...,
-) -> npt.NDArray[np.str_]: ...
 @vectorize(otypes="U", excluded={"unison", "tolerance", "unicode"})
 def interval_to_fjs(
     interval: _ScalarOrSequence[_FloatLike_co],

@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, overload
+from typing import TYPE_CHECKING, Final
 
 import msgpack
 import numpy as np
@@ -14,7 +14,6 @@ from ..util.files import _resource_file
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
-    from typing import Literal
 
     from numpy.typing import ArrayLike, NDArray
 
@@ -111,13 +110,13 @@ def interval_frequencies(
             # Maybe include tuning here?
             ratios = 2.0 ** ((tuning + np.arange(0, bins_per_octave, dtype=float)) / bins_per_octave)
         elif intervals == "pythagorean":
-            ratios = pythagorean_intervals(bins_per_octave=bins_per_octave, sort=sort)
+            ratios = np.asarray(pythagorean_intervals(bins_per_octave=bins_per_octave, sort=sort))
         elif intervals == "ji3":
-            ratios = plimit_intervals(primes=[3], bins_per_octave=bins_per_octave, sort=sort)
+            ratios = np.asarray(plimit_intervals(primes=[3], bins_per_octave=bins_per_octave, sort=sort))
         elif intervals == "ji5":
-            ratios = plimit_intervals(primes=[3, 5], bins_per_octave=bins_per_octave, sort=sort)
+            ratios = np.asarray(plimit_intervals(primes=[3, 5], bins_per_octave=bins_per_octave, sort=sort))
         elif intervals == "ji7":
-            ratios = plimit_intervals(primes=[3, 5, 7], bins_per_octave=bins_per_octave, sort=sort)
+            ratios = np.asarray(plimit_intervals(primes=[3, 5, 7], bins_per_octave=bins_per_octave, sort=sort))
     else:
         ratios = np.array(intervals)
         bins_per_octave = len(ratios)
@@ -134,14 +133,6 @@ def interval_frequencies(
     return frequencies
 
 
-@overload
-def pythagorean_intervals(
-    *, bins_per_octave: int = ..., sort: bool = ..., return_factors: Literal[False] = ...
-) -> _Array1D[np.float64]: ...
-@overload
-def pythagorean_intervals(
-    *, bins_per_octave: int = ..., sort: bool = ..., return_factors: Literal[True]
-) -> list[dict[int, int]]: ...
 @cache(level=10)
 def pythagorean_intervals(
     *, bins_per_octave: int = 12, sort: bool = True, return_factors: bool = False
@@ -288,22 +279,6 @@ def _crystal_tie_break(a, b, logs):
     return logs.dot(np.abs(a)) < logs.dot(np.abs(b))
 
 
-@overload
-def plimit_intervals(
-    *,
-    primes: ArrayLike,
-    bins_per_octave: int = ...,
-    sort: bool = ...,
-    return_factors: Literal[False] = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def plimit_intervals(
-    *,
-    primes: ArrayLike,
-    bins_per_octave: int = ...,
-    sort: bool = ...,
-    return_factors: Literal[True],
-) -> list[dict[int, int]]: ...
 @cache(level=10)
 def plimit_intervals(
     *,
