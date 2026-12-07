@@ -435,7 +435,12 @@ def _cumulative_mean_normalized_difference(
     # Cumulative mean normalized difference function.
     yin_numerator = yin_frames[..., min_period : max_period + 1, :]
     # broadcast this shape to have leading ones
-    k_range = util.expand_to(np.r_[k], ndim=yin_frames.ndim, axes=-2)
+    # Cast to the frame dtype: dividing by an int64 range would otherwise
+    # promote float32 frames to float64 (NEP 50) and double the memory
+    # footprint of this intermediate.
+    k_range = util.expand_to(
+        np.r_[k].astype(yin_frames.dtype, copy=False), ndim=yin_frames.ndim, axes=-2
+    )
 
     cumulative_mean = np.cumsum(yin_frames[..., k, :], axis=-2) / k_range
     yin_denominator = cumulative_mean[..., min_period - 1 : max_period, :]
