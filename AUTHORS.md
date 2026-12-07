@@ -152,4 +152,7 @@ Large portions of librosa were ported from MATLAB code by Dan Ellis <http://www.
 Some spectral features were ported from original MATLAB implementations by Erik Schmidt and Jeff Scott
 at the Drexel METlab <http://music.ece.drexel.edu/>
 
+From version 1.1, several functions have been ported or re-implemented to match functionality provided by the *libfmp*
+<https://github.com/groupmm/libfmp/> package originally by Meinard Müller and Frank Zalkow.
+
 Additional thanks to Emanuele Coviello and Erik Schmidt for testing, bug reports and fixes.
