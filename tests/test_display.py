@@ -3584,6 +3584,19 @@ def test_adaptive_formatter_base_not_implemented():
         formatter._format_tick(0.0)
 
 
+def test_formatters_unattached_errors():
+    time_fmt = librosa.display.TimeFormatter()
+    with pytest.raises(librosa.ParameterValueError, match="attached to an axis"):
+        time_fmt(0.0)
+
+    note_fmt = librosa.display.NoteFormatter()
+    with pytest.raises(librosa.ParameterValueError, match="attached to an axis"):
+        note_fmt(440.0)
+
+    with pytest.raises(librosa.ParameterValueError, match="view limits"):
+        note_fmt._format_tick(440.0)
+
+
 def test_chroma_svara_formatter_default_sa():
     csf = librosa.display.formatting.ChromaSvaraFormatter(Sa=None)
     assert csf.Sa == 0

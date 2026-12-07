@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import scipy
@@ -838,8 +838,8 @@ def icqt(
         else:
             y[..., : y_oct.shape[-1]] += y_oct
 
-    if y is None:
-        raise ParameterValueError("Cannot invert an empty CQT")
+    # srs starts with [sr] (length >= 1), so the loop above always assigns y
+    y = cast("np.ndarray", y)
 
     if length:
         y = util.fix_length(y, size=length)
