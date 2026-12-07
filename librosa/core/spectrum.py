@@ -2675,6 +2675,66 @@ def fmt(
 
 
 @overload
+def pcen[FloatT: np.floating](
+    S: NDArray[FloatT],
+    *,
+    sr: float = ...,
+    hop_length: int = ...,
+    gain: float = ...,
+    bias: float = ...,
+    power: float = ...,
+    time_constant: float = ...,
+    eps: float = ...,
+    b: float | None = ...,
+    max_size: int = ...,
+    S_ref: NDArray[FloatT] | None = ...,
+    axis: int = ...,
+    max_axis: int | None = ...,
+    zi: NDArray[FloatT] | None = ...,
+    return_zf: Literal[False] = ...,
+    ref: np.ndarray | Deprecated | None = ...,
+) -> NDArray[FloatT]: ...
+@overload
+def pcen[FloatT: np.floating](
+    S: NDArray[FloatT],
+    *,
+    sr: float = ...,
+    hop_length: int = ...,
+    gain: float = ...,
+    bias: float = ...,
+    power: float = ...,
+    time_constant: float = ...,
+    eps: float = ...,
+    b: float | None = ...,
+    max_size: int = ...,
+    S_ref: NDArray[FloatT] | None = ...,
+    axis: int = ...,
+    max_axis: int | None = ...,
+    zi: NDArray[FloatT] | None = ...,
+    return_zf: Literal[True],
+    ref: np.ndarray | Deprecated | None = ...,
+) -> tuple[NDArray[FloatT], NDArray[FloatT]]: ...
+@overload
+def pcen[FloatT: np.floating](
+    S: NDArray[FloatT],
+    *,
+    sr: float = ...,
+    hop_length: int = ...,
+    gain: float = ...,
+    bias: float = ...,
+    power: float = ...,
+    time_constant: float = ...,
+    eps: float = ...,
+    b: float | None = ...,
+    max_size: int = ...,
+    S_ref: NDArray[FloatT] | None = ...,
+    axis: int = ...,
+    max_axis: int | None = ...,
+    zi: NDArray[FloatT] | None = ...,
+    return_zf: bool = ...,
+    ref: np.ndarray | Deprecated | None = ...,
+) -> NDArray[FloatT] | tuple[NDArray[FloatT], NDArray[FloatT]]: ...
+@overload
 def pcen(
     S: np.ndarray,
     *,
@@ -2693,7 +2753,7 @@ def pcen(
     zi: np.ndarray | None = ...,
     return_zf: Literal[False] = ...,
     ref: np.ndarray | Deprecated | None = ...,
-) -> NDArray[np.float64]: ...
+) -> NDArray[np.floating]: ...
 @overload
 def pcen(
     S: np.ndarray,
@@ -2713,7 +2773,7 @@ def pcen(
     zi: np.ndarray | None = ...,
     return_zf: Literal[True],
     ref: np.ndarray | Deprecated | None = ...,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+) -> tuple[NDArray[np.floating], NDArray[np.floating]]: ...
 @overload
 def pcen(
     S: np.ndarray,
@@ -2733,7 +2793,7 @@ def pcen(
     zi: np.ndarray | None = ...,
     return_zf: bool = ...,
     ref: np.ndarray | Deprecated | None = ...,
-) -> NDArray[np.float64] | tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+) -> NDArray[np.floating] | tuple[NDArray[np.floating], NDArray[np.floating]]: ...
 @cache(level=30)
 def pcen(
     S: np.ndarray,
@@ -2753,7 +2813,7 @@ def pcen(
     zi: np.ndarray | None = None,
     return_zf: bool = False,
     ref: np.ndarray | Deprecated | None = Deprecated(),
-) -> NDArray[np.float64] | tuple[NDArray[np.float64], NDArray[np.float64]]:
+) -> NDArray[np.floating] | tuple[NDArray[np.floating], NDArray[np.floating]]:
     """Per-channel energy normalization (PCEN)
 
     This function normalizes a time-frequency representation ``S`` by
@@ -3004,20 +3064,26 @@ def pcen(
 
     import scipy.signal
 
+    # Build the filter in the precision of the input,
+    # so that float32 input is not promoted to float64
+    dtype = np.result_type(S_ref.dtype, np.float32)
+    b_coef = np.array([b], dtype=dtype)
+    a_coef = np.array([1, b - 1], dtype=dtype)
+
     if zi is None:
         # Make sure zi matches dimension to input
         shape = tuple([1] * S_ref.ndim)
-        zi = np.empty(shape)
-        zi[:] = scipy.signal.lfilter_zi([b], [1, b - 1])[:]
+        zi = np.empty(shape, dtype=dtype)
+        zi[:] = scipy.signal.lfilter_zi(b_coef, a_coef)[:]
 
     # Temporal integration
     S_smooth: np.ndarray
     zf: np.ndarray
-    S_smooth, zf = scipy.signal.lfilter([b], [1, b - 1], S_ref, zi=zi, axis=axis)
+    S_smooth, zf = scipy.signal.lfilter(b_coef, a_coef, S_ref, zi=zi, axis=axis)
 
     # Adaptive gain control
     # Working in log-space gives us some stability, and a slight speedup
-    smooth = np.exp(-gain * (np.log(eps) + np.log1p(S_smooth / eps)))
+    smooth = np.exp(-gain * (float(np.log(eps)) + np.log1p(S_smooth / eps)))
 
     # Dynamic range compression
     S_out: np.ndarray

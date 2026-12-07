@@ -2584,6 +2584,21 @@ def test_pcen_complex():
 
 
 @pytest.mark.parametrize("max_size", [1, 3])
+@pytest.mark.parametrize("bias, power", [(2.0, 0.5), (0.0, 0.5), (2.0, 0.0)])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_pcen_dtype(max_size, bias, power, dtype, rng):
+    S = np.abs(rng.standard_normal((9, 30))).astype(dtype)
+
+    P, zf = librosa.pcen(S, max_size=max_size, bias=bias, power=power, return_zf=True)
+    assert P.dtype == dtype
+    assert zf.dtype == dtype
+
+    # Values match the float64 computation within float32 tolerance
+    P64 = librosa.pcen(S.astype(np.float64), max_size=max_size, bias=bias, power=power)
+    assert np.allclose(P, P64, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("max_size", [1, 3])
 @pytest.mark.parametrize("Z", [np.zeros((9, 30))])
 def test_pcen_zeros(max_size, Z):
     P = librosa.pcen(
@@ -3107,6 +3122,18 @@ def test_mu_expand(mu, quantize):
         assert np.allclose(x, z)
 
 
+@pytest.mark.parametrize("mu", [15, 255])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_mu_compress_dtype(mu, dtype):
+    # Without quantization, companding preserves the input precision
+    x = np.linspace(-1, 1, num=5, endpoint=True, dtype=dtype)
+    y = librosa.mu_compress(x, mu=mu, quantize=False)
+    assert y.dtype == dtype
+
+    z = librosa.mu_expand(y, mu=mu, quantize=False)
+    assert z.dtype == dtype
+
+
 def test_mu_expand_badmu():
     x = np.linspace(-1, 1, num=5)
     with pytest.raises(librosa.ParameterValueError):
@@ -3525,12 +3552,12 @@ def test_core_phase3_return_types():
     mc_s_q = librosa.mu_compress(0.5, quantize=True)
     mc_s_nq = librosa.mu_compress(0.5, quantize=False)
     assert_type(mc_q, npt.NDArray[np.int_])
-    assert_type(mc_nq, npt.NDArray[np.float64])
-    assert_type(mc_dyn, np.ndarray)
+    assert_type(mc_nq, npt.NDArray[np.float32])
+    assert_type(mc_dyn, npt.NDArray[np.float32] | npt.NDArray[np.int_])
     assert_type(mc_s_q, np.int_)
     assert_type(mc_s_nq, np.float64)
     assert mc_q.dtype == np.int_
-    assert mc_nq.dtype == np.float64
+    assert mc_nq.dtype == np.float32
 
     me32 = librosa.mu_expand(np.array([0.5, -0.5], dtype=np.float32), quantize=False)
     me_i32 = librosa.mu_expand(np.array([1, -1], dtype=np.int32))
@@ -3643,9 +3670,9 @@ def test_core_phase3_return_types():
     spec_16, _ = librosa.core.spectrum._spectrogram(y=y16)
     assert_type(pw, npt.NDArray[np.float64])
     assert_type(fm, npt.NDArray[np.complex128])
-    assert_type(pc, npt.NDArray[np.float64])
-    assert_type(pc_z, npt.NDArray[np.float64])
-    assert_type(zf, npt.NDArray[np.float64])
+    assert_type(pc, npt.NDArray[np.float32])
+    assert_type(pc_z, npt.NDArray[np.float32])
+    assert_type(zf, npt.NDArray[np.float32])
     assert_type(gl32, npt.NDArray[np.float32])
     assert_type(gl64, npt.NDArray[np.float64])
     assert_type(gl16, npt.NDArray[np.float32])
@@ -3655,7 +3682,7 @@ def test_core_phase3_return_types():
     assert_type(spec_16, np.ndarray)
     assert pw.dtype == np.float64
     assert fm.dtype == np.complex128
-    assert pc.dtype == np.float64
+    assert pc.dtype == np.float32
     assert gl32.dtype == np.float32
     assert gl64.dtype == np.float64
     assert gl16.dtype == np.float32
