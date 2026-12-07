@@ -179,7 +179,8 @@ class TimeFormatter(mplticker.Formatter):
     def __call__(self, x: float, pos: int | None = None) -> str:  # noqa: ARG002
         # pos is required by matplotlib's Formatter.__call__ interface and is unused in this method
         """Return the time format as pos"""
-        assert self.axis is not None
+        if self.axis is None:
+            raise ParameterValueError("TimeFormatter must be attached to an axis")
 
         _, dmax = self.axis.get_data_interval()
         vmin, vmax = self.axis.get_view_interval()
@@ -623,7 +624,8 @@ class AdaptiveFormatterBase(mplticker.Formatter):
         if x <= 0:
             return ""
 
-        assert self.axis is not None
+        if self.axis is None:
+            raise ParameterValueError("Formatter must be attached to an axis")
         vmin, vmax = self.axis.get_view_interval()
 
         # Handle inverted axes
@@ -689,10 +691,11 @@ class NoteFormatter(AdaptiveFormatterBase):
         # pos is required by matplotlib's Formatter.__call__ interface and is unused in this method
         """Apply the formatter to position"""
         # Only use cent precision if our vspan is less than an octave
-        assert self.vmax is not None and self.vmin is not None
+        if self.vmax is None or self.vmin is None:
+            raise ParameterValueError("Formatter view limits are not set")
         cents = self.vmax <= 2 * max(1, self.vmin)
 
-        return core.hz_to_note(x, octave=self.octave, cents=cents, key=self.key, unicode=self.unicode)
+        return str(core.hz_to_note(x, octave=self.octave, cents=cents, key=self.key, unicode=self.unicode))
 
 
 class SvaraFormatter(AdaptiveFormatterBase):
@@ -758,15 +761,17 @@ class SvaraFormatter(AdaptiveFormatterBase):
     def _format_tick(self, x: float, pos: int | None = None) -> str:  # noqa: ARG002
         # pos is required by matplotlib's Formatter.__call__ interface and is unused in this method
         if self.mela is None:
-            return core.hz_to_svara_h(x, Sa=self.Sa, octave=self.octave, abbr=self.abbr, unicode=self.unicode)
+            return str(core.hz_to_svara_h(x, Sa=self.Sa, octave=self.octave, abbr=self.abbr, unicode=self.unicode))
         else:
-            return core.hz_to_svara_c(
-                x,
-                Sa=self.Sa,
-                mela=self.mela,
-                octave=self.octave,
-                abbr=self.abbr,
-                unicode=self.unicode,
+            return str(
+                core.hz_to_svara_c(
+                    x,
+                    Sa=self.Sa,
+                    mela=self.mela,
+                    octave=self.octave,
+                    abbr=self.abbr,
+                    unicode=self.unicode,
+                )
             )
 
 
@@ -845,11 +850,13 @@ class FJSFormatter(AdaptiveFormatterBase):
         # Map the given frequency to the nearest JI interval
         idx = util.match_events(np.atleast_1d(x), self.frequencies_)[0]
 
-        label: str = core.hz_to_fjs(
-            self.frequencies_[idx],
-            fmin=self.fmin,
-            unison=self.unison,
-            unicode=self.unicode,
+        label = str(
+            core.hz_to_fjs(
+                self.frequencies_[idx],
+                fmin=self.fmin,
+                unison=self.unison,
+                unicode=self.unicode,
+            )
         )
         return label
 
@@ -932,7 +939,7 @@ class ChromaFormatter(mplticker.Formatter):
     def __call__(self, x: float, pos: int | None = None) -> str:  # noqa: ARG002
         # pos is required by matplotlib's Formatter.__call__ interface and is unused in this method
         """Format for chroma positions"""
-        return core.midi_to_note(int(x), octave=False, cents=False, key=self.key, unicode=self.unicode)
+        return str(core.midi_to_note(int(x), octave=False, cents=False, key=self.key, unicode=self.unicode))
 
 
 def _chroma_fifths_order(fifths_base: int | np.integer | str = "C") -> _Array1D[np.int_]:
@@ -1012,7 +1019,7 @@ class ChromaFifthsFormatter(ChromaFormatter):
         if not np.isfinite(x):
             return ""
         pitch_class = int(self.order_[int(np.round(x)) % 12])
-        return core.midi_to_note(pitch_class, octave=False, cents=False, key=self.key, unicode=self.unicode)
+        return str(core.midi_to_note(pitch_class, octave=False, cents=False, key=self.key, unicode=self.unicode))
 
 
 class ChromaSvaraFormatter(mplticker.Formatter):
@@ -1070,16 +1077,18 @@ class ChromaSvaraFormatter(mplticker.Formatter):
         # pos is required by matplotlib's Formatter.__call__ interface and is unused in this method
         """Format for chroma positions"""
         if self.mela is not None:
-            return core.midi_to_svara_c(
-                int(x),
-                Sa=self.Sa,
-                mela=self.mela,
-                octave=False,
-                abbr=self.abbr,
-                unicode=self.unicode,
+            return str(
+                core.midi_to_svara_c(
+                    int(x),
+                    Sa=self.Sa,
+                    mela=self.mela,
+                    octave=False,
+                    abbr=self.abbr,
+                    unicode=self.unicode,
+                )
             )
         else:
-            return core.midi_to_svara_h(int(x), Sa=self.Sa, octave=False, abbr=self.abbr, unicode=self.unicode)
+            return str(core.midi_to_svara_h(int(x), Sa=self.Sa, octave=False, abbr=self.abbr, unicode=self.unicode))
 
 
 class ChromaFJSFormatter(mplticker.Formatter):
@@ -1147,10 +1156,12 @@ class ChromaFJSFormatter(mplticker.Formatter):
     def __call__(self, x: float, pos: int | None = None) -> str:  # noqa: ARG002
         # pos is required by matplotlib's Formatter.__call__ interface and is unused in this method
         """Format for chroma positions"""
-        lab: str = core.interval_to_fjs(
-            self.intervals_[int(x) % self.bins_per_octave],
-            unison=self.unison,
-            unicode=self.unicode,
+        lab = str(
+            core.interval_to_fjs(
+                self.intervals_[int(x) % self.bins_per_octave],
+                unison=self.unison,
+                unicode=self.unicode,
+            )
         )
         return lab
 
@@ -1604,7 +1615,7 @@ def _decorate_axis(
 
     time_units = {"h": "hours", "m": "minutes", "s": "seconds", "ms": "milliseconds"}
 
-    fmin = util._ensure_hz(fmin)
+    fmin = util._ensure_hz_optional(fmin)
 
     if ax_type == "tonnetz":
         axis.set_major_formatter(TonnetzFormatter())
@@ -1672,7 +1683,7 @@ def _decorate_axis(
             fmin = core.note_to_hz("C1")
 
         if unison is None:
-            unison = core.hz_to_note(fmin, octave=False, cents=False)
+            unison = str(core.hz_to_note(fmin, octave=False, cents=False))
 
         axis.set_major_formatter(
             ChromaFJSFormatter(
@@ -1741,11 +1752,13 @@ def _decorate_axis(
     ):
         axis.set_major_formatter(NoteFormatter(key=key, unicode=unicode))
         # Where is C1 relative to 2**k hz?
-        log_C1 = np.log2(core.note_to_hz("C1"))
+        log_C1 = np.log2(float(core.note_to_hz("C1")))
         C_offset = 2.0 ** (log_C1 - np.floor(log_C1))
         axis.set_major_locator(mplticker.LogLocator(base=2.0, subs=(C_offset,)))
         axis.set_minor_formatter(NoteFormatter(key=key, major=False, unicode=unicode))
-        axis.set_minor_locator(mplticker.LogLocator(base=2.0, subs=C_offset * 2.0 ** (np.arange(1, 12) / 12.0)))
+        axis.set_minor_locator(
+            mplticker.LogLocator(base=2.0, subs=cast("Sequence[float]", C_offset * 2.0 ** (np.arange(1, 12) / 12.0)))
+        )
         axis.set_label_text("Note")
 
     elif ax_type in ["cqt_svara", "logfreq_svara"] or ax_type == "pitch_svara":
@@ -1804,10 +1817,10 @@ def _decorate_axis(
 
     elif ax_type == "vqt_hz" or (ax_type == "pitch_hz" and intervals not in (None, "equal")):
         if fmin is None:
-            fmin = core.note_to_hz("C1")
+            fmin = float(core.note_to_hz("C1"))
         axis.set_major_formatter(LogHzFormatter())
         log_fmin = np.log2(fmin)
-        fmin_offset = 2.0 ** (log_fmin - np.floor(log_fmin))
+        fmin_offset = float(2.0 ** (log_fmin - np.floor(log_fmin)))
         axis.set_major_locator(mplticker.LogLocator(base=2.0, subs=(fmin_offset,)))
         axis.set_minor_formatter(LogHzFormatter(major=False))
         axis.set_minor_locator(
@@ -1820,10 +1833,10 @@ def _decorate_axis(
 
     elif ax_type == "vqt_note" or (ax_type == "pitch_note" and intervals not in (None, "equal")):
         if fmin is None:
-            fmin = core.note_to_hz("C1")
+            fmin = float(core.note_to_hz("C1"))
         axis.set_major_formatter(NoteFormatter(key=key, unicode=unicode))
         log_fmin = np.log2(fmin)
-        fmin_offset = 2.0 ** (log_fmin - np.floor(log_fmin))
+        fmin_offset = float(2.0 ** (log_fmin - np.floor(log_fmin)))
         axis.set_major_locator(mplticker.LogLocator(base=2.0, subs=(fmin_offset,)))
         axis.set_minor_formatter(NoteFormatter(key=key, unicode=unicode, major=False))
         axis.set_minor_locator(
@@ -1839,17 +1852,19 @@ def _decorate_axis(
         "logfreq_hz",
     ] or (ax_type == "pitch_hz" and (intervals is None or intervals == "equal")):
         axis.set_major_formatter(LogHzFormatter())
-        log_C1 = np.log2(core.note_to_hz("C1"))
+        log_C1 = np.log2(float(core.note_to_hz("C1")))
         C_offset = 2.0 ** (log_C1 - np.floor(log_C1))
         axis.set_major_locator(mplticker.LogLocator(base=2.0))
         axis.set_minor_formatter(LogHzFormatter(major=False))
-        axis.set_minor_locator(mplticker.LogLocator(base=2.0, subs=C_offset * 2.0 ** (np.arange(1, 12) / 12.0)))
+        axis.set_minor_locator(
+            mplticker.LogLocator(base=2.0, subs=cast("Sequence[float]", C_offset * 2.0 ** (np.arange(1, 12) / 12.0)))
+        )
         axis.set_label_text("Hz")
 
     elif ax_type == "fft_note":
         axis.set_major_formatter(NoteFormatter(key=key, unicode=unicode))
         # Where is C1 relative to 2**k hz?
-        log_C1 = np.log2(core.note_to_hz("C1"))
+        log_C1 = np.log2(float(core.note_to_hz("C1")))
         C_offset = 2.0 ** (log_C1 - np.floor(log_C1))
         axis.set_major_locator(mplticker.SymmetricalLogLocator(axis.get_transform()))
         axis.set_minor_formatter(NoteFormatter(key=key, major=False, unicode=unicode))
@@ -1942,7 +1957,7 @@ def _coord_cqt_hz(
     **_kwargs: Any,
 ) -> _Array1D[np.float64]:
     """Get CQT bin frequencies"""
-    fmin = util._ensure_hz(fmin)
+    fmin = util._ensure_hz_optional(fmin)
     if fmin is None:
         fmin = float(core.note_to_hz("C1"))
 
@@ -1974,7 +1989,7 @@ def _coord_vqt_hz(
     unison: str | None = None,  # noqa: ARG001
     **_kwargs: Any,
 ) -> _Array1D[np.float64]:
-    fmin = util._ensure_hz(fmin)
+    fmin = util._ensure_hz_optional(fmin)
     if fmin is None:
         fmin = float(core.note_to_hz("C1"))
 
@@ -2002,7 +2017,7 @@ def _coord_pitch_hz(
     **kwargs: Any,
 ) -> _Array1D[np.float64]:
     """Get Pitch bin frequencies"""
-    fmin = util._ensure_hz(fmin)
+    fmin = util._ensure_hz_optional(fmin)
     if fmin is None:
         fmin = float(core.note_to_hz("C1"))
     fmin = fmin * 2.0 ** (tuning / bins_per_octave)
@@ -2049,7 +2064,7 @@ def _coord_n(n: int, **_kwargs: Any) -> np.ndarray:
 
 def _coord_time(n: int, sr: float = 22050, hop_length: int = 512, **_kwargs: Any) -> np.ndarray:
     """Get time coordinates from frames"""
-    times: np.ndarray = core.frames_to_time(np.arange(n), sr=sr, hop_length=hop_length)
+    times = np.asarray(core.frames_to_time(np.arange(n), sr=sr, hop_length=hop_length))
     return times
 
 

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import itertools
-from typing import TYPE_CHECKING, cast, overload
+from typing import TYPE_CHECKING, cast
 
 import numba
 import numpy as np
@@ -28,10 +28,8 @@ if TYPE_CHECKING:
 
     from .._typing import (
         _Array1D,
-        _Array2D,
         _Complex,
         _ComplexLike_co,
-        _DType,
         _FloatLike_co,
         _InterpKind,
         _Number,
@@ -44,11 +42,27 @@ if TYPE_CHECKING:
     type _PeakPickMethod = Literal["greedy", "dp_count", "dp_value"]
 
 
-@overload
-def _ensure_hz(value: None) -> None: ...
-@overload
-def _ensure_hz(value: _FloatLike_co | str) -> float: ...
-def _ensure_hz(value: _FloatLike_co | str | None) -> float | None:
+def _ensure_hz_optional(value: _FloatLike_co | str | None) -> float | None:
+    """Ensure an optional frequency value is in Hz.
+
+    This behaves like `_ensure_hz`, but passes `None` through unchanged.
+
+    Parameters
+    ----------
+    value : float or str or None
+        Frequency in Hz, note name (e.g., 'C2'), or None.
+
+    Returns
+    -------
+    hz : float or None
+        Frequency in Hz, or None if ``value`` is None.
+    """
+    if value is None:
+        return None
+    return _ensure_hz(value)
+
+
+def _ensure_hz(value: _FloatLike_co | str) -> float:
     """Ensure a frequency value is in Hz.
 
     If the input is a string, it is interpreted as Scientific Pitch Notation
@@ -56,16 +70,14 @@ def _ensure_hz(value: _FloatLike_co | str | None) -> float | None:
 
     Parameters
     ----------
-    value : float or str or None
+    value : float or str
         Frequency in Hz or note name (e.g., 'C2').
 
     Returns
     -------
-    hz : float or None
+    hz : float
         Frequency in Hz.
     """
-    if value is None:
-        return None
     if isinstance(value, str):
         from ..core.convert import note_to_hz
 
@@ -412,30 +424,6 @@ def is_positive_int(x: _FloatLike_co | None) -> bool:
     return bool(isinstance(x, (int, np.integer)) and (x > 0))
 
 
-@overload
-def align_samples(
-    n_samples: int,
-    *,
-    orig_sr: float,
-    target_sr: float | None = ...,
-    error: Literal[True],
-) -> int: ...
-@overload
-def align_samples(
-    n_samples: int,
-    *,
-    orig_sr: float,
-    target_sr: float | None = ...,
-    error: Literal[False] = ...,
-) -> int | None: ...
-@overload
-def align_samples(
-    n_samples: int,
-    *,
-    orig_sr: float,
-    target_sr: float | None = ...,
-    error: bool = ...,
-) -> int | None: ...
 def align_samples(
     n_samples: int,
     *,
@@ -842,30 +830,6 @@ def fix_frames(
     return unique
 
 
-@overload
-def axis_sort[ScalarT: np.generic](
-    S: NDArray[ScalarT],
-    *,
-    axis: int = ...,
-    index: Literal[False] = ...,
-    value: Callable[..., Any] | None = ...,
-) -> _Array2D[ScalarT]: ...
-@overload
-def axis_sort[ScalarT: np.generic](
-    S: NDArray[ScalarT],
-    *,
-    axis: int = ...,
-    index: Literal[True],
-    value: Callable[..., Any] | None = ...,
-) -> tuple[_Array2D[ScalarT], _Array1D[np.int_]]: ...
-@overload
-def axis_sort[ScalarT: np.generic](
-    S: NDArray[ScalarT],
-    *,
-    axis: int = ...,
-    index: bool = ...,
-    value: Callable[..., Any] | None = ...,
-) -> _Array2D[ScalarT] | tuple[_Array2D[ScalarT], _Array1D[np.int_]]: ...
 def axis_sort(
     S: np.ndarray,
     *,
@@ -1454,48 +1418,6 @@ def __peak_pick_dp(x, pre_max, post_max, pre_avg, post_avg, delta, wait, count, 
         n = pointers[n]
 
 
-@overload
-def peak_pick(
-    x: np.ndarray,
-    *,
-    pre_max: int,
-    post_max: int,
-    pre_avg: int,
-    post_avg: int,
-    delta: float,
-    wait: int,
-    sparse: Literal[False],
-    method: _PeakPickMethod = "greedy",
-    axis: int = -1,
-) -> NDArray[np.bool]: ...
-@overload
-def peak_pick(
-    x: np.ndarray,
-    *,
-    pre_max: int,
-    post_max: int,
-    pre_avg: int,
-    post_avg: int,
-    delta: float,
-    wait: int,
-    sparse: Literal[True] = True,
-    method: _PeakPickMethod = "greedy",
-    axis: int = -1,
-) -> NDArray[np.int_]: ...
-@overload  # this overload should not be needed, but mypy becomes confused without it
-def peak_pick(
-    x: np.ndarray,
-    *,
-    pre_max: int,
-    post_max: int,
-    pre_avg: int,
-    post_avg: int,
-    delta: float,
-    wait: int,
-    sparse: bool = True,
-    method: _PeakPickMethod = "greedy",
-    axis: int = -1,
-) -> np.ndarray: ...
 def peak_pick(
     x: np.ndarray,
     *,
@@ -1783,14 +1705,6 @@ def sparsify_rows(x: np.ndarray, *, quantile: float = 0.01, dtype: DTypeLike | N
     return scipy.sparse.csr_array(out)
 
 
-@overload
-def buf_to_float(x: np.ndarray, *, n_bytes: int = ..., dtype: _DType[np.float32] = ...) -> NDArray[np.float32]: ...
-@overload
-def buf_to_float[FloatT: np.floating](
-    x: np.ndarray, *, n_bytes: int = ..., dtype: _DType[FloatT]
-) -> NDArray[FloatT]: ...
-@overload
-def buf_to_float(x: np.ndarray, *, n_bytes: int = ..., dtype: DTypeLike) -> np.ndarray: ...
 def buf_to_float(x: np.ndarray, *, n_bytes: int = 2, dtype: DTypeLike = np.float32) -> np.ndarray:
     """Convert an integer buffer to floating point values.
 
@@ -2002,12 +1916,6 @@ def sync[ScalarT: np.number](
     return data_agg
 
 
-@overload
-def softmask[FloatT: np.floating](
-    X: NDArray[FloatT], X_ref: np.ndarray, *, power: int = ..., split_zeros: bool = ...
-) -> NDArray[FloatT]: ...
-@overload
-def softmask(X: np.ndarray, X_ref: np.ndarray, *, power: float = ..., split_zeros: bool = ...) -> np.ndarray: ...
 def softmask(X: np.ndarray, X_ref: np.ndarray, *, power: float = 1, split_zeros: bool = False) -> np.ndarray:
     """Robustly compute a soft-mask operation.
 
@@ -2124,22 +2032,6 @@ def softmask(X: np.ndarray, X_ref: np.ndarray, *, power: float = 1, split_zeros:
     return mask
 
 
-@overload
-def tiny(  # type: ignore[overload-overlap]
-    x: int
-    | np.integer
-    | np.float32
-    | np.complex64
-    | NDArray[np.integer]
-    | NDArray[np.float32]
-    | NDArray[np.complex64],
-) -> np.float32: ...
-@overload
-def tiny(
-    x: complex | np.float64 | np.complex128 | NDArray[np.float64] | NDArray[np.complex128],
-) -> np.float64: ...
-@overload
-def tiny(x: complex | np.number | np.ndarray) -> np.floating: ...
 def tiny(x: complex | np.number | np.ndarray) -> np.floating:
     """Compute the tiny-value corresponding to an input's data type.
 
@@ -2273,16 +2165,6 @@ def fill_off_diagonal(x: np.ndarray, *, radius: float, value: float = 0) -> None
     x[idx_l] = value
 
 
-@overload
-def cyclic_gradient[ScalarT: np.inexact](
-    data: NDArray[ScalarT], *, edge_order: Literal[1, 2] = ..., axis: int = ...
-) -> NDArray[ScalarT]: ...
-@overload
-def cyclic_gradient(
-    data: NDArray[np.integer], *, edge_order: Literal[1, 2] = ..., axis: int = ...
-) -> NDArray[np.float64]: ...
-@overload
-def cyclic_gradient(data: np.ndarray, *, edge_order: Literal[1, 2] = ..., axis: int = ...) -> np.ndarray: ...
 def cyclic_gradient(data: np.ndarray, *, edge_order: Literal[1, 2] = 1, axis: int = -1) -> np.ndarray:
     """Estimate the gradient of a function over a uniformly sampled, periodic domain.
 
@@ -2418,10 +2300,6 @@ def __shear_sparse(
 # Private helper to let internal callers (recurrence_to_lag, lag_to_recurrence)
 # avoid emitting a duplicate spmatrix deprecation warning; fold back into shear
 # once spmatrix support is removed in 2.0.0.
-@overload
-def _shear[ScalarT: np.generic](X: NDArray[ScalarT], *, factor: int = ..., axis: int = ...) -> NDArray[ScalarT]: ...
-@overload
-def _shear(X: _SparseArray | _SparseMatrix, *, factor: int = ..., axis: int = ...) -> _SparseArray | _SparseMatrix: ...
 def _shear(
     X: np.ndarray | _SparseArray | _SparseMatrix, *, factor: int = 1, axis: int = -1
 ) -> np.ndarray | _SparseArray | _SparseMatrix:
@@ -2437,10 +2315,6 @@ def _shear(
         return __shear_dense(X, factor=factor, axis=axis)
 
 
-@overload
-def shear[ScalarT: np.generic](X: NDArray[ScalarT], *, factor: int = ..., axis: int = ...) -> NDArray[ScalarT]: ...
-@overload
-def shear(X: _SparseArray | _SparseMatrix, *, factor: int = ..., axis: int = ...) -> _SparseArray | _SparseMatrix: ...
 def shear(
     X: np.ndarray | _SparseArray | _SparseMatrix, *, factor: int = 1, axis: int = -1
 ) -> np.ndarray | _SparseArray | _SparseMatrix:
@@ -2492,10 +2366,6 @@ def shear(
     return _shear(X, factor=factor, axis=axis)
 
 
-@overload
-def stack[ScalarT: np.generic](arrays: Sequence[NDArray[ScalarT]], *, axis: int = ...) -> NDArray[ScalarT]: ...
-@overload
-def stack(arrays: Sequence[np.ndarray], *, axis: int = ...) -> np.ndarray: ...
 def stack(arrays: Sequence[np.ndarray], *, axis: int = 0) -> np.ndarray:
     """Stack one or more arrays along a target axis.
 
@@ -2598,20 +2468,6 @@ def stack(arrays: Sequence[np.ndarray], *, axis: int = 0) -> np.ndarray:
         return result
 
 
-@overload
-def dtype_r2c(  # type: ignore[overload-overlap]
-    d: _DType[np.float32] | _DType[np.complex64],
-    *,
-    default: type[np.complexfloating] = ...,
-) -> np.dtype[np.complex64]: ...
-@overload
-def dtype_r2c(
-    d: _DType[np.float64] | _DType[np.complex128],
-    *,
-    default: type[np.complexfloating] = ...,
-) -> np.dtype[np.complex128]: ...
-@overload
-def dtype_r2c(d: DTypeLike, *, default: type[np.complexfloating] = ...) -> np.dtype[np.complexfloating]: ...
 def dtype_r2c(d: DTypeLike, *, default: type[np.complexfloating] = np.complex64) -> np.dtype[np.complexfloating]:
     """Find the complex numpy dtype corresponding to a real dtype.
 
@@ -2667,20 +2523,6 @@ def dtype_r2c(d: DTypeLike, *, default: type[np.complexfloating] = np.complex64)
     return np.dtype(mapping.get(dt, default))
 
 
-@overload
-def dtype_c2r(  # type: ignore[overload-overlap]
-    d: _DType[np.complex64] | _DType[np.float32],
-    *,
-    default: type[np.floating] | None = ...,
-) -> np.dtype[np.float32]: ...
-@overload
-def dtype_c2r(
-    d: _DType[np.complex128] | _DType[np.float64],
-    *,
-    default: type[np.floating] | None = ...,
-) -> np.dtype[np.float64]: ...
-@overload
-def dtype_c2r(d: DTypeLike, *, default: type[np.floating] | None = ...) -> np.dtype[np.floating]: ...
 def dtype_c2r(d: DTypeLike, *, default: type[np.floating] | None = np.float32) -> np.dtype[np.floating]:
     """Find the real numpy dtype corresponding to a complex dtype.
 
@@ -2846,28 +2688,6 @@ def _cabs2(x: _ComplexLike_co) -> _FloatLike_co:  # pragma: no cover
     return x.real**2 + x.imag**2
 
 
-@overload
-def abs2[ScalarT: np.number](x: np.ndarray, dtype: _DType[ScalarT]) -> NDArray[ScalarT]: ...
-@overload
-def abs2(x: NDArray[np.float32] | NDArray[np.complex64], dtype: None = ...) -> NDArray[np.float32]: ...  # type: ignore[overload-overlap]
-@overload
-def abs2(x: NDArray[np.float64] | NDArray[np.complex128], dtype: None = ...) -> NDArray[np.float64]: ...
-@overload
-def abs2[ScalarT: np.integer | np.floating](x: NDArray[ScalarT], dtype: None = ...) -> NDArray[ScalarT]: ...
-@overload
-def abs2(x: np.ndarray, dtype: DTypeLike | None = ...) -> np.ndarray: ...
-@overload
-def abs2(x: int, dtype: None = ...) -> np.int_: ...
-@overload
-def abs2(x: np.float32 | np.complex64, dtype: None = ...) -> np.float32: ...  # type: ignore[overload-overlap]
-@overload
-def abs2(x: complex | np.float64 | np.complex128, dtype: None = ...) -> np.float64: ...
-@overload
-def abs2[ScalarT: np.integer | np.floating](x: ScalarT, dtype: None = ...) -> ScalarT: ...
-@overload
-def abs2[ScalarT: np.number](x: complex | _Real | _Complex, dtype: _DType[ScalarT]) -> ScalarT: ...
-@overload
-def abs2(x: complex | _Real | _Complex, dtype: DTypeLike | None = ...) -> np.number: ...
 def abs2(x: np.ndarray | complex | _Real | _Complex, dtype: DTypeLike | None = None) -> np.ndarray | np.number:
     """Compute the squared magnitude of a real or complex array.
 
@@ -2910,20 +2730,6 @@ def abs2(x: np.ndarray | complex | _Real | _Complex, dtype: DTypeLike | None = N
         return np.square(x, dtype=dtype)
 
 
-@overload
-def phasor(  # type: ignore[overload-overlap]
-    angles: NDArray[np.float32] | NDArray[np.integer], *, mag: np.ndarray | _Number | None = None
-) -> NDArray[np.complex64]: ...
-@overload
-def phasor(angles: NDArray[np.float64], *, mag: np.ndarray | _Number | None = None) -> NDArray[np.complex128]: ...
-@overload
-def phasor(angles: np.ndarray, *, mag: np.ndarray | _Number | None = None) -> np.ndarray: ...
-@overload
-def phasor(angles: int | np.integer | np.float32, *, mag: _Number | None = None) -> np.complex64: ...  # type: ignore[overload-overlap]
-@overload
-def phasor(angles: float | np.float64, *, mag: _Number | None = None) -> np.complex128: ...
-@overload
-def phasor(angles: _Real, *, mag: _Number | None = None) -> np.complexfloating: ...
 def phasor(
     angles: np.ndarray | _Real,
     *,
@@ -2993,32 +2799,6 @@ def phasor(
     return z[()]
 
 
-@overload
-def interp_broadcast(
-    *,
-    x1: np.ndarray,
-    x1_pos: np.ndarray,
-    x2: np.ndarray,
-    x2_pos: np.ndarray,
-    interp_pos: np.ndarray | None = None,
-    op: None,
-    kind: _InterpKind = "linear",
-    fill_value: float = 0,
-    axis: int = -2,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
-@overload
-def interp_broadcast(
-    *,
-    x1: np.ndarray,
-    x1_pos: np.ndarray,
-    x2: np.ndarray,
-    x2_pos: np.ndarray,
-    interp_pos: np.ndarray | None = None,
-    op: Callable[[np.ndarray, np.ndarray], np.ndarray] = np.multiply,
-    kind: _InterpKind = "linear",
-    fill_value: float = 0,
-    axis: int = -2,
-) -> NDArray[np.float64]: ...
 def interp_broadcast(
     *,
     x1: np.ndarray,

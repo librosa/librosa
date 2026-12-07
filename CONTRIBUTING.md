@@ -122,10 +122,17 @@ tools (included in the `lint` dependency group):
   numpydoc lint librosa/*.py librosa/*/*.py
   ```
 
-- Ensure that any new functionality has valid type annotations, check with:
+- Ensure that any new functionality has valid type annotations:
+
+  Public module signatures and `@overload` sets live in per-module `.pyi` stub files alongside each `.py` implementation. Implementation `.py` files keep a single broad annotated signature per function (no `@overload` declarations and no `assert` statements in `librosa/`). Whenever you change a function signature in a `.py` file, update its matching `.pyi` stub as well.
+
+  Check public stubs, implementation bodies, stub-vs-runtime consistency, and tests with:
 
   ```shell
-  mypy librosa
+  python -m mypy --pretty librosa
+  python scripts/mypy_impl.py
+  python -m mypy.stubtest librosa --allowlist stubtest_allowlist.txt --mypy-config-file pyproject.toml
+  python -m mypy --pretty tests
   ```
 
 Some tests in tests/test_display.py use baseline images for output comparison.

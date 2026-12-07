@@ -1,0 +1,18 @@
+# Allowlist for mypy.stubtest (run in CI via .github/workflows/lint_python.yml).
+# Each entry corresponds to a genuine runtime-vs-stub limitation, not API drift.
+
+# lazy_loader.attach_stub builds __all__ dynamically at runtime from the
+# explicit re-exports in each package's __init__.pyi.
+librosa\.__all__
+librosa\.core\.__all__
+librosa\.display\.__all__
+librosa\.feature\.__all__
+librosa\.util\.__all__
+
+# PEP 695 `type` statements produce typing.TypeAliasType objects at runtime,
+# which mypy.stubtest does not yet recognize as unions/type aliases.
+librosa\._typing\..*
+
+# matplotlib.artist.Artist.__init_subclass__ dynamically replaces `.set(...)`
+# on every Line2D subclass with explicit keyword parameters at class creation time.
+librosa\.display\.signal\._WaveplotDecoy\.set

@@ -7,7 +7,7 @@ and estimating onset events from audio signals.
 from __future__ import annotations
 
 import inspect
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -38,62 +38,6 @@ def _call_with_kwargs(func: Callable[..., Any], *args: Any, **kwargs: Any) -> An
     return func(*args, **kwargs)
 
 
-@overload  # units="frames" | "samples", sparse=True (default)
-def onset_detect(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    onset_envelope: np.ndarray | None = None,
-    hop_length: int = 512,
-    backtrack: bool = False,
-    energy: np.ndarray | None = None,
-    units: Literal["frames", "samples"] = "frames",
-    normalize: bool = True,
-    sparse: Literal[True] = True,
-    **kwargs: Any,
-) -> npt.NDArray[np.int_]: ...
-@overload  # units="time", sparse=True (default)
-def onset_detect(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    onset_envelope: np.ndarray | None = None,
-    hop_length: int = 512,
-    backtrack: bool = False,
-    energy: np.ndarray | None = None,
-    units: Literal["time"],
-    normalize: bool = True,
-    sparse: Literal[True] = True,
-    **kwargs: Any,
-) -> npt.NDArray[np.float64]: ...
-@overload  # sparse=False
-def onset_detect(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    onset_envelope: np.ndarray | None = None,
-    hop_length: int = 512,
-    backtrack: bool = False,
-    energy: np.ndarray | None = None,
-    units: Literal["frames", "samples", "time"] = "frames",
-    normalize: bool = True,
-    sparse: Literal[False],
-    **kwargs: Any,
-) -> npt.NDArray[np.bool]: ...
-@overload  # fallback for dynamic bool/str (mypy bool-expansion workaround)
-def onset_detect(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    onset_envelope: np.ndarray | None = None,
-    hop_length: int = 512,
-    backtrack: bool = False,
-    energy: np.ndarray | None = None,
-    units: str = "frames",
-    normalize: bool = True,
-    sparse: bool = True,
-    **kwargs: Any,
-) -> np.ndarray: ...
 def onset_detect(
     *,
     y: np.ndarray | None = None,
@@ -243,9 +187,6 @@ def onset_detect(
         # Max-scale with safe division
         onset_envelope /= np.max(onset_envelope, keepdims=True, axis=-1) + util.tiny(onset_envelope)
 
-    # help out mypy
-    assert onset_envelope is not None
-
     # Do we have any onsets to grab?
     if not onset_envelope.any() or not np.all(np.isfinite(onset_envelope)):
         if sparse:
@@ -272,149 +213,21 @@ def onset_detect(
 
             if energy is None:
                 energy = onset_envelope
-            assert energy is not None
             onsets = onset_backtrack(onsets, energy)
 
     if sparse:
         if units == "frames":
             pass
         elif units == "samples":
-            return core.frames_to_samples(onsets, hop_length=hop_length)
+            return np.asarray(core.frames_to_samples(onsets, hop_length=hop_length))
         elif units == "time":
-            return core.frames_to_time(onsets, hop_length=hop_length, sr=sr)
+            return np.asarray(core.frames_to_time(onsets, hop_length=hop_length, sr=sr))
         else:
             raise ParameterValueError(f"Invalid unit type: {units}")
 
     return onsets
 
 
-@overload
-def onset_strength[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: np.ndarray | None = None,
-    detrend: Literal[True],
-    center: bool = True,
-    feature: Callable | None = None,
-    aggregate: Callable | bool | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def onset_strength[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: np.ndarray | None = None,
-    detrend: Literal[True],
-    center: bool = True,
-    feature: Callable | None = None,
-    aggregate: Callable | bool | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def onset_strength[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: None = None,
-    detrend: Literal[False] = False,
-    center: bool = True,
-    feature: None = None,
-    aggregate: Callable | bool | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def onset_strength[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: None = None,
-    detrend: Literal[False] = False,
-    center: bool = True,
-    feature: None = None,
-    aggregate: Callable | bool | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    dtype: None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def onset_strength(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[np.complex64],
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: None = None,
-    detrend: Literal[False] = False,
-    center: bool = True,
-    feature: None = None,
-    aggregate: Callable | bool | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> npt.NDArray[np.float32]: ...
-@overload
-def onset_strength(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[np.complex128],
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: None = None,
-    detrend: Literal[False] = False,
-    center: bool = True,
-    feature: None = None,
-    aggregate: Callable | bool | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> npt.NDArray[np.float64]: ...
-@overload
-def onset_strength(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: np.ndarray | None = None,
-    detrend: bool = False,
-    center: bool = True,
-    feature: Callable | None = None,
-    aggregate: Callable | bool | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> np.ndarray: ...
 def onset_strength(
     *,
     y: np.ndarray | None = None,
@@ -751,133 +564,6 @@ def onset_backtrack(events: np.ndarray, energy: np.ndarray) -> npt.NDArray[np.in
     return results
 
 
-@overload
-def onset_strength_multi(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: np.ndarray | None = None,
-    detrend: Literal[True],
-    center: bool = True,
-    feature: Callable | None = None,
-    aggregate: Callable | bool | None = None,
-    channels: Sequence[int] | Sequence[slice] | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> npt.NDArray[np.float64]: ...
-@overload
-def onset_strength_multi[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: None = None,
-    detrend: Literal[False] = False,
-    center: bool = True,
-    feature: None = None,
-    aggregate: Callable | bool | None = None,
-    channels: Sequence[int] | Sequence[slice] | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def onset_strength_multi[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: None = None,
-    detrend: Literal[False] = False,
-    center: bool = True,
-    feature: None = None,
-    aggregate: Callable | bool | None = None,
-    channels: Sequence[int] | Sequence[slice] | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    dtype: None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def onset_strength_multi(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[np.complex64],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: None = None,
-    detrend: Literal[False] = False,
-    center: bool = True,
-    feature: None = None,
-    aggregate: Callable | bool | None = None,
-    channels: Sequence[int] | Sequence[slice] | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> npt.NDArray[np.float32]: ...
-@overload
-def onset_strength_multi(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[np.complex128],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: None = None,
-    detrend: Literal[False] = False,
-    center: bool = True,
-    feature: None = None,
-    aggregate: Callable | bool | None = None,
-    channels: Sequence[int] | Sequence[slice] | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> npt.NDArray[np.float64]: ...
-@overload
-def onset_strength_multi(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    lag: int = 1,
-    max_size: int = 1,
-    S_ref: np.ndarray | None = None,
-    detrend: bool = False,
-    center: bool = True,
-    feature: Callable | None = None,
-    aggregate: Callable | bool | None = None,
-    channels: Sequence[int] | Sequence[slice] | None = None,
-    top_db: float | None = 80.0,
-    mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
-    **kwargs: Any,
-) -> np.ndarray: ...
 @cache(level=30)
 def onset_strength_multi(
     *,

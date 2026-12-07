@@ -10,7 +10,7 @@ or post-processing alignment paths.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast, overload
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from numba import jit
@@ -26,7 +26,6 @@ from .util.exceptions import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from typing import Literal
 
     import numpy.typing as npt
 
@@ -48,90 +47,6 @@ __all__ = [
 ]
 
 
-@overload
-def dtw(
-    X: np.ndarray | None = ...,
-    Y: np.ndarray | None = ...,
-    *,
-    C: np.ndarray | None = ...,
-    metric: str = ...,
-    step_sizes_sigma: np.ndarray | None = ...,
-    weights_add: np.ndarray | None = ...,
-    weights_mul: np.ndarray | None = ...,
-    subseq: bool = ...,
-    backtrack: Literal[False],
-    global_constraints: bool = ...,
-    band_rad: float = ...,
-    return_steps: Literal[False] = ...,
-) -> _Array2D[np.float64]: ...
-@overload
-def dtw(
-    X: np.ndarray | None = ...,
-    Y: np.ndarray | None = ...,
-    *,
-    C: np.ndarray | None = ...,
-    metric: str = ...,
-    step_sizes_sigma: np.ndarray | None = ...,
-    weights_add: np.ndarray | None = ...,
-    weights_mul: np.ndarray | None = ...,
-    subseq: bool = ...,
-    backtrack: Literal[False],
-    global_constraints: bool = ...,
-    band_rad: float = ...,
-    return_steps: Literal[True],
-) -> tuple[_Array2D[np.float64], _Array2D[np.int32]]: ...
-@overload
-def dtw(
-    X: np.ndarray | None = ...,
-    Y: np.ndarray | None = ...,
-    *,
-    C: np.ndarray | None = ...,
-    metric: str = ...,
-    step_sizes_sigma: np.ndarray | None = ...,
-    weights_add: np.ndarray | None = ...,
-    weights_mul: np.ndarray | None = ...,
-    subseq: bool = ...,
-    backtrack: Literal[True] = ...,
-    global_constraints: bool = ...,
-    band_rad: float = ...,
-    return_steps: Literal[False] = ...,
-) -> tuple[_Array2D[np.float64], _Array2D[np.int_]]: ...
-@overload
-def dtw(
-    X: np.ndarray | None = ...,
-    Y: np.ndarray | None = ...,
-    *,
-    C: np.ndarray | None = ...,
-    metric: str = ...,
-    step_sizes_sigma: np.ndarray | None = ...,
-    weights_add: np.ndarray | None = ...,
-    weights_mul: np.ndarray | None = ...,
-    subseq: bool = ...,
-    backtrack: Literal[True] = ...,
-    global_constraints: bool = ...,
-    band_rad: float = ...,
-    return_steps: Literal[True],
-) -> tuple[_Array2D[np.float64], _Array2D[np.int_], _Array2D[np.int32]]: ...
-@overload
-def dtw(
-    X: np.ndarray | None = ...,
-    Y: np.ndarray | None = ...,
-    *,
-    C: np.ndarray | None = ...,
-    metric: str = ...,
-    step_sizes_sigma: np.ndarray | None = ...,
-    weights_add: np.ndarray | None = ...,
-    weights_mul: np.ndarray | None = ...,
-    subseq: bool = ...,
-    backtrack: bool = ...,
-    global_constraints: bool = ...,
-    band_rad: float = ...,
-    return_steps: bool = ...,
-) -> (
-    _Array2D[np.float64]
-    | tuple[_Array2D[np.float64], _Array2D[np.int_] | _Array2D[np.int32]]
-    | tuple[_Array2D[np.float64], _Array2D[np.int_], _Array2D[np.int32]]
-): ...
 @cache(level=30)
 def dtw(
     X: np.ndarray | None = None,
@@ -289,11 +204,6 @@ def dtw(
         weights_add = np.concatenate((default_weights_add, weights_add))
         weights_mul = np.concatenate((default_weights_mul, weights_mul))
 
-    # These asserts are bad, but mypy cannot trace the code paths properly
-    assert step_sizes_sigma is not None
-    assert weights_add is not None
-    assert weights_mul is not None
-
     if np.any(step_sizes_sigma < 0):
         raise ParameterValueError("step_sizes_sigma cannot contain negative values")
 
@@ -302,11 +212,6 @@ def dtw(
     if len(step_sizes_sigma) != len(weights_mul):
         raise ParameterShapeError("len(weights_mul) must be equal to len(step_sizes_sigma)")
 
-    if C is None and (X is None or Y is None):
-        raise ParameterValueError("If C is not supplied, both X and Y must be supplied")
-    if C is not None and (X is not None or Y is not None):
-        raise ParameterValueError("If C is supplied, both X and Y must not be supplied")
-
     c_is_transposed = False
 
     # calculate pair-wise distances, unless already supplied.
@@ -314,9 +219,9 @@ def dtw(
     # by the user (False) or constructed locally (True)
     C_local = False
     if C is None:
+        if X is None or Y is None:
+            raise ParameterValueError("If C is not supplied, both X and Y must be supplied")
         C_local = True
-        # mypy can't figure out that this case does not happen
-        assert X is not None and Y is not None
         # take care of dimensions
         X = np.atleast_2d(X)
         Y = np.atleast_2d(Y)
@@ -345,6 +250,8 @@ def dtw(
         if subseq and (X.shape[0] > Y.shape[0]):
             C = C.T
             c_is_transposed = True
+    elif X is not None or Y is not None:
+        raise ParameterValueError("If C is supplied, both X and Y must not be supplied")
 
     C = np.atleast_2d(C)
 
@@ -632,33 +539,6 @@ def dtw_backtracking(
     return np.asarray(wp, dtype=int)
 
 
-@overload
-def rqa[ScalarT: np.generic](
-    sim: npt.NDArray[ScalarT],
-    *,
-    gap_onset: float = ...,
-    gap_extend: float = ...,
-    knight_moves: bool = ...,
-    backtrack: Literal[False],
-) -> _Array2D[ScalarT]: ...
-@overload
-def rqa[ScalarT: np.generic](
-    sim: npt.NDArray[ScalarT],
-    *,
-    gap_onset: float = ...,
-    gap_extend: float = ...,
-    knight_moves: bool = ...,
-    backtrack: Literal[True] = ...,
-) -> tuple[_Array2D[ScalarT], _Array2D[np.uint]]: ...
-@overload
-def rqa[ScalarT: np.generic](
-    sim: npt.NDArray[ScalarT],
-    *,
-    gap_onset: float = ...,
-    gap_extend: float = ...,
-    knight_moves: bool = ...,
-    backtrack: bool = ...,
-) -> _Array2D[ScalarT] | tuple[_Array2D[ScalarT], _Array2D[np.uint]]: ...
 @cache(level=30)
 def rqa(
     sim: np.ndarray,
@@ -1196,24 +1076,6 @@ def _viterbi(
     return state, logp
 
 
-@overload
-def viterbi(
-    prob: np.ndarray,
-    transition: np.ndarray,
-    *,
-    p_init: np.ndarray | None = ...,
-    return_logp: Literal[True],
-    transition_min_prob: float | None = ...,
-) -> tuple[npt.NDArray[np.int32], npt.NDArray[np.float64]]: ...
-@overload
-def viterbi(
-    prob: np.ndarray,
-    transition: np.ndarray,
-    *,
-    p_init: np.ndarray | None = ...,
-    return_logp: Literal[False] = ...,
-    transition_min_prob: float | None = ...,
-) -> npt.NDArray[np.int32]: ...
 @cache(level=30)
 def viterbi(
     prob: np.ndarray,
@@ -1366,26 +1228,6 @@ def viterbi(
     return states
 
 
-@overload
-def viterbi_discriminative(
-    prob: np.ndarray,
-    transition: np.ndarray,
-    *,
-    p_state: np.ndarray | None = ...,
-    p_init: np.ndarray | None = ...,
-    return_logp: Literal[False] = ...,
-    transition_min_prob: float | None = ...,
-) -> npt.NDArray[np.int32]: ...
-@overload
-def viterbi_discriminative(
-    prob: np.ndarray,
-    transition: np.ndarray,
-    *,
-    p_state: np.ndarray | None = ...,
-    p_init: np.ndarray | None = ...,
-    return_logp: Literal[True],
-    transition_min_prob: float | None = ...,
-) -> tuple[npt.NDArray[np.int32], npt.NDArray[np.float64]]: ...
 def viterbi_discriminative(
     prob: np.ndarray,
     transition: np.ndarray,
@@ -1645,26 +1487,6 @@ def viterbi_discriminative(
     return states
 
 
-@overload
-def viterbi_binary(
-    prob: np.ndarray,
-    transition: np.ndarray,
-    *,
-    p_state: np.ndarray | None = ...,
-    p_init: np.ndarray | None = ...,
-    return_logp: Literal[False] = ...,
-    transition_min_prob: float | None = ...,
-) -> npt.NDArray[np.int32]: ...
-@overload
-def viterbi_binary(
-    prob: np.ndarray,
-    transition: np.ndarray,
-    *,
-    p_state: np.ndarray | None = ...,
-    p_init: np.ndarray | None = ...,
-    return_logp: Literal[True],
-    transition_min_prob: float | None = ...,
-) -> tuple[npt.NDArray[np.int32], npt.NDArray[np.float64]]: ...
 def viterbi_binary(
     prob: np.ndarray,
     transition: np.ndarray,
@@ -1787,8 +1609,6 @@ def viterbi_binary(
     else:
         p_state = np.atleast_1d(p_state)
 
-    assert p_state is not None
-
     if p_state.shape != (n_states,):
         raise ParameterShapeError(
             f"Marginal distribution p_state must have shape (n_states,). Got p_state.shape={p_state.shape}"
@@ -1801,8 +1621,6 @@ def viterbi_binary(
         p_init.fill(0.5)
     else:
         p_init = np.atleast_1d(p_init)
-
-    assert p_init is not None
 
     if p_init.shape != (n_states,):
         raise ParameterShapeError(

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
@@ -172,91 +172,6 @@ def pitch_tuning(frequencies: ArrayLike, *, resolution: float = 0.01, bins_per_o
     return tuning_est
 
 
-@overload
-def piptrack(  # type: ignore[overload-overlap]
-    *,
-    y: np.ndarray | None = ...,
-    sr: float = ...,
-    S: NDArray[np.float32] | NDArray[np.complex64],
-    n_fft: int | None = ...,
-    hop_length: int | None = ...,
-    fmin: _FloatLike_co | str = ...,
-    fmax: _FloatLike_co | str = ...,
-    threshold: float = ...,
-    win_length: int | None = ...,
-    window: _WindowSpec = ...,
-    center: bool = ...,
-    pad_mode: _PadModeSTFT = ...,
-    ref: float | Callable | None = ...,
-) -> tuple[NDArray[np.float32], NDArray[np.float32]]: ...
-@overload
-def piptrack(
-    *,
-    y: np.ndarray | None = ...,
-    sr: float = ...,
-    S: NDArray[np.float64] | NDArray[np.complex128],
-    n_fft: int | None = ...,
-    hop_length: int | None = ...,
-    fmin: _FloatLike_co | str = ...,
-    fmax: _FloatLike_co | str = ...,
-    threshold: float = ...,
-    win_length: int | None = ...,
-    window: _WindowSpec = ...,
-    center: bool = ...,
-    pad_mode: _PadModeSTFT = ...,
-    ref: float | Callable | None = ...,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
-@overload
-def piptrack(  # type: ignore[overload-overlap]
-    *,
-    y: NDArray[np.float16] | NDArray[np.float32],
-    sr: float = ...,
-    S: None = ...,
-    n_fft: int | None = ...,
-    hop_length: int | None = ...,
-    fmin: _FloatLike_co | str = ...,
-    fmax: _FloatLike_co | str = ...,
-    threshold: float = ...,
-    win_length: int | None = ...,
-    window: _WindowSpec = ...,
-    center: bool = ...,
-    pad_mode: _PadModeSTFT = ...,
-    ref: float | Callable | None = ...,
-) -> tuple[NDArray[np.float32], NDArray[np.float32]]: ...
-@overload
-def piptrack(
-    *,
-    y: NDArray[np.float64],
-    sr: float = ...,
-    S: None = ...,
-    n_fft: int | None = ...,
-    hop_length: int | None = ...,
-    fmin: _FloatLike_co | str = ...,
-    fmax: _FloatLike_co | str = ...,
-    threshold: float = ...,
-    win_length: int | None = ...,
-    window: _WindowSpec = ...,
-    center: bool = ...,
-    pad_mode: _PadModeSTFT = ...,
-    ref: float | Callable | None = ...,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
-@overload
-def piptrack(
-    *,
-    y: np.ndarray | None = ...,
-    sr: float = ...,
-    S: np.ndarray | None = ...,
-    n_fft: int | None = ...,
-    hop_length: int | None = ...,
-    fmin: _FloatLike_co | str = ...,
-    fmax: _FloatLike_co | str = ...,
-    threshold: float = ...,
-    win_length: int | None = ...,
-    window: _WindowSpec = ...,
-    center: bool = ...,
-    pad_mode: _PadModeSTFT = ...,
-    ref: float | Callable | None = ...,
-) -> tuple[np.ndarray, np.ndarray]: ...
 @cache(level=30)
 def piptrack(
     *,
@@ -897,7 +812,10 @@ def pyin(
 
     p_init = np.ones(2 * n_pitch_bins) / (2 * n_pitch_bins)
 
-    states = sequence.viterbi(observation_probs, transition, p_init=p_init, transition_min_prob=transition_min_prob)
+    states = cast(
+        "np.ndarray",
+        sequence.viterbi(observation_probs, transition, p_init=p_init, transition_min_prob=transition_min_prob),
+    )
 
     # Find f0 corresponding to each decoded pitch bin.
     freqs = fmin * 2 ** (np.arange(n_pitch_bins) / (12 * n_bins_per_semitone))

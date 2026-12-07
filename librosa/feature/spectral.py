@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import itertools
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -51,62 +51,6 @@ __all__ = [
 
 
 # -- Spectral features -- #
-@overload
-def spectral_centroid(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    freq: npt.NDArray[np.float64],
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-) -> npt.NDArray[np.float64]: ...
-@overload
-def spectral_centroid[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    freq: None = None,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-) -> npt.NDArray[FloatT]: ...
-@overload
-def spectral_centroid[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    freq: None = None,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-) -> npt.NDArray[FloatT]: ...
-@overload
-def spectral_centroid(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    freq: np.ndarray | None = None,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-) -> np.ndarray: ...
 def spectral_centroid(
     *,
     y: np.ndarray | None = None,
@@ -249,91 +193,6 @@ def spectral_centroid(
     return centroid
 
 
-@overload
-def spectral_bandwidth(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: npt.NDArray[np.float64],
-    centroid: np.ndarray | None = None,
-    norm: bool = True,
-    p: float = 2,
-) -> npt.NDArray[np.float64]: ...
-@overload
-def spectral_bandwidth(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: np.ndarray | None = None,
-    centroid: npt.NDArray[np.float64],
-    norm: bool = True,
-    p: float = 2,
-) -> npt.NDArray[np.float64]: ...
-@overload
-def spectral_bandwidth[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: None = None,
-    centroid: None = None,
-    norm: bool = True,
-    p: float = 2,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def spectral_bandwidth[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: None = None,
-    centroid: None = None,
-    norm: bool = True,
-    p: float = 2,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def spectral_bandwidth(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: np.ndarray | None = None,
-    centroid: np.ndarray | None = None,
-    norm: bool = True,
-    p: float = 2,
-) -> np.ndarray: ...
 def spectral_bandwidth(
     *,
     y: np.ndarray | None = None,
@@ -495,46 +354,6 @@ def spectral_bandwidth(
     return bw
 
 
-@overload
-def spectral_contrast[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: np.ndarray | None = None,
-    fmin: _FloatLike_co | str = 200.0,
-    n_bands: int = 6,
-    quantile: float = 0.02,
-    ref: float | Callable = 1.0,
-    top_db: float | None = 80.0,
-    linear: bool = False,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def spectral_contrast[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: np.ndarray | None = None,
-    fmin: _FloatLike_co | str = 200.0,
-    n_bands: int = 6,
-    quantile: float = 0.02,
-    ref: float | Callable = 1.0,
-    top_db: float | None = 80.0,
-    linear: bool = False,
-) -> npt.NDArray[FloatT]: ...
 def spectral_contrast(
     *,
     y: np.ndarray | None = None,
@@ -737,70 +556,10 @@ def spectral_contrast(
     if linear:
         contrast = peak - valley
     else:
-        contrast = power_to_db(peak, ref=ref, top_db=top_db) - power_to_db(valley, ref=ref, top_db=top_db)
+        contrast = np.asarray(power_to_db(peak, ref=ref, top_db=top_db) - power_to_db(valley, ref=ref, top_db=top_db))
     return contrast
 
 
-@overload
-def spectral_rolloff(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: npt.NDArray[np.float64],
-    roll_percent: float = 0.85,
-) -> npt.NDArray[np.float64]: ...
-@overload
-def spectral_rolloff[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: None = None,
-    roll_percent: float = 0.85,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def spectral_rolloff[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: None = None,
-    roll_percent: float = 0.85,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def spectral_rolloff(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    freq: np.ndarray | None = None,
-    roll_percent: float = 0.85,
-) -> np.ndarray: ...
 def spectral_rolloff(
     *,
     y: np.ndarray | None = None,
@@ -959,34 +718,6 @@ def spectral_rolloff(
     return rolloff
 
 
-@overload
-def spectral_flatness[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    S: npt.NDArray[FloatT],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    amin: float = 1e-10,
-    power: float = 2.0,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def spectral_flatness[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    S: None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    amin: float = 1e-10,
-    power: float = 2.0,
-) -> npt.NDArray[FloatT]: ...
 def spectral_flatness(
     *,
     y: np.ndarray | None = None,
@@ -1103,39 +834,6 @@ def spectral_flatness(
     return flatness
 
 
-@overload
-def rms(
-    *,
-    y: np.ndarray | None = None,
-    S: np.ndarray | None = None,
-    frame_length: int = 2048,
-    hop_length: int = 512,
-    center: bool = True,
-    pad_mode: _PadMode = "constant",
-    dtype: type[np.float32] | np.dtype[np.float32] = np.float32,
-) -> npt.NDArray[np.float32]: ...
-@overload
-def rms[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    S: np.ndarray | None = None,
-    frame_length: int = 2048,
-    hop_length: int = 512,
-    center: bool = True,
-    pad_mode: _PadMode = "constant",
-    dtype: type[FloatT] | np.dtype[FloatT],
-) -> npt.NDArray[FloatT]: ...
-@overload
-def rms(
-    *,
-    y: np.ndarray | None = None,
-    S: np.ndarray | None = None,
-    frame_length: int = 2048,
-    hop_length: int = 512,
-    center: bool = True,
-    pad_mode: _PadMode = "constant",
-    dtype: npt.DTypeLike = np.float32,
-) -> np.ndarray: ...
 def rms(
     *,
     y: np.ndarray | None = None,
@@ -1233,7 +931,7 @@ def rms(
             )
 
         # power spectrogram
-        x = util.abs2(S, dtype=dtype)
+        x = np.asarray(util.abs2(S, dtype=dtype))
 
         # Adjust the DC and sr/2 component
         x[..., 0, :] *= 0.5
@@ -1249,36 +947,6 @@ def rms(
     return rms_result
 
 
-@overload
-def poly_features[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    order: int = 1,
-    freq: np.ndarray | None = None,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def poly_features[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    order: int = 1,
-    freq: np.ndarray | None = None,
-) -> npt.NDArray[FloatT]: ...
 def poly_features(
     *,
     y: np.ndarray | None = None,
@@ -1444,24 +1112,6 @@ def poly_features(
     return coefficients.astype(S.dtype, copy=False)
 
 
-@overload
-def zero_crossing_rate[FloatT: np.floating](
-    y: npt.NDArray[FloatT],
-    *,
-    frame_length: int = 2048,
-    hop_length: int = 512,
-    center: bool = True,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def zero_crossing_rate(
-    y: np.ndarray,
-    *,
-    frame_length: int = 2048,
-    hop_length: int = 512,
-    center: bool = True,
-    **kwargs: Any,
-) -> npt.NDArray[np.float64]: ...
 def zero_crossing_rate(
     y: np.ndarray,
     *,
@@ -1537,77 +1187,6 @@ def zero_crossing_rate(
 
 
 # -- Chroma --#
-@overload
-def chroma_stft(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    norm: float | None = np.inf,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    tuning: float | None = None,
-    n_chroma: int = 12,
-    dtype: type[np.float64] | np.dtype[np.float64],
-    **kwargs: Any,
-) -> npt.NDArray[np.float64]: ...
-@overload
-def chroma_stft[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    norm: float | None = np.inf,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    tuning: float | None = None,
-    n_chroma: int = 12,
-    dtype: None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def chroma_stft[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    norm: float | None = np.inf,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    tuning: float | None = None,
-    n_chroma: int = 12,
-    dtype: None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def chroma_stft(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    norm: float | None = np.inf,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    tuning: float | None = None,
-    n_chroma: int = 12,
-    **kwargs: Any,
-) -> np.ndarray: ...
 def chroma_stft(
     *,
     y: np.ndarray | None = None,
@@ -1767,40 +1346,6 @@ def chroma_stft(
     return util.normalize(raw_chroma, norm=norm, axis=-2)
 
 
-@overload
-def chroma_cqt[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    C: npt.NDArray[FloatT],
-    hop_length: int = 512,
-    fmin: _FloatLike_co | str | None = None,
-    norm: float | None = np.inf,
-    threshold: float = 0.0,
-    tuning: float | None = None,
-    n_chroma: int = 12,
-    n_octaves: int = 7,
-    window: np.ndarray | None = None,
-    bins_per_octave: int | None = 36,
-    cqt_mode: str = "full",
-) -> npt.NDArray[FloatT]: ...
-@overload
-def chroma_cqt[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    C: None = None,
-    hop_length: int = 512,
-    fmin: _FloatLike_co | str | None = None,
-    norm: float | None = np.inf,
-    threshold: float = 0.0,
-    tuning: float | None = None,
-    n_chroma: int = 12,
-    n_octaves: int = 7,
-    window: np.ndarray | None = None,
-    bins_per_octave: int | None = 36,
-    cqt_mode: str = "full",
-) -> npt.NDArray[FloatT]: ...
 @cache(level=30)
 def chroma_cqt(
     *,
@@ -1898,7 +1443,7 @@ def chroma_cqt(
             f"bins_per_octave={bins_per_octave} must be an integer multiple of n_chroma={n_chroma}"
         )
 
-    fmin = util._ensure_hz(fmin)
+    fmin = util._ensure_hz_optional(fmin)
 
     # Build the CQT if we don't have one already
     if C is None:
@@ -1936,42 +1481,6 @@ def chroma_cqt(
     return chroma
 
 
-@overload
-def chroma_cens[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    C: npt.NDArray[FloatT],
-    hop_length: int = 512,
-    fmin: _FloatLike_co | str | None = None,
-    tuning: float | None = None,
-    n_chroma: int = 12,
-    n_octaves: int = 7,
-    bins_per_octave: int = 36,
-    cqt_mode: str = "full",
-    window: np.ndarray | None = None,
-    norm: float | None = 2,
-    win_len_smooth: int | None = 41,
-    smoothing_window: _WindowSpec = "hann",
-) -> npt.NDArray[FloatT]: ...
-@overload
-def chroma_cens[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    C: None = None,
-    hop_length: int = 512,
-    fmin: _FloatLike_co | str | None = None,
-    tuning: float | None = None,
-    n_chroma: int = 12,
-    n_octaves: int = 7,
-    bins_per_octave: int = 36,
-    cqt_mode: str = "full",
-    window: np.ndarray | None = None,
-    norm: float | None = 2,
-    win_len_smooth: int | None = 41,
-    smoothing_window: _WindowSpec = "hann",
-) -> npt.NDArray[FloatT]: ...
 def chroma_cens(
     *,
     y: np.ndarray | None = None,
@@ -2135,36 +1644,6 @@ def chroma_cens(
     return util.normalize(cens, norm=norm, axis=-2)
 
 
-@overload
-def chroma_vqt[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    V: npt.NDArray[FloatT],
-    hop_length: int = 512,
-    fmin: _FloatLike_co | str | None = None,
-    intervals: str | Collection[float],
-    norm: float | None = np.inf,
-    threshold: float = 0.0,
-    n_octaves: int = 7,
-    bins_per_octave: int = 12,
-    gamma: float = 0,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def chroma_vqt[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    V: None = None,
-    hop_length: int = 512,
-    fmin: _FloatLike_co | str | None = None,
-    intervals: str | Collection[float],
-    norm: float | None = np.inf,
-    threshold: float = 0.0,
-    n_octaves: int = 7,
-    bins_per_octave: int = 12,
-    gamma: float = 0,
-) -> npt.NDArray[FloatT]: ...
 def chroma_vqt(
     *,
     y: np.ndarray | None = None,
@@ -2266,7 +1745,7 @@ def chroma_vqt(
     if not isinstance(intervals, str):
         bins_per_octave = len(intervals)
 
-    fmin = util._ensure_hz(fmin)
+    fmin = util._ensure_hz_optional(fmin)
 
     # Build the CQT if we don't have one already
     if V is None:
@@ -2304,30 +1783,6 @@ def chroma_vqt(
     return chroma
 
 
-@overload
-def tonnetz[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    chroma: npt.NDArray[FloatT],
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def tonnetz[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    chroma: None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def tonnetz(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    chroma: np.ndarray | None = None,
-    **kwargs: Any,
-) -> npt.NDArray[np.float64]: ...
 @cache(level=30)
 def tonnetz(
     *,
@@ -2473,69 +1928,6 @@ def tonnetz(
 
 
 # -- Mel spectrogram and MFCCs -- #
-@overload
-def mfcc(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: None = None,
-    n_mfcc: int = 20,
-    dct_type: _DCTType = 2,
-    norm: _DCTNorm | None = "ortho",
-    lifter: float = 0,
-    mel_norm: Literal["slaney"] | float | None = "slaney",
-    ref: float | Callable = 1.0,
-    top_db: float | None = 80.0,
-    dtype: type[np.float64] | np.dtype[np.float64],
-    **kwargs: Any,
-) -> npt.NDArray[np.float64]: ...
-@overload
-def mfcc[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    n_mfcc: int = 20,
-    dct_type: _DCTType = 2,
-    norm: _DCTNorm | None = "ortho",
-    lifter: float = 0,
-    mel_norm: Literal["slaney"] | float | None = "slaney",
-    ref: float | Callable = 1.0,
-    top_db: float | None = 80.0,
-    dtype: None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def mfcc[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    n_mfcc: int = 20,
-    dct_type: _DCTType = 2,
-    norm: _DCTNorm | None = "ortho",
-    lifter: float = 0,
-    mel_norm: Literal["slaney"] | float | None = "slaney",
-    ref: float | Callable = 1.0,
-    top_db: float | None = 80.0,
-    dtype: None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def mfcc(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_mfcc: int = 20,
-    dct_type: _DCTType = 2,
-    norm: _DCTNorm | None = "ortho",
-    lifter: float = 0,
-    mel_norm: Literal["slaney"] | float | None = "slaney",
-    ref: float | Callable = 1.0,
-    top_db: float | None = 80.0,
-    **kwargs: Any,
-) -> np.ndarray: ...
 @cache(level=30)
 def mfcc(
     *,
@@ -2741,69 +2133,6 @@ def mfcc(
         raise ParameterValueError(f"MFCC lifter={lifter} must be a non-negative number")
 
 
-@overload
-def melspectrogram(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    power: float = 2.0,
-    dtype: type[np.float64] | np.dtype[np.float64],
-    **kwargs: Any,
-) -> npt.NDArray[np.float64]: ...
-@overload
-def melspectrogram[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    power: float = 2.0,
-    dtype: None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def melspectrogram[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    power: float = 2.0,
-    dtype: None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def melspectrogram(
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: np.ndarray | None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    power: float = 2.0,
-    **kwargs: Any,
-) -> np.ndarray: ...
 def melspectrogram(
     *,
     y: np.ndarray | None = None,
@@ -2946,48 +2275,6 @@ def melspectrogram(
     return melspec
 
 
-@overload
-def logfrequency_spectrogram[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    power: float = 2.0,
-    n_bins: int | None = None,
-    bins_per_octave: int = 12,
-    fmin: _FloatLike_co | str | None = None,
-    tuning: float | None = 0.0,
-    filter_window: _WindowSpec = "triangle",
-    norm: Literal["slaney"] | float | None = "slaney",
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def logfrequency_spectrogram[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    power: float = 2.0,
-    n_bins: int | None = None,
-    bins_per_octave: int = 12,
-    fmin: _FloatLike_co | str | None = None,
-    tuning: float | None = 0.0,
-    filter_window: _WindowSpec = "triangle",
-    norm: Literal["slaney"] | float | None = "slaney",
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
 def logfrequency_spectrogram(
     *,
     y: np.ndarray | None = None,
@@ -3129,50 +2416,6 @@ def logfrequency_spectrogram(
     return np.asarray(np.einsum("lf,...ft->...lt", log_fb, S, optimize=True))
 
 
-@overload
-def pitch_spectrogram[FloatT: np.floating](
-    *,
-    y: np.ndarray | None = None,
-    sr: float = 22050,
-    S: npt.NDArray[FloatT],
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    power: float = 2.0,
-    tuning: float | None = 0.0,
-    n_pitches: int = 128,
-    fmin: _FloatLike_co | str | None = None,
-    intervals: str | Collection[float] = "equal",
-    bins_per_octave: int = 12,
-    filter_window: _WindowSpec | None = None,
-    norm: Literal["slaney"] | float | None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
-@overload
-def pitch_spectrogram[FloatT: np.floating](
-    *,
-    y: npt.NDArray[FloatT],
-    sr: float = 22050,
-    S: None = None,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    win_length: int | None = None,
-    window: _WindowSpec = "hann",
-    center: bool = True,
-    pad_mode: _PadModeSTFT = "constant",
-    power: float = 2.0,
-    tuning: float | None = 0.0,
-    n_pitches: int = 128,
-    fmin: _FloatLike_co | str | None = None,
-    intervals: str | Collection[float] = "equal",
-    bins_per_octave: int = 12,
-    filter_window: _WindowSpec | None = None,
-    norm: Literal["slaney"] | float | None = None,
-    **kwargs: Any,
-) -> npt.NDArray[FloatT]: ...
 def pitch_spectrogram(
     *,
     y: np.ndarray | None = None,

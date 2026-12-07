@@ -9,7 +9,7 @@ splicing signals.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -758,7 +758,7 @@ def _signal_to_frame_nonsilent(
     mse = feature.rms(y=y, frame_length=frame_length, hop_length=hop_length)
 
     # Convert to decibels and slice out the mse channel
-    db: np.ndarray = core.amplitude_to_db(mse[..., 0, :], ref=ref, top_db=None)
+    db = np.asarray(core.amplitude_to_db(mse[..., 0, :], ref=ref, top_db=None))
 
     # Aggregate everything but the time dimension
     if db.ndim > 1:
@@ -916,7 +916,7 @@ def split(
         edges.append(np.array([len(non_silent)]))
 
     # Convert from frames to samples
-    edges = core.frames_to_samples(np.concatenate(edges), hop_length=hop_length)
+    edges = np.asarray(core.frames_to_samples(np.concatenate(edges), hop_length=hop_length))
 
     # Clip to the signal duration
     edges = np.minimum(edges, y.shape[-1], out=edges)
@@ -926,30 +926,6 @@ def split(
     return edge_out
 
 
-@overload
-def preemphasis[ScalarT: np.inexact](
-    y: NDArray[ScalarT],
-    *,
-    coef: float = ...,
-    zi: ArrayLike | None = ...,
-    return_zf: Literal[False] = ...,
-) -> NDArray[ScalarT]: ...
-@overload
-def preemphasis[ScalarT: np.inexact](
-    y: NDArray[ScalarT],
-    *,
-    coef: float = ...,
-    zi: ArrayLike | None = ...,
-    return_zf: Literal[True],
-) -> tuple[NDArray[ScalarT], NDArray[ScalarT]]: ...
-@overload
-def preemphasis[ScalarT: np.inexact](
-    y: NDArray[ScalarT],
-    *,
-    coef: float = ...,
-    zi: ArrayLike | None = ...,
-    return_zf: bool = ...,
-) -> NDArray[ScalarT] | tuple[NDArray[ScalarT], NDArray[ScalarT]]: ...
 def preemphasis(
     y: np.ndarray,
     *,
@@ -1073,30 +1049,6 @@ def preemphasis(
     return y_out
 
 
-@overload
-def deemphasis[ScalarT: np.inexact](
-    y: NDArray[ScalarT],
-    *,
-    coef: float = ...,
-    zi: ArrayLike | None = ...,
-    return_zf: Literal[False] = ...,
-) -> NDArray[ScalarT]: ...
-@overload
-def deemphasis[ScalarT: np.inexact](
-    y: NDArray[ScalarT],
-    *,
-    coef: float = ...,
-    zi: ArrayLike | None = ...,
-    return_zf: Literal[True],
-) -> tuple[NDArray[ScalarT], NDArray[ScalarT]]: ...
-@overload
-def deemphasis[ScalarT: np.inexact](
-    y: NDArray[ScalarT],
-    *,
-    coef: float = ...,
-    zi: ArrayLike | None = ...,
-    return_zf: bool = ...,
-) -> NDArray[ScalarT] | tuple[NDArray[ScalarT], NDArray[ScalarT]]: ...
 def deemphasis(
     y: np.ndarray,
     *,

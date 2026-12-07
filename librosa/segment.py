@@ -11,7 +11,7 @@ temporal segmentation by clustering.
 from __future__ import annotations
 
 import itertools
-from typing import TYPE_CHECKING, cast, overload
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import scipy
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     import sklearn.neighbors
     from numpy.typing import NDArray
 
-    from ._typing import _Array1D, _Array2D, _FloatLike_co, _SparseArray, _WindowSpec
+    from ._typing import _Array1D, _FloatLike_co, _SparseArray, _WindowSpec
 
 
 __all__ = [
@@ -53,58 +53,6 @@ __all__ = [
 ]
 
 
-@overload
-def cross_similarity(
-    data: np.ndarray,
-    data_ref: np.ndarray,
-    *,
-    k: int | tuple[int | None, int | None] | None = ...,
-    metric: str = ...,
-    mutual: bool = ...,
-    sparse: Literal[True],
-    mode: str = ...,
-    bandwidth: np.ndarray | _FloatLike_co | str | None = ...,
-    full: bool = ...,
-) -> scipy.sparse.csc_array: ...
-@overload
-def cross_similarity(
-    data: np.ndarray,
-    data_ref: np.ndarray,
-    *,
-    k: int | tuple[int | None, int | None] | None = ...,
-    metric: str = ...,
-    mutual: bool = ...,
-    sparse: Literal[False] = ...,
-    mode: Literal["connectivity"] = ...,
-    bandwidth: np.ndarray | _FloatLike_co | str | None = ...,
-    full: bool = ...,
-) -> _Array2D[np.bool]: ...
-@overload
-def cross_similarity(
-    data: np.ndarray,
-    data_ref: np.ndarray,
-    *,
-    k: int | tuple[int | None, int | None] | None = ...,
-    metric: str = ...,
-    mutual: bool = ...,
-    sparse: Literal[False] = ...,
-    mode: str = ...,
-    bandwidth: np.ndarray | _FloatLike_co | str | None = ...,
-    full: bool = ...,
-) -> np.ndarray: ...
-@overload
-def cross_similarity(
-    data: np.ndarray,
-    data_ref: np.ndarray,
-    *,
-    k: int | tuple[int | None, int | None] | None = ...,
-    metric: str = ...,
-    mutual: bool = ...,
-    sparse: bool = ...,
-    mode: str = ...,
-    bandwidth: np.ndarray | _FloatLike_co | str | None = ...,
-    full: bool = ...,
-) -> np.ndarray | scipy.sparse.csc_array: ...
 @cache(level=30)
 def cross_similarity(
     data: np.ndarray,
@@ -372,70 +320,6 @@ def cross_similarity(
     return xsim_out
 
 
-@overload
-def recurrence_matrix(
-    data: np.ndarray,
-    *,
-    k: int | tuple[int | None, int | None] | None = ...,
-    width: int = ...,
-    metric: str = ...,
-    mutual: bool = ...,
-    sparse: Literal[True],
-    mode: str = ...,
-    bandwidth: np.ndarray | _FloatLike_co | str | None = ...,
-    self: bool = ...,
-    axis: int = ...,
-    full: bool = ...,
-    sym: bool | Deprecated = ...,
-) -> scipy.sparse.csc_array: ...
-@overload
-def recurrence_matrix(
-    data: np.ndarray,
-    *,
-    k: int | tuple[int | None, int | None] | None = ...,
-    width: int = ...,
-    metric: str = ...,
-    mutual: bool = ...,
-    sparse: Literal[False] = ...,
-    mode: Literal["connectivity"] = ...,
-    bandwidth: np.ndarray | _FloatLike_co | str | None = ...,
-    self: bool = ...,
-    axis: int = ...,
-    full: bool = ...,
-    sym: bool | Deprecated = ...,
-) -> _Array2D[np.bool]: ...
-@overload
-def recurrence_matrix(
-    data: np.ndarray,
-    *,
-    k: int | tuple[int | None, int | None] | None = ...,
-    width: int = ...,
-    metric: str = ...,
-    mutual: bool = ...,
-    sparse: Literal[False] = ...,
-    mode: str = ...,
-    bandwidth: np.ndarray | _FloatLike_co | str | None = ...,
-    self: bool = ...,
-    axis: int = ...,
-    full: bool = ...,
-    sym: bool | Deprecated = ...,
-) -> np.ndarray: ...
-@overload
-def recurrence_matrix(
-    data: np.ndarray,
-    *,
-    k: int | tuple[int | None, int | None] | None = ...,
-    width: int = ...,
-    metric: str = ...,
-    mutual: bool = ...,
-    sparse: bool = ...,
-    mode: str = ...,
-    bandwidth: np.ndarray | _FloatLike_co | str | None = ...,
-    self: bool = ...,
-    axis: int = ...,
-    full: bool = ...,
-    sym: bool | Deprecated = ...,
-) -> np.ndarray | scipy.sparse.csc_array: ...
 @cache(level=30)
 def recurrence_matrix(
     data: np.ndarray,
@@ -855,12 +739,12 @@ def recurrence_to_lag[ArrayOrSparseArray: np.ndarray | _SparseArray](
 
     # Call private _shear to avoid emitting a duplicate spmatrix deprecation warning;
     # revert to util.shear once spmatrix support is removed in 2.0.0.
-    lag: ArrayOrSparseArray = _shear(rec, factor=-1, axis=axis)  # type: ignore[arg-type, assignment]
+    lag = cast("ArrayOrSparseArray", _shear(rec, factor=-1, axis=axis))
 
     if sparse:
         # Suppress type check, mypy doesn't know
         # that lag is sparse here
-        lag = lag.asformat(fmt)  # type: ignore
+        lag = cast("ArrayOrSparseArray", lag.asformat(fmt))  # type: ignore[union-attr]
 
     return lag
 
@@ -946,11 +830,11 @@ def lag_to_recurrence[ArrayOrSparseArray: np.ndarray | _SparseArray](
 
     # Call private _shear to avoid emitting a duplicate spmatrix deprecation warning;
     # revert to util.shear once spmatrix support is removed in 2.0.0.
-    rec = _shear(lag, factor=+1, axis=axis)  # type: ignore[arg-type]
+    rec = cast("ArrayOrSparseArray", _shear(lag, factor=+1, axis=axis))
 
     sub_slice = [slice(None)] * rec.ndim
     sub_slice[1 - axis] = slice(t)
-    rec_slice: ArrayOrSparseArray = rec[tuple(sub_slice)]  # type: ignore[assignment]
+    rec_slice: ArrayOrSparseArray = cast("ArrayOrSparseArray", cast("Any", rec)[tuple(sub_slice)])
     return rec_slice
 
 
@@ -1652,54 +1536,6 @@ def __affinity_bandwidth(
     return out
 
 
-@overload
-def diagonal_convolve(  # type: ignore[overload-overlap]
-    data: NDArray[np.float64] | NDArray[np.int32] | NDArray[np.int64],
-    kernel: NDArray[np.float16]
-    | NDArray[np.float32]
-    | NDArray[np.float64]
-    | tuple[
-        NDArray[np.float16] | NDArray[np.float32] | NDArray[np.float64],
-        NDArray[np.float16] | NDArray[np.float32] | NDArray[np.float64],
-    ],
-    *,
-    k: int = ...,
-    mode: Literal["full", "valid", "same"] = ...,
-    boundary: str = ...,
-    fillvalue: float = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def diagonal_convolve(
-    data: NDArray[np.float16] | NDArray[np.bool] | NDArray[np.longdouble] | NDArray[np.complexfloating],
-    kernel: np.ndarray | tuple[np.ndarray, np.ndarray],
-    *,
-    k: int = ...,
-    mode: Literal["full", "valid", "same"] = ...,
-    boundary: str = ...,
-    fillvalue: float = ...,
-) -> np.ndarray: ...
-@overload
-def diagonal_convolve(
-    data: NDArray[np.float32],
-    kernel: NDArray[np.float16]
-    | NDArray[np.float32]
-    | tuple[NDArray[np.float16] | NDArray[np.float32], NDArray[np.float16] | NDArray[np.float32]],
-    *,
-    k: int = ...,
-    mode: Literal["full", "valid", "same"] = ...,
-    boundary: str = ...,
-    fillvalue: float = ...,
-) -> NDArray[np.float32]: ...
-@overload
-def diagonal_convolve(
-    data: np.ndarray,
-    kernel: np.ndarray | tuple[np.ndarray, np.ndarray],
-    *,
-    k: int = ...,
-    mode: Literal["full", "valid", "same"] = ...,
-    boundary: str = ...,
-    fillvalue: float = ...,
-) -> np.ndarray: ...
 def diagonal_convolve(
     data: np.ndarray,
     kernel: np.ndarray | tuple[np.ndarray, np.ndarray],
@@ -1901,51 +1737,6 @@ def diagonal_convolve(
         return np.asanyarray(np.tensordot(patches, K[::-1, ::-1], axes=([-2, -1], [0, 1])))
 
 
-@overload
-def recurrence_novelty(  # type: ignore[overload-overlap]
-    rec: NDArray[np.float16] | NDArray[np.float32] | NDArray[np.bool],
-    *,
-    n: int = ...,
-    window: _WindowSpec | None = ...,
-    var: float = ...,
-    norm: bool | float | None = ...,
-    kernel: None = ...,
-    clip: bool = ...,
-    exclude: bool = ...,
-    mode: Literal["full", "valid", "same"] = ...,
-    boundary: str = ...,
-    fillvalue: float = ...,
-) -> NDArray[np.float32]: ...
-@overload
-def recurrence_novelty(
-    rec: NDArray[np.float64] | NDArray[np.integer],
-    *,
-    n: int = ...,
-    window: _WindowSpec | None = ...,
-    var: float = ...,
-    norm: bool | float | None = ...,
-    kernel: None = ...,
-    clip: bool = ...,
-    exclude: bool = ...,
-    mode: Literal["full", "valid", "same"] = ...,
-    boundary: str = ...,
-    fillvalue: float = ...,
-) -> NDArray[np.float64]: ...
-@overload
-def recurrence_novelty(
-    rec: np.ndarray,
-    *,
-    n: int = ...,
-    window: _WindowSpec | None = ...,
-    var: float = ...,
-    norm: bool | float | None = ...,
-    kernel: np.ndarray | tuple[np.ndarray, np.ndarray] | None = ...,
-    clip: bool = ...,
-    exclude: bool = ...,
-    mode: Literal["full", "valid", "same"] = ...,
-    boundary: str = ...,
-    fillvalue: float = ...,
-) -> np.ndarray: ...
 @cache(level=30)
 def recurrence_novelty(
     rec: np.ndarray,
