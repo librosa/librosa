@@ -93,6 +93,10 @@
             "affiliation": "Aalto University"
         },
         {
+            "name": "Michael Chechin",
+            "affiliation": "@numfast"
+        },
+        {
             "name": "Bea Steers",
             "affiliation": "New York University"
         },
@@ -151,12 +155,15 @@
             "name": "Stefan Sullivan"
         },
         {
-            "name": "Pius Friesch",
-            "affiliation": "KTH Royal Institute of Technology"
+            "name": "Ge (Sean) Li",
+            "affiliation": "Carnegie Mellon University"
         },
         {
-            "name": "Ge Li",
-            "affiliation": "Carnegie Mellon University"
+            "name": "Yuna Cho"
+        },
+        {
+            "name": "Pius Friesch",
+            "affiliation": "KTH Royal Institute of Technology"
         },
         {
             "name": "Shunsuke Hidaka",
@@ -195,10 +202,20 @@
             "affiliation": "@cafebazaar"
         },
         {
+            "name": "Arham Begani"
+        },
+        {
             "name": "nullmightybofo"
         },
         {
+            "name": "Mark Colley",
+            "affiliation": "UCL"
+        },
+        {
             "name": "Haydn Lam"
+        },
+        {
+            "name": "Manoj Kumar Thapa"
         },
         {
             "name": "Matt Pitkin",
@@ -207,6 +224,9 @@
         {
             "name": "Romain Hennequin",
             "orcid": "0000-0001-8158-5562"
+        },
+        {
+            "name": "Flávio César"
         },
         {
             "name": "Rimvydas Naktinis"

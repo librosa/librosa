@@ -2,6 +2,183 @@
 Changelog
 *********
 
+v1.1
+====
+
+v1.1.0rc0
+---------
+2026-12-07
+
+New features
+    - `#2149`_ Added circle-of-fifths chroma display mode (`chroma_fifths` and
+      `fifths_base`) to `librosa.display.specshow`. *Brian McFee*
+    - `#2139`_, `#1975`_ Added `librosa.display.waveloop` for polar circular
+      waveform displays and general custom data-transform support across
+      waveform plots. *Brian McFee*
+    - `#2134`_, `#2110`_ Expanded the exception hierarchy in
+      `librosa.exceptions` (`ParameterValueError`, `ParameterShapeError`,
+      `ParameterTypeError`, `ParameterKeyError`, `StreamError` subclasses, and
+      `LibrosaNotImplementedError`) with backward-compatible inheritance from
+      `ParameterError` and standard built-in exceptions. *Brian McFee*
+    - `#2121`_, `#1562`_ Added `librosa.StreamBridge` for real-time audio
+      callback streaming (`sounddevice`/PortAudio/PyAudio),
+      `librosa.util.align_samples`, a dedicated `librosa.core.streaming`
+      submodule with unified sliding-window buffering, and a live stream
+      capture tutorial. *Brian McFee*
+    - `#2091`_, `#1929`_ Ported functionality from
+      `libfmp <https://github.com/groupmm/libfmp>`_, including Shepard
+      tones/scales/glissandos, amplitude envelopes, vibrato/tremolo effects,
+      time/frequency interpolation (`interp_time`, `interp_frequency`),
+      log-frequency and pitch spectrograms/filterbanks/inverters, pitch NMF
+      templates, checkerboard kernels, recurrence novelty, and
+      energy/phase/complex onset novelty functions. *Brian McFee*
+
+Enhancements
+    - `#2158`_, `#2155`_, `#2152`_, `#2151`_ Preserved input dtypes
+      (`float32`/`complex64`) across `pcen`, `mu_compress`,
+      `zero_crossing_rate`, `tonnetz`, `tempogram`, `hybrid_tempogram`,
+      `metrogram`, `onset_strength`, interpolation helpers, `salience`,
+      `pitch_to_chroma`, and `abs2`. *Brian McFee*, *Michael Chechin*,
+      *Yuna Cho*
+    - `#2144`_, `#2143`_ Internal refactorings toward Array API support,
+      replacing internal `scipy.interpolate.interp1d` calls with a unified
+      helper and removing unnecessary `scipy`, Numba, `numpy.ma`, and
+      Fortran-order dependencies. *Brian McFee*
+    - `#2141`_, `#2130`_ Added `mutual` k-NN support to
+      `librosa.segment.cross_similarity`, renamed `sym` to `mutual` in
+      `librosa.segment.recurrence_matrix`, and generalized `k` to accept
+      2-tuples in both functions. *Brian McFee*
+    - `#2138`_ Rationalized `@cache` decorator levels across the package,
+      removing overhead from lightweight helpers and adding caching to
+      expensive algorithms. *Brian McFee*
+    - `#2132`_, `#2131`_ Forwarded optional `rng` parameter to Griffin-Lim in
+      `librosa.feature.inverse.mel_to_audio` and `mfcc_to_audio` for
+      reproducible reconstruction. *Arham Begani*
+    - `#2128`_, `#2126`_ Frequency parameters across the API (`fmin`, `fmax`,
+      `frequency`, `click_freq`, etc.) now accept scientific pitch notation
+      strings (e.g., `'C2'`) in addition to numeric Hz values. *Brian McFee*
+
+Bug fixes
+    - `#2148`_ Fixed `librosa.util.match_intervals` skipping the nearest target
+      interval in a gap when `strict=False`. *Ge (Sean) Li*
+    - `#2147`_ Fixed spurious `RuntimeWarning` cast warnings in
+      `librosa.util.phasor` for `float32` inputs by replacing dynamic
+      `numba.vectorize` with a `numba.jit` loop. *Flávio César*
+    - `#2125`_, `#2124`_ Accumulated running window sums in `float64` in
+      `librosa.util.peak_pick` (`dp_count` and `dp_value`) to avoid precision
+      drift on long `float32` signals. *Manoj Kumar Thapa*
+
+Documentation
+    - `#2127`_ Replaced `scipy.linalg.eigh` with `scipy.linalg.eig` in the
+      Laplacian segmentation tutorial to handle potentially asymmetric
+      normalized Laplacians. *Oriol Nieto*
+
+Maintenance
+    - `#2159`_, `#2157`_ Migrated public API type signatures and `@overload`
+      declarations into per-module `.pyi` stub files verified by `stubtest` in
+      CI. *Brian McFee*
+    - `#2154`_, `#2150`_, `#2067`_ Completed precise `NDArray` return-type
+      annotations across `librosa.feature`, `librosa.onset`, `librosa.beat`,
+      and the remaining public API. *Brian McFee*
+    - `#2137`_, `#2136`_ Code health modernization and repository-wide Ruff
+      formatting enforcement (Python 3.13+ idioms, expanded Ruff rules,
+      obsolete workaround removal, modernized `show_versions()`, and updated
+      `Raises` docstrings). *Brian McFee*
+    - `#2153`_, `#2135`_, `#2133`_ Modernized packaging (`pyproject.toml`),
+      test suite (`pytest.raises` migration), and CI/publishing workflows.
+      *Brian McFee*
+    - `#2115`_ Updated minimum supported Python (`>=3.13`, dropping Python
+      3.12) and dependency bounds per SPEC 0.
+
+Expired deprecations
+    - `#2090`_ expires the following deprecated features:
+
+      - `librosa.display.cmap` (use `librosa.display.infer_cmap` instead)
+      - `hop_length` and `n_fft` parameters in `librosa.phase_vocoder`
+
+    - `#2121`_ `librosa.stream` now defaults to `sr=22050` (matching
+      `librosa.load`), completing the future-default transition from 1.0. Pass
+      `sr=None` to preserve the native sampling rate.
+
+New deprecations
+    - `#2146`_ Stereo and multi-channel inputs (`y.ndim > 1`) in
+      `librosa.display.waveshow` are deprecated and will be removed in version
+      1.2.0. Use `librosa.display.multiplot` or pass a monophonic signal
+      instead. *Mark Colley*
+    - `#2142`_ The following features are deprecated ahead of the 2.0.0 Array
+      API migration and will be removed (or change default) in version 2.0.0
+      (*Brian McFee*):
+
+      - `scipy.sparse.spmatrix` inputs in `librosa.util.shear`,
+        `librosa.segment.recurrence_to_lag`,
+        `librosa.segment.lag_to_recurrence`, and `librosa.decompose.nn_filter`
+        (use `scipy.sparse` arrays instead)
+      - `kind='slinear'` interpolation mode (use `kind='linear'` instead)
+      - Arbitrary `**kwargs` passthrough in `librosa.feature.hybrid_tempogram`
+        (use explicit `kind` and `fill_value` parameters instead)
+      - `flayout='ba'` in `librosa.filters.semitone_filterbank` and
+        `librosa.iirt` (use `flayout='sos'` instead; the default in
+        `semitone_filterbank` will change to `'sos'` in 2.0.0)
+
+    - `#2141`_, `#2130`_ The `sym` parameter in
+      `librosa.segment.recurrence_matrix` has been renamed to `mutual`. The old
+      name will be removed in version 2.0.0. *Brian McFee*
+    - `#2140`_, `#2118`_ The `ref` parameter in
+      `librosa.onset.onset_strength`, `librosa.onset.onset_strength_multi`, and
+      `librosa.pcen` has been renamed to `S_ref`. The old name will be removed
+      in version 1.2.0. *Brian McFee*
+    - `#2091`_ `librosa.filters.cq_to_chroma` is deprecated and will be removed
+      in version 2.0.0. Use `librosa.filters.pitch_to_chroma` instead.
+      *Brian McFee*
+    - `#2090`_ `librosa.hybrid_cqt` and `librosa.pseudo_cqt` are deprecated and
+      will be removed in version 2.0.0. Use `librosa.cqt` instead.
+      *Brian McFee*
+
+.. _#2159: https://github.com/librosa/librosa/pull/2159
+.. _#2158: https://github.com/librosa/librosa/pull/2158
+.. _#2157: https://github.com/librosa/librosa/issues/2157
+.. _#2155: https://github.com/librosa/librosa/pull/2155
+.. _#2154: https://github.com/librosa/librosa/pull/2154
+.. _#2153: https://github.com/librosa/librosa/pull/2153
+.. _#2152: https://github.com/librosa/librosa/pull/2152
+.. _#2151: https://github.com/librosa/librosa/issues/2151
+.. _#2150: https://github.com/librosa/librosa/pull/2150
+.. _#2149: https://github.com/librosa/librosa/pull/2149
+.. _#2148: https://github.com/librosa/librosa/pull/2148
+.. _#2147: https://github.com/librosa/librosa/pull/2147
+.. _#2146: https://github.com/librosa/librosa/pull/2146
+.. _#2144: https://github.com/librosa/librosa/pull/2144
+.. _#2143: https://github.com/librosa/librosa/pull/2143
+.. _#2142: https://github.com/librosa/librosa/pull/2142
+.. _#2141: https://github.com/librosa/librosa/pull/2141
+.. _#2140: https://github.com/librosa/librosa/pull/2140
+.. _#2139: https://github.com/librosa/librosa/pull/2139
+.. _#2138: https://github.com/librosa/librosa/pull/2138
+.. _#2137: https://github.com/librosa/librosa/pull/2137
+.. _#2136: https://github.com/librosa/librosa/pull/2136
+.. _#2135: https://github.com/librosa/librosa/pull/2135
+.. _#2134: https://github.com/librosa/librosa/pull/2134
+.. _#2133: https://github.com/librosa/librosa/pull/2133
+.. _#2132: https://github.com/librosa/librosa/pull/2132
+.. _#2131: https://github.com/librosa/librosa/issues/2131
+.. _#2130: https://github.com/librosa/librosa/issues/2130
+.. _#2128: https://github.com/librosa/librosa/pull/2128
+.. _#2127: https://github.com/librosa/librosa/pull/2127
+.. _#2126: https://github.com/librosa/librosa/issues/2126
+.. _#2125: https://github.com/librosa/librosa/pull/2125
+.. _#2124: https://github.com/librosa/librosa/issues/2124
+.. _#2121: https://github.com/librosa/librosa/pull/2121
+.. _#2118: https://github.com/librosa/librosa/issues/2118
+.. _#2115: https://github.com/librosa/librosa/pull/2115
+.. _#2110: https://github.com/librosa/librosa/issues/2110
+.. _#2091: https://github.com/librosa/librosa/pull/2091
+.. _#2090: https://github.com/librosa/librosa/pull/2090
+.. _#2067: https://github.com/librosa/librosa/issues/2067
+.. _#1975: https://github.com/librosa/librosa/issues/1975
+.. _#1929: https://github.com/librosa/librosa/issues/1929
+.. _#1562: https://github.com/librosa/librosa/issues/1562
+
+
 v1.0
 ====
 
