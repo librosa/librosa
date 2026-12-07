@@ -5,8 +5,8 @@ import importlib
 import importlib.metadata
 import sys
 
-short_version = "1.1.0dev"
-version = "1.1.0dev"
+short_version = "1.1.0rc0"
+version = "1.1.0rc0"
 
 
 def __get_mod_version(modname: str) -> str | None:

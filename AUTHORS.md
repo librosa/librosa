@@ -132,11 +132,17 @@ Contributors
 * Ale Lloveras <https://github.com/MLsound>
 * Kayvan Zahiri <https://github.com/Kayvan-Zahiri>
 * Jyotishman Das <https://github.com/rishi02102017>
-* Ge Li <https://github.com/galleonli>
+* Ge (Sean) Li <https://github.com/galleonli>
 * MUGUNDAN <https://github.com/MugundanMCW>
 * Rajit Sareen <https://github.com/rajit-sareen>
 * Gavin Branaa <https://github.com/tritsystem>
 * Isaac Hernandez <https://github.com/isaacsight>
+* Yuna Cho <https://github.com/Hiyuuna>
+* Michael Chechin <https://github.com/mikech76>
+* Flávio César <https://github.com/flavio-cesar>
+* Mark Colley <https://github.com/M-Colley>
+* Arham Begani <https://github.com/Arham-Begani>
+* Manoj Kumar Thapa <https://github.com/iammanoj807>
 
 
 Some feature extraction code was based on <https://github.com/ronw/frontend> by Ron Weiss.
