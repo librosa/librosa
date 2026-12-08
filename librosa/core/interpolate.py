@@ -116,7 +116,14 @@ def _interp_slice(
         if len(c_clean) < 2:
             fill = v_clean[0] if len(c_clean) == 1 else (fill_value if isinstance(fill_value, (int, float)) else 0.0)
             return np.full(len(t), fill, dtype=out_dtype)
-        v_clean = (np.bincount(inv, weights=v_clean) / counts).astype(out_dtype, copy=False)
+        if np.issubdtype(v_clean.dtype, np.complexfloating):
+            # np.bincount does not accept complex weights, so aggregate
+            # duplicate coordinates with np.add.at instead.
+            v_agg = np.zeros(len(c_clean), dtype=out_dtype)
+            np.add.at(v_agg, inv, v_clean)
+            v_clean = (v_agg / counts).astype(out_dtype, copy=False)
+        else:
+            v_clean = (np.bincount(inv, weights=v_clean) / counts).astype(out_dtype, copy=False)
         assume_sorted = True
 
     fill = fill_value if isinstance(fill_value, (int, float)) else 0.0
