@@ -741,7 +741,7 @@ def test_interp_complex_duplicate_coords():
     for dtype in (np.float32, np.complex64, np.complex128):
         x = base.astype(dtype)
         if np.issubdtype(dtype, np.complexfloating):
-            x = x + 1j * x
+            x = (base + base * 1j).astype(dtype)
             want = expected * (1 + 1j)
         else:
             want = expected
