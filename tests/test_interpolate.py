@@ -728,6 +728,29 @@ def test_interp_dtype_preservation():
             assert librosa.interp_frequency(x, target_freqs=freqs_out, freqs=freqs_in, kind=k).dtype == expected
 
 
+def test_interp_complex_duplicate_coords():
+    # Duplicate source coordinates take the averaging path in _interp_slice,
+    # which used np.bincount; bincount rejects complex weights, so complex
+    # input raised a TypeError instead of interpolating.
+    freqs = np.array([0.0, 100.0, 100.0, 200.0])
+    target = np.array([[50.0, 150.0], [25.0, 175.0]])
+    base = np.array([[0.0, 1.0], [2.0, 3.0], [4.0, 5.0], [6.0, 7.0]])
+    # The two rows at freq=100 average to [3, 4] and [5, 6] per column;
+    # linear interpolation then gives [[1.5, 5.5], [0.75, 6.25]].
+    expected = np.array([[1.5, 5.5], [0.75, 6.25]])
+    for dtype in (np.float32, np.complex64, np.complex128):
+        x = base.astype(dtype)
+        if np.issubdtype(dtype, np.complexfloating):
+            x = (base + base * 1j).astype(dtype)
+            want = expected * (1 + 1j)
+        else:
+            want = expected
+        with pytest.warns(UserWarning, match="not unique"):
+            res = librosa.interp_frequency(x, target_freqs=target, freqs=freqs, axis=0)
+        assert res.dtype == dtype
+        assert np.allclose(res, want)
+
+
 def test_interpolate_return_types():
     sr = 22050
     S32, _ = librosa.magphase(librosa.stft(np.ones(2048, dtype=np.float32), n_fft=512))
