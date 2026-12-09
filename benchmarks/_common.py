@@ -70,10 +70,12 @@ def make_signal(
 
 
 def fetch_example(name: str = "vibeace") -> str:
-    """Pre-fetch a librosa example audio file via pooch.
+    """Resolve a librosa example audio file path.
 
-    Intended to be called inside ``setup_cache()`` so network and cache I/O
-    never enter timed benchmark methods.
+    Honors ``LIBROSA_DATA_DIR`` when pointed at a local checkout of
+    ``librosa/data`` (as used in CI) so no network access occurs. Intended to
+    be called inside ``setup_cache()`` so path resolution never enters timed
+    benchmark methods.
     """
     return librosa.example(name)
 

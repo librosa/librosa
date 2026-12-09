@@ -31,16 +31,20 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Checkout example audio data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: librosa/data
+          path: librosa-data
+
+      - name: Configure example audio data cache
+        run: |
+          echo "LIBROSA_DATA_DIR=${{ github.workspace }}/librosa-data/audio" >> "$GITHUB_ENV"
+
       - name: Set up Python 3.13
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-
-      - name: Cache librosa example audio fixtures
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/librosa
-          key: ${{ runner.os }}-librosa-audio-cache-v1
 
       - name: Cache ASV virtual environments
         uses: actions/cache@v4
