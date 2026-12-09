@@ -41,6 +41,7 @@ docs/auto_tutorials/
 .vscode/
 
 # Testing and checkpoints
+.asv/
 .ipynb_checkpoints
 .pytest_cache/
 .ruff_cache/

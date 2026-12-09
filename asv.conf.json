@@ -1,0 +1,31 @@
+{
+    "version": 1,
+    "project": "librosa",
+    "project_url": "https://librosa.org",
+    "repo": ".",
+    "branches": ["main"],
+    "dvcs": "git",
+    "show_commit_url": "https://github.com/librosa/librosa/commit/",
+    "environment_type": "virtualenv",
+    "pythons": ["3.13"],
+    "matrix": {
+        "numpy": [""],
+        "scipy": [""],
+        "numba": [""]
+    },
+    "build_command": [
+        "PIP_NO_BUILD_ISOLATION=0 python -m build --wheel -o {build_cache_dir} {build_dir}"
+    ],
+    "install_command": [
+        "in-dir={env_dir} python -m pip install {wheel_file}"
+    ],
+    "uninstall_command": [
+        "return-code=any python -m pip uninstall -y {project}"
+    ],
+    "benchmark_dir": "benchmarks",
+    "env_dir": ".asv/env",
+    "results_dir": ".asv/results",
+    "html_dir": ".asv/html",
+    "build_cache_size": 2,
+    "hash_length": 8
+}
