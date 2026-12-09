@@ -6,7 +6,16 @@ from numpy.typing import DTypeLike, NDArray
 
 from .._typing import RNGLike, SeedLike, _DType, _FloatLike_co, _PadMode, _WindowSpec
 
-__all__ = ["cqt", "hybrid_cqt", "pseudo_cqt", "icqt", "griffinlim_cqt", "vqt"]
+__all__ = [
+    "cqt",
+    "hybrid_cqt",
+    "pseudo_cqt",
+    "icqt",
+    "griffinlim_cqt",
+    "vqt",
+    "ivqt",
+    "griffinlim_vqt",
+]
 
 @overload
 def cqt[ScalarT: np.inexact](
@@ -258,6 +267,66 @@ def vqt(
     dtype: DTypeLike | None = ...,
 ) -> np.ndarray: ...
 @overload
+def ivqt(
+    V: np.ndarray,
+    *,
+    sr: float = ...,
+    hop_length: int = ...,
+    fmin: _FloatLike_co | str | None = ...,
+    intervals: str | Collection[float] = ...,
+    gamma: float | None = ...,
+    bins_per_octave: int = ...,
+    tuning: float = ...,
+    filter_scale: float = ...,
+    norm: float | None = ...,
+    sparsity: float = ...,
+    window: _WindowSpec = ...,
+    scale: bool = ...,
+    length: int | None = ...,
+    res_type: str = ...,
+    dtype: None = ...,
+) -> NDArray[np.float64]: ...
+@overload
+def ivqt[FloatT: np.floating](
+    V: np.ndarray,
+    *,
+    sr: float = ...,
+    hop_length: int = ...,
+    fmin: _FloatLike_co | str | None = ...,
+    intervals: str | Collection[float] = ...,
+    gamma: float | None = ...,
+    bins_per_octave: int = ...,
+    tuning: float = ...,
+    filter_scale: float = ...,
+    norm: float | None = ...,
+    sparsity: float = ...,
+    window: _WindowSpec = ...,
+    scale: bool = ...,
+    length: int | None = ...,
+    res_type: str = ...,
+    dtype: _DType[FloatT],
+) -> NDArray[FloatT]: ...
+@overload
+def ivqt(
+    V: np.ndarray,
+    *,
+    sr: float = ...,
+    hop_length: int = ...,
+    fmin: _FloatLike_co | str | None = ...,
+    intervals: str | Collection[float] = ...,
+    gamma: float | None = ...,
+    bins_per_octave: int = ...,
+    tuning: float = ...,
+    filter_scale: float = ...,
+    norm: float | None = ...,
+    sparsity: float = ...,
+    window: _WindowSpec = ...,
+    scale: bool = ...,
+    length: int | None = ...,
+    res_type: str = ...,
+    dtype: DTypeLike | None = ...,
+) -> np.ndarray: ...
+@overload
 def griffinlim_cqt(
     C: np.ndarray,
     *,
@@ -311,6 +380,81 @@ def griffinlim_cqt(
     sr: float = ...,
     hop_length: int = ...,
     fmin: _FloatLike_co | str | None = ...,
+    bins_per_octave: int = ...,
+    tuning: float = ...,
+    filter_scale: float = ...,
+    norm: float | None = ...,
+    sparsity: float = ...,
+    window: _WindowSpec = ...,
+    scale: bool = ...,
+    pad_mode: _PadMode = ...,
+    res_type: str = ...,
+    dtype: DTypeLike | None = ...,
+    length: int | None = ...,
+    momentum: float = ...,
+    init: str | None = ...,
+    rng: RNGLike | SeedLike | None = ...,
+) -> np.ndarray: ...
+@overload
+def griffinlim_vqt(
+    V: np.ndarray,
+    *,
+    n_iter: int = ...,
+    sr: float = ...,
+    hop_length: int = ...,
+    fmin: _FloatLike_co | str | None = ...,
+    intervals: str | Collection[float] = ...,
+    gamma: float | None = ...,
+    bins_per_octave: int = ...,
+    tuning: float = ...,
+    filter_scale: float = ...,
+    norm: float | None = ...,
+    sparsity: float = ...,
+    window: _WindowSpec = ...,
+    scale: bool = ...,
+    pad_mode: _PadMode = ...,
+    res_type: str = ...,
+    dtype: None = ...,
+    length: int | None = ...,
+    momentum: float = ...,
+    init: str | None = ...,
+    rng: RNGLike | SeedLike | None = ...,
+) -> NDArray[np.float64]: ...
+@overload
+def griffinlim_vqt[FloatT: np.floating](
+    V: np.ndarray,
+    *,
+    n_iter: int = ...,
+    sr: float = ...,
+    hop_length: int = ...,
+    fmin: _FloatLike_co | str | None = ...,
+    intervals: str | Collection[float] = ...,
+    gamma: float | None = ...,
+    bins_per_octave: int = ...,
+    tuning: float = ...,
+    filter_scale: float = ...,
+    norm: float | None = ...,
+    sparsity: float = ...,
+    window: _WindowSpec = ...,
+    scale: bool = ...,
+    pad_mode: _PadMode = ...,
+    res_type: str = ...,
+    dtype: _DType[FloatT],
+    length: int | None = ...,
+    momentum: float = ...,
+    init: str | None = ...,
+    rng: RNGLike | SeedLike | None = ...,
+) -> NDArray[FloatT]: ...
+@overload
+def griffinlim_vqt(
+    V: np.ndarray,
+    *,
+    n_iter: int = ...,
+    sr: float = ...,
+    hop_length: int = ...,
+    fmin: _FloatLike_co | str | None = ...,
+    intervals: str | Collection[float] = ...,
+    gamma: float | None = ...,
     bins_per_octave: int = ...,
     tuning: float = ...,
     filter_scale: float = ...,

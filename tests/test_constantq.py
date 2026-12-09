@@ -1040,7 +1040,292 @@ def test_constantq_return_types():
     assert gl_def.dtype == np.float64
     assert gl_f32.dtype == np.float32
 
+    iv_def = librosa.ivqt(V32, sr=sr)
+    iv_f32 = librosa.ivqt(V32, sr=sr, dtype=np.float32)
+    assert_type(iv_def, npt.NDArray[np.float64])
+    assert_type(iv_f32, npt.NDArray[np.float32])
+    assert iv_def.dtype == np.float64
+    assert iv_f32.dtype == np.float32
+
+    glv_def = librosa.griffinlim_vqt(np.abs(V32), sr=sr, n_iter=2)
+    glv_f32 = librosa.griffinlim_vqt(np.abs(V32), sr=sr, n_iter=2, dtype=np.float32)
+    assert_type(glv_def, npt.NDArray[np.float64])
+    assert_type(glv_f32, npt.NDArray[np.float32])
+    assert glv_def.dtype == np.float64
+    assert glv_f32.dtype == np.float32
+
     bad_cqt: npt.NDArray[np.complex128] = C32  # type: ignore[assignment]
     bad_icqt: npt.NDArray[np.float32] = ic_def  # type: ignore[assignment]
+    bad_ivqt: npt.NDArray[np.float32] = iv_def  # type: ignore[assignment]
     assert bad_cqt.dtype == np.complex64
     assert bad_icqt.dtype == np.float64
+    assert bad_ivqt.dtype == np.float64
+
+
+@pytest.mark.parametrize("gamma", [None, 0, 10.0])
+@pytest.mark.parametrize("over_sample", [1, 3])
+@pytest.mark.parametrize("scale", [False, True])
+@pytest.mark.parametrize("hop_length", [256, 512])
+@pytest.mark.parametrize("res_type", ["soxr_lq", "polyphase"])
+@pytest.mark.filterwarnings("ignore:n_fft=.*is too large")
+def test_ivqt(y_icqt, sr_icqt, gamma, over_sample, scale, hop_length, res_type):
+    bins_per_octave = over_sample * 12
+    n_bins = 7 * bins_per_octave
+
+    V = librosa.vqt(
+        y_icqt,
+        sr=sr_icqt,
+        n_bins=n_bins,
+        bins_per_octave=bins_per_octave,
+        gamma=gamma,
+        scale=scale,
+        hop_length=hop_length,
+        res_type=res_type,
+    )
+
+    yinv = librosa.ivqt(
+        V,
+        sr=sr_icqt,
+        gamma=gamma,
+        scale=scale,
+        hop_length=hop_length,
+        bins_per_octave=bins_per_octave,
+        length=len(y_icqt),
+        res_type=res_type,
+    )
+
+    assert len(yinv) == len(y_icqt)
+
+    sl = slice(sr_icqt // 2, -sr_icqt // 2)
+    resnorm = np.sqrt(np.mean((y_icqt[sl] - yinv[sl]) ** 2))
+    tol = 0.06 if (hop_length == 256 or over_sample == 3 or gamma == 0) else 0.11
+    assert resnorm <= tol, resnorm
+
+    # Verify matched ivqt strictly beats mismatched icqt(gamma=0) on ERB VQT
+    if gamma is None:
+        y_icqt0 = librosa.icqt(
+            V,
+            sr=sr_icqt,
+            scale=scale,
+            hop_length=hop_length,
+            bins_per_octave=bins_per_octave,
+            length=len(y_icqt),
+            res_type=res_type,
+        )
+        resnorm_cqt = np.sqrt(np.mean((y_icqt[sl] - y_icqt0[sl]) ** 2))
+        assert resnorm < resnorm_cqt
+
+
+@pytest.mark.parametrize("gamma", [0, None])
+@pytest.mark.parametrize("filter_scale", [0.5, 1.0, 1.5, 2.0])
+def test_ivqt_filter_scale(gamma, filter_scale):
+    sr = 22050
+    hop_length = 256
+    y = make_signal(sr, 1.5, fmin="C2", fmax="C4")
+
+    V = librosa.vqt(
+        y,
+        sr=sr,
+        hop_length=hop_length,
+        gamma=gamma,
+        filter_scale=filter_scale,
+        res_type="polyphase",
+    )
+    yinv = librosa.ivqt(
+        V,
+        sr=sr,
+        hop_length=hop_length,
+        gamma=gamma,
+        filter_scale=filter_scale,
+        length=len(y),
+        res_type="polyphase",
+    )
+
+    sl = slice(sr // 2, -sr // 2)
+    gain = np.dot(y[sl], yinv[sl]) / np.dot(y[sl], y[sl])
+    rel_err = np.linalg.norm(y[sl] - yinv[sl]) / np.linalg.norm(y[sl])
+
+    # Unit passband gain across all filter_scale values (regression test for Bug #1)
+    assert np.isclose(gain, 1.0, atol=0.05), gain
+    # Note: CQT with filter_scale=2.0 is undersampled in frequency (notches between bins)
+    max_err = 0.30 if (gamma == 0 and filter_scale == 2.0) else 0.16
+    assert rel_err < max_err, rel_err
+
+
+@pytest.mark.parametrize(
+    "intervals",
+    ["ji3", "ji5", "pythagorean", 2.0 ** (np.arange(12) / 12.0)],
+)
+def test_ivqt_intervals(intervals):
+    sr = 22050
+    hop_length = 256
+    y = make_signal(sr, 1.5, fmin="C2", fmax="C4")
+
+    V = librosa.vqt(
+        y,
+        sr=sr,
+        hop_length=hop_length,
+        intervals=intervals,
+        res_type="polyphase",
+    )
+    yinv = librosa.ivqt(
+        V,
+        sr=sr,
+        hop_length=hop_length,
+        intervals=intervals,
+        length=len(y),
+        res_type="polyphase",
+    )
+
+    sl = slice(sr // 2, -sr // 2)
+    rel_err = np.linalg.norm(y[sl] - yinv[sl]) / np.linalg.norm(y[sl])
+    assert rel_err < 0.05, rel_err
+
+
+@pytest.mark.parametrize("gamma", [0, None])
+def test_ivqt_partial_octave_nyquist(gamma):
+    # Regression test: top-down octave slicing prevents Nyquist aliasing when
+    # n_bins % bins_per_octave != 0 and fmax approaches Nyquist.
+    sr = 22050
+    fmin = 400.0
+    n_bins = 49
+    # Bin 11 (~755 Hz) previously landed in octave 0 with my_sr=1378 Hz (Nyquist=689 Hz)
+    f_tone = fmin * 2.0 ** (11 / 12.0)
+    y = librosa.tone(f_tone, sr=sr, duration=1.0)
+
+    V = librosa.vqt(
+        y,
+        sr=sr,
+        fmin=fmin,
+        n_bins=n_bins,
+        hop_length=128,
+        gamma=gamma,
+        res_type="polyphase",
+    )
+    yinv = librosa.ivqt(
+        V,
+        sr=sr,
+        fmin=fmin,
+        hop_length=128,
+        gamma=gamma,
+        length=len(y),
+        res_type="polyphase",
+    )
+
+    sl = slice(sr // 4, -sr // 4)
+    rel_err = np.linalg.norm(y[sl] - yinv[sl]) / np.linalg.norm(y[sl])
+    assert rel_err < 0.05, rel_err
+
+
+def test_ivqt_high_freq_gain_and_cola():
+    # Regression test: n_fft >= 2 * hop_length fixes gain drop when filter length < hop_length
+    # (e.g. C7 at sr=22050, hop_length=512 where old icqt dropped gain to ~0.59).
+    sr = 22050
+    hop_length = 512
+    sl = slice(sr // 2, -sr // 2)
+
+    for note in ["C4", "C7"]:
+        y = librosa.tone(float(librosa.note_to_hz(note)), sr=sr, duration=1.5)
+        V = librosa.vqt(y, sr=sr, hop_length=hop_length, res_type="polyphase")
+        yinv = librosa.ivqt(V, sr=sr, hop_length=hop_length, length=len(y), res_type="polyphase")
+        gain = np.dot(y[sl], yinv[sl]) / np.dot(y[sl], y[sl])
+        assert np.isclose(gain, 1.0, atol=0.05), (note, gain)
+
+
+@pytest.mark.parametrize("window", ["hann", "hamming", "blackman"])
+@pytest.mark.parametrize("norm", [1, 2, None])
+def test_ivqt_window_and_norm(window, norm):
+    sr = 22050
+    hop_length = 256
+    y = make_signal(sr, 1.5, fmin="C2", fmax="C4")
+
+    V = librosa.vqt(y, sr=sr, hop_length=hop_length, window=window, norm=norm, res_type="polyphase")
+    yinv = librosa.ivqt(V, sr=sr, hop_length=hop_length, window=window, norm=norm, length=len(y), res_type="polyphase")
+
+    sl = slice(sr // 2, -sr // 2)
+    rel_err = np.linalg.norm(y[sl] - yinv[sl]) / np.linalg.norm(y[sl])
+    assert rel_err < 0.05, rel_err
+
+
+def test_ivqt_edge_cases(y_cqt_110, sr_cqt):
+    # n_bins == 1
+    V1 = librosa.vqt(y_cqt_110, sr=sr_cqt, fmin=110.0, n_bins=1, hop_length=256, res_type="polyphase")
+    y1 = librosa.ivqt(V1, sr=sr_cqt, fmin=110.0, hop_length=256, length=len(y_cqt_110), res_type="polyphase")
+    assert len(y1) == len(y_cqt_110)
+    assert np.all(np.isfinite(y1))
+
+    # length=None, odd hop, tuning, sparsity=0
+    V = librosa.vqt(y_cqt_110, sr=sr_cqt, hop_length=1001, tuning=0.25, sparsity=0.0, res_type="polyphase")
+    y_odd = librosa.ivqt(V, sr=sr_cqt, hop_length=1001, tuning=0.25, sparsity=0.0, res_type="polyphase")
+    assert np.all(np.isfinite(y_odd))
+
+    # Invalid hop_length
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.ivqt(V, sr=sr_cqt, hop_length=0)
+
+
+def test_vqt_filter_fft_centered_padding():
+    # Regression test: expanding n_fft for hop_length in __vqt_filter_fft must center-pad
+    # so filter phase is invariant to n_fft.
+    sr = 22050
+    f = float(librosa.note_to_hz("C7"))
+    y = librosa.tone(f, sr=sr, duration=0.5)
+    freqs = librosa.cqt_frequencies(n_bins=12, fmin=f)
+    alpha = librosa.filters._relative_bandwidth(freqs=freqs)  # type: ignore[attr-defined]
+
+    F_small, n1, _ = librosa.core.constantq.__vqt_filter_fft(  # type: ignore[attr-defined]
+        sr, freqs, 1.0, 1, 0.01, hop_length=None, window="hann", gamma=None, alpha=alpha
+    )
+    F_large, n2, _ = librosa.core.constantq.__vqt_filter_fft(  # type: ignore[attr-defined]
+        sr, freqs, 1.0, 1, 0.01, hop_length=512, window="hann", gamma=None, alpha=alpha
+    )
+    assert n2 > n1
+
+    D1 = librosa.stft(y, n_fft=n1, hop_length=512, window="ones")
+    D2 = librosa.stft(y, n_fft=n2, hop_length=512, window="ones")
+    c1 = F_small.dot(D1)[0, 5]
+    c2 = F_large.dot(D2)[0, 5]
+    assert np.isclose(c1, c2, rtol=1e-2)
+
+
+@pytest.mark.parametrize("gamma", [None, 0, 10.0])
+@pytest.mark.parametrize("intervals", ["equal", "ji5", 2.0 ** (np.arange(12) / 12.0)])
+@pytest.mark.parametrize("init", [None, "random"])
+@pytest.mark.filterwarnings("ignore:n_fft=.*is too large")
+def test_griffinlim_vqt(y_chirp, gamma, intervals, init):
+    sr = 22050
+    V = librosa.vqt(
+        y_chirp,
+        sr=sr,
+        hop_length=256,
+        fmin=40.0,
+        n_bins=6 * 12,
+        gamma=gamma,
+        intervals=intervals,
+        res_type="polyphase",
+    )
+    y_rec = librosa.griffinlim_vqt(
+        np.abs(V),
+        n_iter=2,
+        sr=sr,
+        hop_length=256,
+        fmin=40.0,
+        gamma=gamma,
+        intervals=intervals,
+        length=len(y_chirp),
+        res_type="polyphase",
+        init=init,
+        rng=0,
+    )
+    assert len(y_rec) == len(y_chirp)
+    assert np.all(np.isfinite(y_rec))
+
+
+def test_griffinlim_vqt_validation():
+    x = np.zeros((33, 3))
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.griffinlim_vqt(x, init="garbage")
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.griffinlim_vqt(x, momentum=-1)
+    with pytest.warns(UserWarning):
+        librosa.griffinlim_vqt(x, momentum=2, n_iter=1, res_type="polyphase")

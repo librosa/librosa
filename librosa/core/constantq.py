@@ -35,9 +35,16 @@ if TYPE_CHECKING:
         _WindowSpec,
     )
 
-__all__ = ["cqt", "hybrid_cqt", "pseudo_cqt", "icqt", "griffinlim_cqt", "vqt"]
-
-# TODO: ivqt, griffinlim_vqt
+__all__ = [
+    "cqt",
+    "hybrid_cqt",
+    "pseudo_cqt",
+    "icqt",
+    "griffinlim_cqt",
+    "vqt",
+    "ivqt",
+    "griffinlim_vqt",
+]
 
 
 @cache(level=20)
@@ -693,8 +700,7 @@ def icqt(
         See `librosa.resample` for supported modes.
 
     dtype : numeric type
-        Real numeric type for ``y``.  Default is inferred to match the numerical
-        precision of the input CQT.
+        Real numeric type for ``y``. Defaults to ``np.float64``.
 
     Returns
     -------
@@ -704,10 +710,14 @@ def icqt(
     See Also
     --------
     cqt
+    ivqt
     librosa.resample
 
     Notes
     -----
+    This function is a special case of `ivqt` with ``gamma=0`` and
+    ``intervals='equal'``.
+
     This function caches at level 20.
 
     Examples
@@ -733,117 +743,26 @@ def icqt(
     ...     C=C, sr=sr, hop_length=hop_length, bins_per_octave=bins_per_octave
     ... )
     """
-    if fmin is None:
-        fmin = float(note_to_hz("C1"))
-    else:
+    if fmin is not None:
         fmin = util._ensure_hz(fmin)
-
-    # Apply tuning correction
-    fmin = fmin * 2.0 ** (tuning / bins_per_octave)
-
-    # Get the top octave of frequencies
-    n_bins = C.shape[-2]
-
-    n_octaves = int(np.ceil(float(n_bins) / bins_per_octave))
-
-    freqs = cqt_frequencies(fmin=fmin, n_bins=n_bins, bins_per_octave=bins_per_octave)
-    if n_bins == 1:
-        alpha = __et_relative_bw(bins_per_octave)
-    else:
-        alpha = filters._relative_bandwidth(freqs=freqs)
-
-    lengths, _f_cutoff = filters.wavelet_lengths(
-        freqs=freqs, sr=sr, window=window, filter_scale=filter_scale, alpha=alpha
+    return ivqt(
+        V=C,
+        sr=sr,
+        hop_length=hop_length,
+        fmin=fmin,
+        intervals="equal",
+        gamma=0,
+        bins_per_octave=bins_per_octave,
+        tuning=tuning,
+        filter_scale=filter_scale,
+        norm=norm,
+        sparsity=sparsity,
+        window=window,
+        scale=scale,
+        length=length,
+        res_type=res_type,
+        dtype=dtype,
     )
-
-    # Trim the CQT to only what's necessary for reconstruction
-    if length is not None:
-        n_frames = int(np.ceil((length + max(lengths)) / hop_length))
-        C = C[..., :n_frames]
-
-    C_scale = np.sqrt(lengths)
-
-    # This shape array will be used for broadcasting the basis scale
-    # we'll have to adapt this per octave within the loop
-    y: np.ndarray | None = None
-
-    # Assume the top octave is at the full rate
-    srs = [sr]
-    hops = [hop_length]
-
-    for _i in range(n_octaves - 1):
-        if hops[0] % 2 == 0:
-            # We can downsample:
-            srs.insert(0, srs[0] * 0.5)
-            hops.insert(0, hops[0] // 2)
-        else:
-            # We're out of downsamplings, carry forward
-            srs.insert(0, srs[0])
-            hops.insert(0, hops[0])
-
-    for i, (my_sr, my_hop) in enumerate(zip(srs, hops, strict=True)):
-        # How many filters are in this octave?
-        n_filters = min(bins_per_octave, n_bins - bins_per_octave * i)
-
-        # Slice out the current octave
-        sl = slice(bins_per_octave * i, bins_per_octave * i + n_filters)
-
-        fft_basis, n_fft, _ = __vqt_filter_fft(
-            my_sr,
-            freqs[sl],
-            filter_scale,
-            norm,
-            sparsity,
-            window=window,
-            alpha=alpha[sl],
-        )
-
-        # Transpose the basis
-        inv_basis = fft_basis.conjugate().T.toarray()
-
-        # Compute each filter's frequency-domain power
-        freq_power = 1 / np.sum(util.abs2(inv_basis), axis=0)
-
-        # Compensate for length normalization in the forward transform
-        freq_power *= n_fft / lengths[sl]
-
-        # Inverse-project the basis for each octave
-        if scale:
-            # scale=True ==> re-scale by sqrt(lengths)
-            D_oct = np.einsum(
-                "fc,c,c,...ct->...ft",
-                inv_basis,
-                C_scale[sl],
-                freq_power,
-                C[..., sl, :],
-                optimize=True,
-            )
-        else:
-            D_oct = np.einsum("fc,c,...ct->...ft", inv_basis, freq_power, C[..., sl, :], optimize=True)
-
-        y_oct = istft(D_oct, window="ones", hop_length=my_hop, dtype=dtype)
-
-        y_oct = audio.resample(
-            y_oct,
-            orig_sr=1,
-            target_sr=sr // my_sr,
-            res_type=res_type,
-            scale=False,
-            fix=False,
-        )
-
-        if y is None:
-            y = y_oct
-        else:
-            y[..., : y_oct.shape[-1]] += y_oct
-
-    # srs starts with [sr] (length >= 1), so the loop above always assigns y
-    y = cast("np.ndarray", y)
-
-    if length:
-        y = util.fix_length(y, size=length)
-
-    return y
 
 
 @cache(level=20)
@@ -982,6 +901,7 @@ def vqt(
     See Also
     --------
     cqt
+    ivqt
 
     Notes
     -----
@@ -1149,6 +1069,318 @@ def vqt(
     return V
 
 
+@cache(level=20)
+def ivqt(
+    V: np.ndarray,
+    *,
+    sr: float = 22050,
+    hop_length: int = 512,
+    fmin: _FloatLike_co | str | None = None,
+    intervals: str | Collection[float] = "equal",
+    gamma: float | None = None,
+    bins_per_octave: int = 12,
+    tuning: float = 0.0,
+    filter_scale: float = 1,
+    norm: float | None = 1,
+    sparsity: float = 0.01,
+    window: _WindowSpec = "hann",
+    scale: bool = True,
+    length: int | None = None,
+    res_type: str = "soxr_hq",
+    dtype: DTypeLike | None = None,
+) -> np.ndarray:
+    """Compute the inverse variable-Q transform.
+
+    Given a variable-Q transform representation ``V`` of an audio signal ``y``,
+    this function produces an approximation ``y_hat``.
+
+    Parameters
+    ----------
+    V : np.ndarray, [shape=(..., n_bins, n_frames)]
+        Variable-Q representation as produced by `vqt`.
+
+    sr : number > 0 [scalar]
+        Sampling rate of the signal.
+
+    hop_length : int > 0 [scalar]
+        Number of samples between successive frames.
+
+    fmin : float > 0 [scalar], str, or None
+        Minimum frequency (in Hz) or note name in SPN format (e.g., ``'C1'``).
+        Defaults to ``C1 ~= 32.70 Hz``.
+
+    intervals : str or array of floats in [1, 2)
+        Either a string specification for an interval set, e.g.,
+        ``'equal'``, ``'pythagorean'``, ``'ji3'``, etc. or an array of
+        intervals expressed as numbers between 1 and 2.
+
+        .. see also:: librosa.interval_frequencies
+
+    gamma : number >= 0 or None [scalar]
+        Bandwidth offset for determining filter lengths.
+
+        If ``gamma=0``, reconstructs from a constant-Q transform (equivalent to `icqt`).
+
+        If ``gamma=None`` (default), ``gamma`` is calculated from the equivalent
+        rectangular bandwidth (ERB) matching `vqt`.
+
+    bins_per_octave : int > 0 [scalar]
+        Number of bins per octave. Ignored if ``intervals`` is provided as an array.
+
+    tuning : float [scalar]
+        Tuning offset in fractions of a bin.
+
+        The minimum frequency of the VQT will be modified to
+        ``fmin * 2**(tuning / bins_per_octave)``.
+
+    filter_scale : float > 0 [scalar]
+        Filter scale factor. Small values (<1) use shorter windows
+        for improved time resolution.
+
+    norm : {inf, -inf, 0, float > 0, None}
+        Type of norm to use for basis function normalization.
+        See `librosa.util.normalize`.
+
+    sparsity : float in [0, 1)
+        Sparsify the VQT synthesis basis by discarding up to ``sparsity``
+        fraction of the energy in each basis.
+
+        Set ``sparsity=0`` to disable sparsification.
+
+    window : str, tuple, number, or function
+        Window specification for the basis filters.
+        See `filters.get_window` for details.
+
+    scale : bool
+        If ``True``, undo the square-root filter-length scaling applied in `vqt`.
+        This is analogous to ``norm='ortho'`` in FFT.
+
+        If ``False``, do not rescale the VQT. This is analogous to ``norm=None``
+        in FFT.
+
+    length : int > 0, optional
+        If provided, the output ``y`` is zero-padded or clipped to exactly
+        ``length`` samples.
+
+    res_type : str
+        Resampling mode.
+        See `librosa.resample` for supported modes.
+
+    dtype : numeric type
+        Real numeric type for ``y``. Defaults to ``np.float64``.
+
+    Returns
+    -------
+    y : np.ndarray, [shape=(..., n_samples), dtype=np.float]
+        Audio time-series reconstructed from the VQT representation.
+
+    See Also
+    --------
+    vqt
+    icqt
+    griffinlim_vqt
+    librosa.resample
+
+    Notes
+    -----
+    Reconstruction uses a regularized canonical Gabor dual synthesis window per
+    frequency bin together with local frequency-spacing normalization so that
+    both variable-Q bandwidths (``gamma > 0``), arbitrary ``filter_scale``, and
+    non-equal ``intervals`` maintain flat passband gain and constant overlap-add
+    (COLA) behavior whenever filter lengths exceed ``hop_length``.
+
+    For accurate reconstruction at high frequencies, choose ``hop_length`` and
+    ``bins_per_octave`` such that the shortest filter lengths are larger than
+    ``hop_length`` (e.g., ``hop_length=256`` with ``bins_per_octave=36``).
+
+    This function caches at level 20.
+
+    Examples
+    --------
+    Using default parameters
+
+    >>> y, sr = librosa.loadx("trumpet")
+    >>> V = librosa.vqt(y=y, sr=sr)
+    >>> y_hat = librosa.ivqt(V=V, sr=sr)
+
+    With higher frequency resolution and smaller hop length for high-accuracy
+    reconstruction:
+
+    >>> hop_length = 256
+    >>> bins_per_octave = 12 * 3
+    >>> V = librosa.vqt(
+    ...     y=y,
+    ...     sr=sr,
+    ...     hop_length=hop_length,
+    ...     n_bins=7 * bins_per_octave,
+    ...     bins_per_octave=bins_per_octave,
+    ... )
+    >>> y_hat = librosa.ivqt(
+    ...     V=V,
+    ...     sr=sr,
+    ...     hop_length=hop_length,
+    ...     bins_per_octave=bins_per_octave,
+    ...     length=len(y),
+    ... )
+    """
+    if hop_length <= 0:
+        raise ParameterValueError(f"hop_length={hop_length} must be positive")
+
+    # If intervals are provided as an array, override BPO
+    if not isinstance(intervals, str):
+        bins_per_octave = len(intervals)
+
+    if fmin is None:
+        fmin = float(note_to_hz("C1"))
+    else:
+        fmin = util._ensure_hz(fmin)
+
+    # Apply tuning correction
+    fmin = fmin * 2.0 ** (tuning / bins_per_octave)
+
+    n_bins = V.shape[-2]
+    n_octaves = int(np.ceil(float(n_bins) / bins_per_octave))
+
+    freqs = interval_frequencies(
+        n_bins=n_bins,
+        fmin=fmin,
+        intervals=intervals,
+        bins_per_octave=bins_per_octave,
+        sort=True,
+    )
+    if n_bins == 1:
+        alpha = __et_relative_bw(bins_per_octave)
+        delta_f = alpha * freqs
+    else:
+        alpha = filters._relative_bandwidth(freqs=freqs)
+        delta_f = np.gradient(freqs)
+
+    lengths, _f_cutoff = filters.wavelet_lengths(
+        freqs=freqs,
+        sr=sr,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=gamma,
+        alpha=alpha,
+    )
+
+    # Trim the VQT to only what's necessary for reconstruction
+    if length is not None:
+        n_frames = int(np.ceil((length + max(lengths)) / hop_length))
+        V = V[..., :n_frames]
+
+    V_scale = np.sqrt(lengths)
+
+    # Match vqt's top-down octave slicing and Nyquist-safe downsampling schedule
+    n_filters_top = min(bins_per_octave, n_bins)
+    slices: list[slice] = []
+    srs: list[float] = []
+    hops: list[int] = []
+    ds_factors: list[int] = []
+
+    my_sr = float(sr)
+    my_hop = int(hop_length)
+    ds_factor = 1
+
+    for i in range(n_octaves):
+        if i == 0:
+            sl = slice(n_bins - n_filters_top, n_bins)
+        else:
+            start = max(0, n_bins - n_filters_top * (i + 1))
+            stop = n_bins - n_filters_top * i
+            sl = slice(start, stop)
+
+        slices.append(sl)
+        srs.append(my_sr)
+        hops.append(my_hop)
+        ds_factors.append(ds_factor)
+
+        if i < n_octaves - 1:
+            f_max_next = freqs[sl.start - 1]
+            _, fc_next = filters.wavelet_lengths(
+                freqs=freqs[: sl.start],
+                sr=my_sr * 0.5,
+                window=window,
+                filter_scale=filter_scale,
+                gamma=gamma,
+                alpha=alpha[: sl.start],
+            )
+            if my_hop % 2 == 0 and f_max_next <= my_sr / 5 and fc_next <= my_sr / 4:
+                my_hop //= 2
+                my_sr *= 0.5
+                ds_factor *= 2
+
+    y: np.ndarray | None = None
+
+    for sl, my_sr, my_hop, ds_factor in zip(
+        reversed(slices),
+        reversed(srs),
+        reversed(hops),
+        reversed(ds_factors),
+        strict=True,
+    ):
+        inv_basis, n_fft, cross_ip = __vqt_inv_filter_fft(
+            my_sr,
+            freqs[sl],
+            my_hop,
+            filter_scale,
+            norm,
+            sparsity,
+            window=window,
+            gamma=gamma,
+            alpha=alpha[sl],
+        )
+
+        # Normalize by local frequency spacing and analysis-synthesis inner product
+        freq_power = (n_fft * delta_f[sl] / sr) / cross_ip
+
+        # Inverse-project the basis for each octave
+        if scale:
+            # scale=True ==> re-scale by sqrt(lengths)
+            D_oct = np.einsum(
+                "fc,c,c,...ct->...ft",
+                inv_basis,
+                V_scale[sl],
+                freq_power,
+                V[..., sl, :],
+                optimize=True,
+            )
+        else:
+            D_oct = np.einsum(
+                "fc,c,...ct->...ft",
+                inv_basis,
+                freq_power,
+                V[..., sl, :],
+                optimize=True,
+            )
+
+        y_oct = istft(D_oct, window="ones", hop_length=my_hop, dtype=dtype)
+
+        if ds_factor > 1:
+            y_oct = audio.resample(
+                y_oct,
+                orig_sr=1,
+                target_sr=ds_factor,
+                res_type=res_type,
+                scale=False,
+                fix=False,
+            )
+
+        if y is None:
+            y = y_oct
+        else:
+            n_min = min(y.shape[-1], y_oct.shape[-1])
+            y[..., :n_min] += y_oct[..., :n_min]
+
+    # slices has length >= 1, so the loop above always assigns y
+    y = cast("np.ndarray", y)
+
+    if length:
+        y = util.fix_length(y, size=length)
+
+    return y
+
+
 @cache(level=10)
 def __vqt_filter_fft(
     sr,
@@ -1184,6 +1416,7 @@ def __vqt_filter_fft(
 
     if hop_length is not None and n_fft < 2.0 ** (1 + np.ceil(np.log2(hop_length))):
         n_fft = int(2.0 ** (1 + np.ceil(np.log2(hop_length))))
+        basis = util.pad_center(basis, size=n_fft, axis=-1)
 
     # re-normalize bases with respect to the FFT window length
     basis *= lengths[:, np.newaxis] / float(n_fft)
@@ -1198,6 +1431,80 @@ def __vqt_filter_fft(
     fft_basis = util.sparsify_rows(fft_basis, quantile=sparsity, dtype=dtype)
 
     return fft_basis, n_fft, lengths
+
+
+@cache(level=10)
+def __vqt_inv_filter_fft(
+    sr,
+    freqs,
+    hop_length,
+    filter_scale,
+    norm,
+    sparsity,
+    window="hann",
+    gamma=0.0,
+    dtype=np.complex64,
+    alpha=None,
+    reg=0.05,
+):
+    """Generate the frequency-domain dual synthesis filter basis for ivqt/icqt.
+
+    Notes
+    -----
+    This function caches at level 10.
+    """
+    lengths, _ = filters.wavelet_lengths(
+        freqs=freqs,
+        sr=sr,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=gamma,
+        alpha=alpha,
+    )
+
+    # Ensure n_fft fits all filters and spans at least 2 * hop_length so
+    # istft(..., window="ones") has a flat window_sumsquare envelope.
+    max_len = max(float(np.max(lengths)), 2.0 * hop_length)
+    n_fft = int(2.0 ** np.ceil(np.log2(max_len)))
+
+    fwd_filters = []
+    syn_filters = []
+    for ilen, freq in zip(lengths, freqs, strict=True):
+        t = np.arange(-ilen // 2, ilen // 2, dtype=float)
+        n_sig = len(t)
+        phasor = np.asarray(util.phasor(t * 2 * np.pi * freq / sr))
+
+        win = filters.get_window(window, n_sig)
+        w_norm = util.normalize(win, norm=norm)
+
+        # Canonical Gabor time-dual window with smooth quadrature regularization:
+        # w_syn[n] = w[n] / hypot(sum_r w[n - r * hop]^2, reg * avg_energy)
+        n_blocks = int(np.ceil(n_sig / hop_length))
+        padded_sq = np.zeros(n_blocks * hop_length, dtype=np.float64)
+        padded_sq[:n_sig] = w_norm**2
+        period_sum = padded_sq.reshape(n_blocks, hop_length).sum(axis=0)
+        denom = np.tile(period_sum, n_blocks)[:n_sig]
+        avg_energy = float(np.sum(w_norm**2)) / hop_length
+        w_syn = w_norm / (np.hypot(denom, reg * avg_energy) + util.tiny(denom))
+
+        fwd_filters.append(util.pad_center(phasor * w_norm, size=n_fft))
+        syn_filters.append(util.pad_center(phasor * w_syn, size=n_fft))
+
+    scale_fft = lengths[:, np.newaxis] / float(n_fft)
+    fwd_basis = np.asarray(fwd_filters, dtype=np.complex128) * scale_fft
+    syn_basis = np.asarray(syn_filters, dtype=np.complex128) * scale_fft
+
+    fwd_fft = scipy.fft.fft(fwd_basis, n=n_fft, axis=1)[:, : (n_fft // 2) + 1]
+    syn_fft = scipy.fft.fft(syn_basis, n=n_fft, axis=1)[:, : (n_fft // 2) + 1]
+
+    syn_fft_sparse = util.sparsify_rows(syn_fft, quantile=sparsity, dtype=dtype)
+    syn_fft_dense = syn_fft_sparse.toarray()
+
+    cross_ip = np.real(np.sum(syn_fft_dense.conj() * fwd_fft, axis=1))
+    cross_ip = cross_ip + util.tiny(cross_ip)
+    inv_basis = syn_fft_dense.conj().T
+
+    return inv_basis, n_fft, cross_ip
 
 
 def __trim_stack(cqt_resp: list[np.ndarray], n_bins: int, dtype: DTypeLike) -> np.ndarray:
@@ -1430,6 +1737,7 @@ def griffinlim_cqt(
     --------
     cqt
     icqt
+    griffinlim_vqt
     griffinlim
     filters.get_window
     resample
@@ -1459,6 +1767,202 @@ def griffinlim_cqt(
     >>> librosa.display.waveshow(y_icqt, sr=sr, color="C2", ax=ax[2])
     >>> ax[2].set(title="Magnitude-only icqt reconstruction")
     """
+    return griffinlim_vqt(
+        V=C,
+        n_iter=n_iter,
+        sr=sr,
+        hop_length=hop_length,
+        fmin=fmin,
+        intervals="equal",
+        gamma=0,
+        bins_per_octave=bins_per_octave,
+        tuning=tuning,
+        filter_scale=filter_scale,
+        norm=norm,
+        sparsity=sparsity,
+        window=window,
+        scale=scale,
+        pad_mode=pad_mode,
+        res_type=res_type,
+        dtype=dtype,
+        length=length,
+        momentum=momentum,
+        init=init,
+        rng=rng,
+    )
+
+
+def griffinlim_vqt(
+    V: np.ndarray,
+    *,
+    n_iter: int = 32,
+    sr: float = 22050,
+    hop_length: int = 512,
+    fmin: _FloatLike_co | str | None = None,
+    intervals: str | Collection[float] = "equal",
+    gamma: float | None = None,
+    bins_per_octave: int = 12,
+    tuning: float = 0.0,
+    filter_scale: float = 1,
+    norm: float | None = 1,
+    sparsity: float = 0.01,
+    window: _WindowSpec = "hann",
+    scale: bool = True,
+    pad_mode: _PadMode = "constant",
+    res_type: str = "soxr_hq",
+    dtype: DTypeLike | None = None,
+    length: int | None = None,
+    momentum: float = 0.99,
+    init: str | None = "random",
+    rng: RNGLike | SeedLike | None = None,
+) -> np.ndarray:
+    """Approximate variable-Q magnitude spectrogram inversion using the "fast" Griffin-Lim algorithm.
+
+    Given the magnitude of a variable-Q spectrogram (``V``), the algorithm randomly initializes
+    phase estimates, and then alternates forward- and inverse-VQT operations. [#]_
+
+    This implementation is based on the (fast) Griffin-Lim method for Short-time Fourier Transforms, [#]_
+    adapted for use with variable-Q spectrograms.
+
+    .. [#] D. W. Griffin and J. S. Lim,
+        "Signal estimation from modified short-time Fourier transform,"
+        IEEE Trans. ASSP, vol.32, no.2, pp.236--243, Apr. 1984.
+
+    .. [#] Perraudin, N., Balazs, P., & Søndergaard, P. L.
+        "A fast Griffin-Lim algorithm,"
+        IEEE Workshop on Applications of Signal Processing to Audio and Acoustics (pp. 1--4),
+        Oct. 2013.
+
+    Parameters
+    ----------
+    V : np.ndarray [shape=(..., n_bins, n_frames)]
+        The variable-Q magnitude spectrogram.
+
+    n_iter : int > 0
+        The number of iterations to run.
+
+    sr : number > 0
+        Audio sampling rate.
+
+    hop_length : int > 0
+        The hop length of the VQT.
+
+    fmin : number > 0, str, or None
+        Minimum frequency for the VQT (in Hz) or note name in SPN format (e.g., ``'C1'``).
+        If not provided, it defaults to ``C1 ~= 32.70 Hz``.
+
+    intervals : str or array of floats in [1, 2)
+        Either a string specification for an interval set, e.g.,
+        ``'equal'``, ``'pythagorean'``, ``'ji3'``, etc. or an array of
+        intervals expressed as numbers between 1 and 2.
+
+        .. see also:: librosa.interval_frequencies
+
+    gamma : number >= 0 or None [scalar]
+        Bandwidth offset for determining filter lengths.
+        If ``gamma=0``, produces constant-Q phase recovery (equivalent to `griffinlim_cqt`).
+        If ``gamma=None`` (default), uses the ERB-based calculation matching `vqt`.
+
+    bins_per_octave : int > 0
+        Number of bins per octave. Ignored if ``intervals`` is provided as an array.
+
+    tuning : float
+        Tuning deviation from A440, in fractions of a bin.
+
+    filter_scale : float > 0
+        Filter scale factor. Small values (<1) use shorter windows
+        for improved time resolution.
+
+    norm : {inf, -inf, 0, float > 0, None}
+        Type of norm to use for basis function normalization.
+        See `librosa.util.normalize`.
+
+    sparsity : float in [0, 1)
+        Sparsify the VQT basis by discarding up to ``sparsity``
+        fraction of the energy in each basis.
+
+        Set ``sparsity=0`` to disable sparsification.
+
+    window : str, tuple, number, or function
+        Window specification for the basis filters.
+        See `filters.get_window` for details.
+
+    scale : bool
+        If ``True``, scale the VQT response by square-root the length
+        of each channel's filter. This is analogous to ``norm='ortho'``
+        in FFT.
+
+        If ``False``, do not scale the VQT. This is analogous to ``norm=None``
+        in FFT.
+
+    pad_mode : str
+        Padding mode for centered frame analysis.
+
+        See also: `librosa.stft` and `numpy.pad`.
+
+    res_type : str
+        The resampling mode for recursive downsampling.
+
+        See `librosa.resample` for a list of available options.
+
+    dtype : numeric type
+        Real numeric type for ``y``. Defaults to ``np.float64``.
+
+    length : int > 0, optional
+        If provided, the output ``y`` is zero-padded or clipped to exactly
+        ``length`` samples.
+
+    momentum : float >= 0
+        The momentum parameter for fast Griffin-Lim.
+        Setting this to 0 recovers the original Griffin-Lim method.
+        Values near 1 can lead to faster convergence, but above 1 may not converge.
+
+    init : None or 'random' [default]
+        If ``'random'`` (the default), then phase values are initialized randomly
+        according to ``rng``. This is recommended when the input ``V`` is
+        a magnitude spectrogram with no initial phase estimates.
+
+        If ``None``, then the phase is initialized from ``V``. This is useful when
+        an initial guess for phase can be provided, or when you want to resume
+        Griffin-Lim from a previous output.
+
+    rng : None, int, sequence of int, np.random.Generator, or np.random.RandomState
+        Pseudorandom number generator state. When ``rng`` is None, a new
+        `numpy.random.Generator` is created using entropy from the
+        operating system. Types other than `numpy.random.Generator` are
+        passed to `numpy.random.default_rng` to instantiate a ``Generator``.
+
+    Returns
+    -------
+    y : np.ndarray [shape=(..., n)]
+        Time-domain signal reconstructed from ``V``.
+
+    See Also
+    --------
+    vqt
+    ivqt
+    griffinlim_cqt
+    griffinlim
+    filters.get_window
+    resample
+
+    Examples
+    --------
+    A basic VQT inverse example
+
+    >>> y, sr = librosa.loadx("trumpet", sr=None)
+    >>> # Get the VQT magnitude, 7 octaves at 36 bins per octave
+    >>> V = np.abs(
+    ...     librosa.vqt(y=y, sr=sr, hop_length=256, bins_per_octave=36, n_bins=7 * 36)
+    ... )
+    >>> # Invert using Griffin-Lim
+    >>> y_inv = librosa.griffinlim_vqt(V, sr=sr, hop_length=256, bins_per_octave=36)
+    >>> # And invert without estimating phase
+    >>> y_ivqt = librosa.ivqt(V, sr=sr, hop_length=256, bins_per_octave=36)
+    """
+    if not isinstance(intervals, str):
+        bins_per_octave = len(intervals)
+
     if fmin is None:
         fmin = float(note_to_hz("C1"))
     else:
@@ -1473,15 +1977,15 @@ def griffinlim_cqt(
             stacklevel=2,
         )
     elif momentum < 0:
-        raise ParameterValueError(f"griffinlim_cqt() called with momentum={momentum} < 0")
+        raise ParameterValueError(f"griffinlim_vqt() called with momentum={momentum} < 0")
 
     # using complex64 will keep the result to minimal necessary precision
-    angles = np.empty(C.shape, dtype=np.complex64)
+    angles = np.empty(V.shape, dtype=np.complex64)
     eps = util.tiny(angles)
 
     if init == "random":
         # randomly initialize the phase
-        angles[:] = util.phasor(2 * np.pi * rng.random(size=C.shape))
+        angles[:] = util.phasor(2 * np.pi * rng.random(size=V.shape))
     elif init is None:
         # Initialize an all ones complex matrix
         angles[:] = 1.0
@@ -1496,10 +2000,12 @@ def griffinlim_cqt(
         tprev = rebuilt
 
         # Invert with our current estimate of the phases
-        inverse = icqt(
-            C * angles,
+        inverse = ivqt(
+            V * angles,
             sr=sr,
             hop_length=hop_length,
+            intervals=intervals,
+            gamma=gamma,
             bins_per_octave=bins_per_octave,
             fmin=fmin,
             tuning=tuning,
@@ -1514,11 +2020,13 @@ def griffinlim_cqt(
         )
 
         # Rebuild the spectrogram
-        rebuilt = cqt(
+        rebuilt = vqt(
             inverse,
             sr=sr,
+            intervals=intervals,
+            gamma=gamma,
             bins_per_octave=bins_per_octave,
-            n_bins=C.shape[-2],
+            n_bins=V.shape[-2],
             hop_length=hop_length,
             fmin=fmin,
             tuning=tuning,
@@ -1536,10 +2044,12 @@ def griffinlim_cqt(
         angles[:] /= np.abs(angles) + eps
 
     # Return the final phase estimates
-    return icqt(
-        C * angles,
+    return ivqt(
+        V * angles,
         sr=sr,
         hop_length=hop_length,
+        intervals=intervals,
+        gamma=gamma,
         bins_per_octave=bins_per_octave,
         tuning=tuning,
         filter_scale=filter_scale,
