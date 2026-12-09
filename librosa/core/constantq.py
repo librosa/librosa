@@ -1319,7 +1319,7 @@ def ivqt(
         reversed(ds_factors),
         strict=True,
     ):
-        inv_basis, n_fft, cross_ip = __vqt_inv_filter_fft(
+        inv_basis, win_length, cross_ip = __vqt_inv_filter_fft(
             my_sr,
             freqs[sl],
             my_hop,
@@ -1331,8 +1331,10 @@ def ivqt(
             alpha=alpha[sl],
         )
 
-        # Normalize by local frequency spacing and analysis-synthesis inner product
-        freq_power = (n_fft * delta_f[sl] / sr) / cross_ip
+        # Normalize by local frequency spacing and analysis-synthesis inner product.
+        # istft(..., window="ones", win_length=win_length) divides by the exact constant
+        # win_length / my_hop, so scaling by win_length matches the overlap-add factor.
+        freq_power = (win_length * delta_f[sl] / sr) / cross_ip
 
         # Inverse-project the basis for each octave
         if scale:
@@ -1354,7 +1356,7 @@ def ivqt(
                 optimize=True,
             )
 
-        y_oct = istft(D_oct, window="ones", hop_length=my_hop, dtype=dtype)
+        y_oct = istft(D_oct, window="ones", win_length=win_length, hop_length=my_hop, dtype=dtype)
 
         if ds_factor > 1:
             y_oct = audio.resample(
@@ -1462,10 +1464,13 @@ def __vqt_inv_filter_fft(
         alpha=alpha,
     )
 
-    # Ensure n_fft fits all filters and spans at least 2 * hop_length so
-    # istft(..., window="ones") has a flat window_sumsquare envelope.
-    max_len = max(float(np.max(lengths)), 2.0 * hop_length)
-    n_fft = int(2.0 ** np.ceil(np.log2(max_len)))
+    # Choose win_length as an integer multiple of hop_length covering all filters
+    # so istft(..., window="ones", win_length=win_length, hop_length=hop_length)
+    # has an exactly constant window_sumsquare == win_length / hop_length for any
+    # hop_length (including non-powers-of-2 like 384, 500, or odd hops).
+    max_filter_len = int(np.ceil(float(np.max(lengths)))) + 1
+    win_length = max(1, int(np.ceil(max_filter_len / hop_length))) * int(hop_length)
+    n_fft = int(2.0 ** np.ceil(np.log2(max(win_length, 2))))
 
     fwd_filters = []
     syn_filters = []
@@ -1504,7 +1509,7 @@ def __vqt_inv_filter_fft(
     cross_ip = cross_ip + util.tiny(cross_ip)
     inv_basis = syn_fft_dense.conj().T
 
-    return inv_basis, n_fft, cross_ip
+    return inv_basis, win_length, cross_ip
 
 
 def __trim_stack(cqt_resp: list[np.ndarray], n_bins: int, dtype: DTypeLike) -> np.ndarray:

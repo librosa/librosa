@@ -514,11 +514,10 @@ def test_icqt(y_icqt, sr_icqt, scale, hop_length, over_sample, res_type):
     yinv = yinv[sr_icqt // 2 : -sr_icqt // 2]
 
     residual = np.abs(y_icqt - yinv)
-    # We'll tolerate 6% RMSE
-    # error is lower on more recent numpy/scipy builds
+    # Tightened from 0.06 to 0.01 after dual-frame and win_length COLA fixes
 
     resnorm = np.sqrt(np.mean(residual**2))
-    assert resnorm <= 0.06, resnorm
+    assert resnorm <= 0.01, resnorm
 
 
 @pytest.mark.parametrize("hop_length", [384, 512])
@@ -551,7 +550,7 @@ def test_icqt_nolength(y_icqt, sr_icqt, hop_length):
 
     residual = np.abs(y_icqt - yinv)
     resnorm = np.sqrt(np.mean(residual**2))
-    assert resnorm <= 0.06, resnorm
+    assert resnorm <= 0.01, resnorm
 
 
 def test_icqt_dtype(y_icqt, sr_icqt):
@@ -1098,7 +1097,14 @@ def test_ivqt(y_icqt, sr_icqt, gamma, over_sample, scale, hop_length, res_type):
 
     sl = slice(sr_icqt // 2, -sr_icqt // 2)
     resnorm = np.sqrt(np.mean((y_icqt[sl] - yinv[sl]) ** 2))
-    tol = 0.06 if (hop_length == 256 or over_sample == 3 or gamma == 0) else 0.11
+    if gamma == 0:
+        tol = 0.01
+    elif hop_length == 256 or over_sample == 3:
+        tol = 0.02
+    elif sr_icqt == 22050:
+        tol = 0.06
+    else:
+        tol = 0.11
     assert resnorm <= tol, resnorm
 
     # Verify matched ivqt strictly beats mismatched icqt(gamma=0) on ERB VQT
@@ -1179,7 +1185,7 @@ def test_ivqt_intervals(intervals):
 
     sl = slice(sr // 2, -sr // 2)
     rel_err = np.linalg.norm(y[sl] - yinv[sl]) / np.linalg.norm(y[sl])
-    assert rel_err < 0.05, rel_err
+    assert rel_err < 0.045, rel_err
 
 
 @pytest.mark.parametrize("gamma", [0, None])
@@ -1214,22 +1220,36 @@ def test_ivqt_partial_octave_nyquist(gamma):
 
     sl = slice(sr // 4, -sr // 4)
     rel_err = np.linalg.norm(y[sl] - yinv[sl]) / np.linalg.norm(y[sl])
-    assert rel_err < 0.05, rel_err
+    assert rel_err < 0.02, rel_err
 
 
 def test_ivqt_high_freq_gain_and_cola():
-    # Regression test: n_fft >= 2 * hop_length fixes gain drop when filter length < hop_length
-    # (e.g. C7 at sr=22050, hop_length=512 where old icqt dropped gain to ~0.59).
+    # Regression test: win_length = k * hop_length fixes gain drop when filter length < hop_length
+    # (e.g. C7 at sr=22050, hop_length=512 where old icqt dropped gain to ~0.59) and eliminates
+    # window_sumsquare modulation for non-power-of-2 hop lengths (e.g. 384, 500).
     sr = 22050
-    hop_length = 512
     sl = slice(sr // 2, -sr // 2)
 
     for note in ["C4", "C7"]:
         y = librosa.tone(float(librosa.note_to_hz(note)), sr=sr, duration=1.5)
-        V = librosa.vqt(y, sr=sr, hop_length=hop_length, res_type="polyphase")
-        yinv = librosa.ivqt(V, sr=sr, hop_length=hop_length, length=len(y), res_type="polyphase")
+        V = librosa.vqt(y, sr=sr, hop_length=512, res_type="polyphase")
+        yinv = librosa.ivqt(V, sr=sr, hop_length=512, length=len(y), res_type="polyphase")
         gain = np.dot(y[sl], yinv[sl]) / np.dot(y[sl], y[sl])
         assert np.isclose(gain, 1.0, atol=0.05), (note, gain)
+
+    # Non-power-of-2 hop lengths (384, 500): previously suffered ~23 dB degradation from
+    # non-constant window_sumsquare("ones", n_fft, hop_length).
+    y_mid = make_signal(sr, 1.5, fmin="C2", fmax="C4")
+    for hl in [384, 500]:
+        C = librosa.cqt(y_mid, sr=sr, hop_length=hl, res_type="polyphase")
+        yc = librosa.icqt(C, sr=sr, hop_length=hl, length=len(y_mid), res_type="polyphase")
+        rel_c = np.linalg.norm(y_mid[sl] - yc[sl]) / np.linalg.norm(y_mid[sl])
+        assert rel_c < 0.01, (hl, rel_c)
+
+        V = librosa.vqt(y_mid, sr=sr, hop_length=hl, res_type="polyphase")
+        yv = librosa.ivqt(V, sr=sr, hop_length=hl, length=len(y_mid), res_type="polyphase")
+        gain_v = np.dot(y_mid[sl], yv[sl]) / np.dot(y_mid[sl], y_mid[sl])
+        assert np.isclose(gain_v, 1.0, atol=0.02), (hl, gain_v)
 
 
 @pytest.mark.parametrize("window", ["hann", "hamming", "blackman"])
@@ -1244,7 +1264,7 @@ def test_ivqt_window_and_norm(window, norm):
 
     sl = slice(sr // 2, -sr // 2)
     rel_err = np.linalg.norm(y[sl] - yinv[sl]) / np.linalg.norm(y[sl])
-    assert rel_err < 0.05, rel_err
+    assert rel_err < 0.025, rel_err
 
 
 def test_ivqt_edge_cases(y_cqt_110, sr_cqt):
