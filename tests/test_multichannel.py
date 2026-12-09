@@ -386,9 +386,11 @@ def test_griffinlim_vqt_multi(y_multi):
     y, sr = y_multi
 
     V = librosa.vqt(y, sr=sr)
-    yout = librosa.griffinlim_vqt(np.abs(V), n_iter=2, length=y.shape[-1])
+    yout = librosa.griffinlim_vqt(np.abs(V), sr=sr, n_iter=2, length=y.shape[-1], rng=0)
 
     assert np.allclose(y.shape, yout.shape)
+    assert np.all(np.isfinite(yout))
+    assert not np.allclose(yout[0], yout[1])
 
 
 def test_spectral_centroid_multi(s_multi):
