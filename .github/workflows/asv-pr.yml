@@ -1,0 +1,125 @@
+name: ASV PR Benchmarks
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  NUMBA_NUM_THREADS: "1"
+  NO_COLOR: "1"
+
+jobs:
+  benchmark:
+    name: Compare PR benchmarks against base
+    if: github.event.label.name == 'benchmark'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout librosa
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Checkout example audio data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: librosa/data
+          path: librosa-data
+
+      - name: Configure example audio data cache
+        run: |
+          echo "LIBROSA_DATA_DIR=${{ github.workspace }}/librosa-data/audio" >> "$GITHUB_ENV"
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache ASV virtual environments
+        uses: actions/cache@v4
+        with:
+          path: .asv/env
+          key: ${{ runner.os }}-asv-env-py3.13-${{ hashFiles('asv.conf.json', 'pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-asv-env-py3.13-
+
+      - name: Install ASV and virtualenv
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install asv virtualenv
+
+      - name: Configure ASV machine metadata
+        run: asv machine --yes
+
+      - name: Run ASV continuous comparison
+        id: asv
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+
+          set +e
+          asv continuous -f 1.15 -e "${BASE_SHA}" "${HEAD_SHA}" 2>&1 | tee asv-pr-output.txt
+          STATUS=${PIPESTATUS[0]}
+          set -e
+
+          echo "exit_code=${STATUS}" >> "$GITHUB_OUTPUT"
+
+      - name: Post or update PR benchmark comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ASV_EXIT_CODE: ${{ steps.asv.outputs.exit_code }}
+        run: |
+          MARKER="<!-- asv-benchmark-report -->"
+          if [ "${ASV_EXIT_CODE}" = "0" ]; then
+            STATUS_LINE="No significant regressions detected (threshold factor: 1.15)."
+          else
+            STATUS_LINE="Significant performance regression or benchmark error detected (exit code: \`${ASV_EXIT_CODE}\`, threshold factor: 1.15)."
+          fi
+
+          {
+            echo "${MARKER}"
+            echo "### ASV Benchmark Comparison"
+            echo ""
+            echo "Comparing \`${BASE_SHA:0:8}\` (base) .. \`${HEAD_SHA:0:8}\` (head)"
+            echo ""
+            echo "${STATUS_LINE}"
+            echo ""
+            echo "<details open>"
+            echo "<summary>Benchmark comparison table</summary>"
+            echo ""
+            echo '```text'
+            tail -c 60000 asv-pr-output.txt
+            echo '```'
+            echo "</details>"
+          } > asv-comment.md
+
+          EXISTING_ID=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --paginate \
+            --jq ".[] | select(.body | contains(\"${MARKER}\")) | .id" | head -n 1)
+
+          if [ -n "${EXISTING_ID}" ]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" \
+              -F body=@asv-comment.md
+          else
+            gh pr comment "${PR_NUMBER}" --body-file asv-comment.md
+          fi
+
+      - name: Check ASV exit status
+        if: steps.asv.outputs.exit_code != '0'
+        run: |
+          echo "asv continuous exited with status ${{ steps.asv.outputs.exit_code }}"
+          exit "${{ steps.asv.outputs.exit_code }}"

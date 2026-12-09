@@ -1,0 +1,122 @@
+name: ASV Scheduled Benchmarks
+
+on:
+  schedule:
+    - cron: "0 6 * * 0"
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      commit_range:
+        description: "Commit range for asv run (defaults to HEAD^!)"
+        required: false
+        default: "HEAD^!"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asv-scheduled
+  cancel-in-progress: false
+
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  NUMBA_NUM_THREADS: "1"
+
+jobs:
+  benchmark:
+    name: Run longitudinal ASV benchmarks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout librosa
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Checkout example audio data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: librosa/data
+          path: librosa-data
+
+      - name: Configure example audio data cache
+        run: |
+          echo "LIBROSA_DATA_DIR=${{ github.workspace }}/librosa-data/audio" >> "$GITHUB_ENV"
+
+      - name: Checkout librosa-benchmarks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: librosa/librosa-benchmarks
+          path: _benchmarks_repo
+          ssh-key: ${{ secrets.BENCHMARKS_DEPLOY_KEY }}
+          persist-credentials: true
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache ASV virtual environments
+        uses: actions/cache@v4
+        with:
+          path: .asv/env
+          key: ${{ runner.os }}-asv-env-py3.13-${{ hashFiles('asv.conf.json', 'pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-asv-env-py3.13-
+
+      - name: Install ASV and virtualenv
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install asv virtualenv
+
+      - name: Configure ASV machine metadata
+        run: asv machine --yes
+
+      - name: Sync existing benchmark results
+        run: |
+          mkdir -p .asv/results
+          if [ -d "_benchmarks_repo/results" ]; then
+            rsync -a --exclude='.gitkeep' _benchmarks_repo/results/ .asv/results/
+          fi
+
+      - name: Run ASV benchmarks and publish HTML
+        run: |
+          git show-ref --verify --quiet refs/heads/main || git branch main origin/main
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RANGE="${{ inputs.commit_range || 'HEAD^!' }}"
+          else
+            # Bootstrap on an empty results directory with HEAD^! so `asv run NEW`
+            # does not attempt to benchmark the entire historical git log.
+            EXISTING_RESULTS=$(find .asv/results -mindepth 2 -maxdepth 2 -name '*.json' ! -name 'machine.json' | head -n 1)
+            if [ -n "$EXISTING_RESULTS" ]; then
+              RANGE="NEW"
+            else
+              RANGE="HEAD^!"
+            fi
+          fi
+
+          echo "Running asv for commit range: ${RANGE}"
+          asv run --no-pull --show-stderr "${RANGE}"
+          asv publish
+
+      - name: Commit and push results to librosa-benchmarks
+        run: |
+          mkdir -p _benchmarks_repo/results _benchmarks_repo/html
+          rsync -a --delete --exclude='.gitkeep' .asv/results/ _benchmarks_repo/results/
+          rsync -a --delete --exclude='.gitkeep' --exclude='.nojekyll' .asv/html/ _benchmarks_repo/html/
+
+          cd _benchmarks_repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/ html/
+          if git diff --cached --quiet; then
+            echo "No benchmark updates to commit."
+            exit 0
+          fi
+          git commit -m "Update ASV benchmark results (${GITHUB_SHA::8})"
+          git push
