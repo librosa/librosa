@@ -447,6 +447,9 @@ def _compute_envelope(
     kw.setdefault("frame_length", hop_length)
     kw.setdefault("center", False)
 
+    if "percentile" in kw and envelope != "percentile":
+        raise ParameterValueError("envelope_kw['percentile'] is only supported when envelope='percentile'.")
+
     if envelope == "minmax":
         y_bottom = core.envelope(y, hop_length=hop_length, kind="min", **kw)
         y_top = core.envelope(y, hop_length=hop_length, kind="max", **kw)
@@ -464,10 +467,6 @@ def _compute_envelope(
         if not (0.0 <= p_low_f <= p_high_f <= 100.0):
             raise ParameterValueError(
                 f"Envelope percentiles must satisfy 0 <= p_low <= p_high <= 100, got {envelope!r}"
-            )
-        if "percentile" in kw:
-            raise ParameterValueError(
-                "Cannot specify 'percentile' in envelope_kw when using a percentile tuple for envelope."
             )
         y_bottom = core.envelope(y, hop_length=hop_length, kind="percentile", percentile=p_low_f, **kw)
         y_top = core.envelope(y, hop_length=hop_length, kind="percentile", percentile=p_high_f, **kw)
@@ -609,7 +608,8 @@ def waveshow(
 
         - ``'max_abs'``, ``'max'``, ``'min'``, ``'median'``, ``'percentile'`` : compute a
           single envelope via `librosa.envelope` and reflect its magnitude symmetrically
-          across zero.
+          across zero.  Note that ``'median'`` and ``'percentile'`` operate on the signed
+          signal ``y`` (with ``percentile=100.0`` by default unless set in ``envelope_kw``).
         - ``'minmax'`` : compute separate lower (``kind='min'``) and upper (``kind='max'``)
           envelopes.
         - ``(p_low, p_high)`` : 2-tuple of percentiles in ``[0, 100]`` with ``p_low <= p_high``
@@ -806,8 +806,19 @@ def waveshow(
     if y.size == 0:
         raise ParameterShapeError("Cannot plot an empty audio array in waveshow.")
 
-    if max_points <= 0:
-        raise ParameterValueError(f"max_points={max_points} must be strictly positive")
+    if isinstance(max_points, (bool, np.bool_)) or not util.is_positive_int(max_points):
+        raise ParameterValueError(f"max_points={max_points} must be a positive integer")
+    max_points = int(max_points)
+
+    # Reduce by envelope calculation before touching pyplot axes state;
+    # this choice of hop ensures that the envelope has at most max_points values
+    hop_length = max(1, (y.shape[-1] + max_points - 1) // max_points)
+    y_bottom, y_top = _compute_envelope(
+        y,
+        hop_length,
+        envelope=envelope,
+        envelope_kw=envelope_kw,
+    )
 
     # Create the adaptive drawing object
     axes = _check_axes(ax)
@@ -820,17 +831,8 @@ def waveshow(
     has_custom_artist_transform = artist_transform is not None and artist_transform is not axes.transData
     has_custom_data_transform = pre_transform is None or not isinstance(pre_transform, mtransforms.IdentityTransform)
 
-    # Reduce by envelope calculation
-    # this choice of hop ensures that the envelope has at most max_points values
-    hop_length = max(1, (y.shape[-1] + max_points - 1) // max_points)
-    y_bottom, y_top = _compute_envelope(
-        y,
-        hop_length,
-        envelope=envelope,
-        envelope_kw=envelope_kw,
-    )
-
     times = offset + core.times_like(y, sr=sr, hop_length=1)
+    env_times = times[::hop_length]
 
     # Only plot up to max_points worth of data here
     xdata, ydata = times[:max_points], y[:max_points]
@@ -846,7 +848,7 @@ def waveshow(
         dec_axis = axes.xaxis
 
     if mask is not None:
-        mask = cast("Sequence[bool]", np.asarray(mask, dtype=bool)[: len(y_top) * hop_length : hop_length])
+        mask = cast("Sequence[bool]", np.asarray(mask, dtype=bool)[: len(y) : hop_length])
 
     (steps,) = axes.step(xdata, ydata, marker=marker, where=where, **kwargs)
 
@@ -855,7 +857,7 @@ def waveshow(
         kwargs.setdefault("color", steps.get_color())
 
     env_poly = filler(
-        times[: len(y_top) * hop_length : hop_length],
+        env_times,
         y_bottom,
         y_top,
         step=where,
@@ -876,18 +878,8 @@ def waveshow(
     )
 
     if has_custom_artist_transform and pre_transform is not None:
-        env_pts_top = np.column_stack(
-            [
-                times[: len(y_top) * hop_length : hop_length],
-                y_top,
-            ]
-        )
-        env_pts_bottom = np.column_stack(
-            [
-                times[: len(y_top) * hop_length : hop_length],
-                y_bottom,
-            ]
-        )
+        env_pts_top = np.column_stack([env_times, y_top])
+        env_pts_bottom = np.column_stack([env_times, y_bottom])
         if transpose:
             env_pts_top = env_pts_top[:, ::-1]
             env_pts_bottom = env_pts_bottom[:, ::-1]
@@ -973,7 +965,8 @@ def wavebars(
 
         - ``'max_abs'``, ``'max'``, ``'min'``, ``'median'``, ``'percentile'`` : compute a
           single envelope via `librosa.envelope` and reflect its magnitude symmetrically
-          across zero.
+          across zero.  Note that ``'median'`` and ``'percentile'`` operate on the signed
+          signal ``y`` (with ``percentile=100.0`` by default unless set in ``envelope_kw``).
         - ``'minmax'`` : compute separate lower (``kind='min'``) and upper (``kind='max'``)
           envelopes.
         - ``(p_low, p_high)`` : 2-tuple of percentiles in ``[0, 100]`` with ``p_low <= p_high``
@@ -1115,6 +1108,18 @@ def wavebars(
     if y.size == 0:
         raise ParameterShapeError("Cannot plot an empty audio array in wavebars.")
 
+    if isinstance(n_bars, (bool, np.bool_)) or not util.is_positive_int(n_bars):
+        raise ParameterValueError(f"n_bars={n_bars} must be a positive integer")
+    n_bars = int(n_bars)
+
+    hop = max(1, (y.shape[-1] + n_bars - 1) // n_bars)
+    y_bottom, y_top = _compute_envelope(
+        y,
+        hop,
+        envelope=envelope,
+        envelope_kw=envelope_kw,
+    )
+
     patch_kwargs.setdefault("linewidth", 0)
 
     axes = _check_axes(ax)
@@ -1128,17 +1133,6 @@ def wavebars(
 
     has_custom_artist_transform = artist_transform is not None and artist_transform is not axes.transData
     has_custom_data_transform = pre_transform is None or not isinstance(pre_transform, mtransforms.IdentityTransform)
-
-    if n_bars <= 0:
-        raise ParameterValueError(f"n_bars={n_bars} must be strictly positive")
-
-    hop = max(1, (y.shape[-1] + n_bars - 1) // n_bars)
-    y_bottom, y_top = _compute_envelope(
-        y,
-        hop,
-        envelope=envelope,
-        envelope_kw=envelope_kw,
-    )
 
     bar_width = (hop / sr) * (1 - gap_ratio)
     rounding_size = bar_width * rounding_ratio

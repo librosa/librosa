@@ -3934,64 +3934,76 @@ def test_wave_envelope_default(y, sr, func_name):
             assert np.allclose(p1.vertices, p2.vertices)
 
 
+def _assert_waveshow_envelope_matches(
+    adaptor: librosa.display.AdaptiveWaveplot,
+    env_times: np.ndarray,
+    expected_bottom: np.ndarray,
+    expected_top: np.ndarray,
+) -> None:
+    """Assert that adaptor's envelope polygon matches a reference fill_between frame-for-frame."""
+    assert adaptor.envelope is not None
+    actual_verts = np.asarray(adaptor.envelope.get_paths()[0].vertices)
+    ref_fig, ref_ax = plt.subplots()
+    try:
+        ref_poly = ref_ax.fill_between(env_times, expected_bottom, expected_top, step="post")
+        ref_verts = np.asarray(ref_poly.get_paths()[0].vertices)
+    finally:
+        plt.close(ref_fig)
+    assert np.allclose(actual_verts, ref_verts)
+
+
 def test_waveshow_envelope_modes():
     sr = 1000
     n = 2005  # intentionally not divisible by max_points
     t = np.arange(n) / sr
     # Strictly positive asymmetric signal (DC offset + oscillation)
     y_pos = 0.5 + 0.3 * np.sin(2 * np.pi * 50 * t) + 0.1 * np.cos(2 * np.pi * 100 * t)
-    y_neg = -y_pos
+    # Sign-crossing slow ramp + oscillation so per-frame max/min change sign across frames
+    y_cross = np.linspace(-0.8, 0.8, n) + 0.15 * np.sin(2 * np.pi * 50 * t)
     max_points = 100
     hop = (n + max_points - 1) // max_points
     expected_frames = int(np.ceil(n / hop))
     assert expected_frames <= max_points
+    env_times = (np.arange(n) / sr)[::hop]
 
-    # minmax preserves asymmetry / DC offset
+    # minmax preserves asymmetry / DC offset frame-for-frame
     fig, ax = plt.subplots()
     try:
         adaptor = librosa.display.waveshow(y_pos, sr=sr, max_points=max_points, envelope="minmax", ax=ax)
-        assert adaptor.envelope is not None
-        verts = np.asarray(adaptor.envelope.get_paths()[0].vertices)
         env_min = librosa.envelope(y_pos, frame_length=hop, hop_length=hop, kind="min", center=False)
         env_max = librosa.envelope(y_pos, frame_length=hop, hop_length=hop, kind="max", center=False)
         assert len(env_max) == expected_frames
-        assert np.isclose(verts[:, 1].min(), env_min.min())
-        assert np.isclose(verts[:, 1].max(), env_max.max())
-        assert verts[:, 1].min() > 0.0
+        _assert_waveshow_envelope_matches(adaptor, env_times, env_min, env_max)
+        assert np.all(env_min > 0.0)
     finally:
         plt.close(fig)
 
-    # Percentile tuple (0, 100) matches minmax; (10, 90) narrows the band
+    # Percentile tuple (0, 100) matches minmax; (10, 90) matches per-frame percentile envelopes
     fig, ax = plt.subplots()
     try:
         a_mm = librosa.display.waveshow(y_pos, sr=sr, max_points=max_points, envelope="minmax", ax=ax)
         a_0100 = librosa.display.waveshow(y_pos, sr=sr, max_points=max_points, envelope=(0, 100), ax=ax)
         a_1090 = librosa.display.waveshow(y_pos, sr=sr, max_points=max_points, envelope=(10, 90), ax=ax)
-        assert a_mm.envelope is not None and a_0100.envelope is not None and a_1090.envelope is not None
+        assert a_mm.envelope is not None and a_0100.envelope is not None
         assert np.allclose(a_mm.envelope.get_paths()[0].vertices, a_0100.envelope.get_paths()[0].vertices)
-        v_1090 = np.asarray(a_1090.envelope.get_paths()[0].vertices)[:, 1]
         p10 = librosa.envelope(y_pos, frame_length=hop, hop_length=hop, kind="percentile", percentile=10, center=False)
         p90 = librosa.envelope(y_pos, frame_length=hop, hop_length=hop, kind="percentile", percentile=90, center=False)
-        assert np.isclose(v_1090.min(), p10.min())
-        assert np.isclose(v_1090.max(), p90.max())
+        _assert_waveshow_envelope_matches(a_1090, env_times, p10, p90)
     finally:
         plt.close(fig)
 
-    # Single-valued modes are symmetrically reflected even for negative signals
+    # Single-valued modes are symmetrically reflected frame-for-frame even across sign crossings
     for kind in ("max_abs", "max", "min", "median", "percentile"):
         kw: dict[str, Any] | None = {"percentile": 90} if kind == "percentile" else None
         fig, ax = plt.subplots()
         try:
             adaptor = librosa.display.waveshow(
-                y_neg, sr=sr, max_points=max_points, envelope=kind, envelope_kw=kw, ax=ax
+                y_cross, sr=sr, max_points=max_points, envelope=kind, envelope_kw=kw, ax=ax
             )
-            assert adaptor.envelope is not None
-            ys = np.asarray(adaptor.envelope.get_paths()[0].vertices)[:, 1]
             expected = np.abs(
-                librosa.envelope(y_neg, frame_length=hop, hop_length=hop, kind=kind, center=False, **(kw or {}))
+                librosa.envelope(y_cross, frame_length=hop, hop_length=hop, kind=kind, center=False, **(kw or {}))
             )
-            assert np.isclose(ys.max(), expected.max())
-            assert np.isclose(ys.min(), -expected.max())
+            _assert_waveshow_envelope_matches(adaptor, env_times, -expected, expected)
         finally:
             plt.close(fig)
 
@@ -4006,12 +4018,9 @@ def test_waveshow_envelope_modes():
             envelope_kw={"center": True, "mode": "constant", "frame_length": hop * 2},
             ax=ax,
         )
-        assert adaptor.envelope is not None
-        ys = np.asarray(adaptor.envelope.get_paths()[0].vertices)[:, 1]
         e_min = librosa.envelope(y_pos, frame_length=hop * 2, hop_length=hop, kind="min", center=True, mode="constant")
         e_max = librosa.envelope(y_pos, frame_length=hop * 2, hop_length=hop, kind="max", center=True, mode="constant")
-        assert np.isclose(ys.min(), e_min.min())
-        assert np.isclose(ys.max(), e_max.max())
+        _assert_waveshow_envelope_matches(adaptor, env_times, e_min, e_max)
     finally:
         plt.close(fig)
 
@@ -4185,11 +4194,28 @@ def test_wave_envelope_validation(func_name):
             with pytest.raises(librosa.ParameterValueError, match="envelope_kw cannot override"):
                 func(y, envelope="minmax", envelope_kw=bad_kw, ax=ax)
 
-        # Conflicting percentile in envelope_kw with tuple envelope
-        with pytest.raises(librosa.ParameterValueError, match="percentile"):
-            func(y, envelope=(10, 90), envelope_kw={"percentile": 50}, ax=ax)
+        # Conflicting percentile in envelope_kw with non-percentile envelope modes
+        for non_pct_env in ((10, 90), "minmax", "max_abs", "max", "min", "median"):
+            with pytest.raises(librosa.ParameterValueError, match="percentile"):
+                func(y, envelope=non_pct_env, envelope_kw={"percentile": 50}, ax=ax)
+
+        # Non-integer / boolean max_points or n_bars
+        size_kw = "max_points" if func_name == "waveshow" else "n_bars"
+        for bad_size in (10.5, True, False, -5, 0):
+            with pytest.raises(librosa.ParameterValueError, match=size_kw):
+                func(y, **{size_kw: bad_size}, ax=ax)
+
+        # Unknown keyword in envelope_kw raises TypeError from core.envelope
+        with pytest.raises(TypeError, match="unexpected keyword argument"):
+            func(y, envelope="minmax", envelope_kw={"unknown_key": 1}, ax=ax)
     finally:
         plt.close(fig)
+
+    # Invalid arguments with ax=None must not leak a new pyplot figure
+    fignums_before = set(plt.get_fignums())
+    with pytest.raises(librosa.ParameterValueError):
+        func(y, envelope="invalid")
+    assert set(plt.get_fignums()) == fignums_before
 
 
 @pytest.mark.mpl_image_compare(
