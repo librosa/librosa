@@ -15,6 +15,7 @@ Time and frequency representations
     pseudo_cqt
 
     vqt
+    ivqt
 
     iirt
 
