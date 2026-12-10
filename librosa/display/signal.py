@@ -876,6 +876,12 @@ def wavebars(
         If stereo, the left channel's amplitude envelope will be used for the top of the bars,
         and the right channel's amplitude envelope (negated) will be used for the bottom of the bars.
         If mono, the signal's envelope is mirrored across the axis.
+
+        .. deprecated:: 1.1.0
+            Support for stereo and multi-channel inputs (``y.ndim > 1``) is deprecated
+            and will be removed in version 1.2.0. Use `multiplot` or pass a
+            monophonic signal instead.
+
     sr : number > 0 [scalar]
         sampling rate of ``y`` (samples per second)
     n_bars : int > 0
@@ -933,6 +939,7 @@ def wavebars(
     See Also
     --------
     waveshow
+    multiplot
 
     Examples
     --------
@@ -988,6 +995,14 @@ def wavebars(
     >>> plt.show()
     """
     util.valid_audio(y)
+
+    if y.ndim > 1:
+        warnings.warn(
+            "Support for stereo and multi-channel inputs in wavebars() is deprecated as of librosa version 1.1.0 "
+            "and will be removed in version 1.2.0. Use librosa.display.multiplot() or pass a 1D mono array instead.",
+            category=FutureWarning,
+            stacklevel=2,
+        )
 
     if y.ndim == 1:
         y = y[np.newaxis, :]

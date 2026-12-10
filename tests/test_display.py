@@ -1768,6 +1768,24 @@ def test_wavebars_nbars_validation():
     plt.close(fig)
 
 
+def test_wavebars_stereo_deprecated(y, sr):
+    fig, ax = plt.subplots()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            librosa.display.wavebars(y, sr=sr, ax=ax)
+
+        ys = librosa.util.stack([y, 2 * y])
+        with pytest.warns(
+            FutureWarning,
+            match=r"(?s)wavebars\(\).*1\.1\.0.*1\.2\.0",
+        ) as record:
+            librosa.display.wavebars(ys, sr=sr, ax=ax)
+        assert len(record) == 1
+    finally:
+        plt.close(fig)
+
+
 def test_wavebars_cartesian_transform(y, sr):
     fig, ax = plt.subplots()
     try:
