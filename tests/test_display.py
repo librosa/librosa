@@ -10,7 +10,6 @@ with contextlib.suppress(KeyError):
     os.environ.pop("LIBROSA_CACHE_DIR")
 
 import gc
-import warnings
 import weakref
 from typing import Any, cast
 
@@ -574,32 +573,13 @@ def test_waveshow_inverted(y, sr):
     return fig
 
 
-@pytest.mark.mpl_image_compare(baseline_images=["waveshow_stereo"], extensions=["png"], style=STYLE)
-@pytest.mark.usefixtures("text_placeholders")
-def test_waveshow_stereo(y, sr):
-
-    ys = librosa.util.stack([y, 2 * y])
-
-    plt.figure()
-    with pytest.warns(FutureWarning, match="deprecated"):
-        librosa.display.waveshow(ys, sr=sr)
-    return plt.gcf()
-
-
-def test_waveshow_stereo_deprecated(y, sr):
+@pytest.mark.parametrize("ndim", [2, 3])
+def test_waveshow_multichannel_error(y, sr, ndim):
+    ys = np.stack([y, 2 * y]) if ndim == 2 else np.stack([[y, 2 * y], [y, 2 * y]])
     fig, ax = plt.subplots()
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", FutureWarning)
-            librosa.display.waveshow(y, sr=sr, ax=ax)
-
-        ys = librosa.util.stack([y, 2 * y])
-        with pytest.warns(
-            FutureWarning,
-            match=r"(?s)waveshow\(\).*1\.1\.0.*1\.2\.0",
-        ) as record:
+        with pytest.raises(librosa.ParameterShapeError, match="1D monophonic"):
             librosa.display.waveshow(ys, sr=sr, ax=ax)
-        assert len(record) == 1
     finally:
         plt.close(fig)
 
@@ -1768,20 +1748,40 @@ def test_wavebars_nbars_validation():
     plt.close(fig)
 
 
-def test_wavebars_stereo_deprecated(y, sr):
+@pytest.mark.parametrize("ndim", [2, 3])
+def test_wavebars_multichannel_error(y, sr, ndim):
+    ys = np.stack([y, 2 * y]) if ndim == 2 else np.stack([[y, 2 * y], [y, 2 * y]])
     fig, ax = plt.subplots()
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", FutureWarning)
-            librosa.display.wavebars(y, sr=sr, ax=ax)
-
-        ys = librosa.util.stack([y, 2 * y])
-        with pytest.warns(
-            FutureWarning,
-            match=r"(?s)wavebars\(\).*1\.1\.0.*1\.2\.0",
-        ) as record:
+        with pytest.raises(librosa.ParameterShapeError, match="1D monophonic"):
             librosa.display.wavebars(ys, sr=sr, ax=ax)
-        assert len(record) == 1
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("method", ["waveshow", "wavebars"])
+@pytest.mark.parametrize("ndim", [2, 3])
+def test_wavef0_multichannel_error(y, sr, method, ndim):
+    ys = np.stack([y, 2 * y]) if ndim == 2 else np.stack([[y, 2 * y], [y, 2 * y]])
+    f0 = np.full(10, 440.0)
+    fig, ax = plt.subplots()
+    try:
+        with pytest.raises(librosa.ParameterShapeError, match="1D monophonic"):
+            librosa.display.wavef0(ys, f0=f0, sr=sr, method=method, ax=ax)
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("method", ["waveshow", "wavebars"])
+@pytest.mark.parametrize("ndim", [2, 3])
+def test_waveloop_multichannel_error(y, sr, method, ndim):
+    ys = np.stack([y, 2 * y]) if ndim == 2 else np.stack([[y, 2 * y], [y, 2 * y]])
+    fig, ax = plt.subplots()
+    try:
+        with pytest.raises(librosa.ParameterShapeError, match="1D monophonic"):
+            librosa.display.waveloop(ys, sr=sr, method=method, ax=ax)
+        # Rectilinear axes should not be mutated to polar projection on error
+        assert not isinstance(ax, PolarAxes)
     finally:
         plt.close(fig)
 
@@ -1851,10 +1851,8 @@ def test_waveloop_waveshow(y, sr):
     librosa.display.waveloop(y, sr=sr, ax=ax[0])
     ax[0].set_title("Mono")
 
-    y_stereo = np.vstack([y, y[::-1]])
-    with pytest.warns(FutureWarning, match="deprecated"):
-        librosa.display.waveloop(y_stereo, sr=sr, r_range=(0.4, 0.95), ax=ax[1])
-    ax[1].set_title("Stereo")
+    librosa.display.waveloop(y[::-1], sr=sr, r_range=(0.4, 0.95), ax=ax[1])
+    ax[1].set_title("Mono (custom r_range)")
     return fig
 
 

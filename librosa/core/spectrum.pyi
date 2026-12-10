@@ -15,7 +15,6 @@ from .._typing import (
     _SequenceLike,
     _WindowSpec,
 )
-from ..util.deprecation import Deprecated
 
 __all__ = [
     "stft",
@@ -505,7 +504,6 @@ def pcen[FloatT: np.floating](
     max_axis: int | None = ...,
     zi: NDArray[FloatT] | None = ...,
     return_zf: Literal[False] = ...,
-    ref: np.ndarray | Deprecated | None = ...,
 ) -> NDArray[FloatT]: ...
 @overload
 def pcen[FloatT: np.floating](
@@ -525,7 +523,6 @@ def pcen[FloatT: np.floating](
     max_axis: int | None = ...,
     zi: NDArray[FloatT] | None = ...,
     return_zf: Literal[True],
-    ref: np.ndarray | Deprecated | None = ...,
 ) -> tuple[NDArray[FloatT], NDArray[FloatT]]: ...
 @overload
 def pcen[FloatT: np.floating](
@@ -545,7 +542,6 @@ def pcen[FloatT: np.floating](
     max_axis: int | None = ...,
     zi: NDArray[FloatT] | None = ...,
     return_zf: bool = ...,
-    ref: np.ndarray | Deprecated | None = ...,
 ) -> NDArray[FloatT] | tuple[NDArray[FloatT], NDArray[FloatT]]: ...
 @overload
 def pcen(
@@ -565,7 +561,6 @@ def pcen(
     max_axis: int | None = ...,
     zi: np.ndarray | None = ...,
     return_zf: Literal[False] = ...,
-    ref: np.ndarray | Deprecated | None = ...,
 ) -> NDArray[np.floating]: ...
 @overload
 def pcen(
@@ -585,7 +580,6 @@ def pcen(
     max_axis: int | None = ...,
     zi: np.ndarray | None = ...,
     return_zf: Literal[True],
-    ref: np.ndarray | Deprecated | None = ...,
 ) -> tuple[NDArray[np.floating], NDArray[np.floating]]: ...
 @overload
 def pcen(
@@ -605,7 +599,6 @@ def pcen(
     max_axis: int | None = ...,
     zi: np.ndarray | None = ...,
     return_zf: bool = ...,
-    ref: np.ndarray | Deprecated | None = ...,
 ) -> NDArray[np.floating] | tuple[NDArray[np.floating], NDArray[np.floating]]: ...
 @overload
 def griffinlim[FloatT: np.floating](
@@ -623,7 +616,6 @@ def griffinlim[FloatT: np.floating](
     momentum: float = ...,
     init: str | None = ...,
     rng: RNGLike | SeedLike | None = ...,
-    random_state: int | np.random.RandomState | np.random.Generator | Deprecated | None = ...,
 ) -> NDArray[FloatT]: ...
 @overload
 def griffinlim(  # type: ignore[overload-overlap]
@@ -641,7 +633,6 @@ def griffinlim(  # type: ignore[overload-overlap]
     momentum: float = ...,
     init: str | None = ...,
     rng: RNGLike | SeedLike | None = ...,
-    random_state: int | np.random.RandomState | np.random.Generator | Deprecated | None = ...,
 ) -> NDArray[np.float32]: ...
 @overload
 def griffinlim(
@@ -659,7 +650,6 @@ def griffinlim(
     momentum: float = ...,
     init: str | None = ...,
     rng: RNGLike | SeedLike | None = ...,
-    random_state: int | np.random.RandomState | np.random.Generator | Deprecated | None = ...,
 ) -> NDArray[np.float64]: ...
 @overload
 def griffinlim(
@@ -677,7 +667,6 @@ def griffinlim(
     momentum: float = ...,
     init: str | None = ...,
     rng: RNGLike | SeedLike | None = ...,
-    random_state: int | np.random.RandomState | np.random.Generator | Deprecated | None = ...,
 ) -> np.ndarray: ...
 def __reassign_frequencies(
     y: np.ndarray,

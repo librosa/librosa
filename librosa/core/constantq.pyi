@@ -5,7 +5,6 @@ import numpy as np
 from numpy.typing import DTypeLike, NDArray
 
 from .._typing import RNGLike, SeedLike, _DType, _FloatLike_co, _PadMode, _WindowSpec
-from ..util.deprecation import Deprecated
 
 __all__ = ["cqt", "hybrid_cqt", "pseudo_cqt", "icqt", "griffinlim_cqt", "vqt"]
 
@@ -280,7 +279,6 @@ def griffinlim_cqt(
     momentum: float = ...,
     init: str | None = ...,
     rng: RNGLike | SeedLike | None = ...,
-    random_state: int | np.random.RandomState | np.random.Generator | Deprecated | None = ...,
 ) -> NDArray[np.float64]: ...
 @overload
 def griffinlim_cqt[FloatT: np.floating](
@@ -304,7 +302,6 @@ def griffinlim_cqt[FloatT: np.floating](
     momentum: float = ...,
     init: str | None = ...,
     rng: RNGLike | SeedLike | None = ...,
-    random_state: int | np.random.RandomState | np.random.Generator | Deprecated | None = ...,
 ) -> NDArray[FloatT]: ...
 @overload
 def griffinlim_cqt(
@@ -328,6 +325,5 @@ def griffinlim_cqt(
     momentum: float = ...,
     init: str | None = ...,
     rng: RNGLike | SeedLike | None = ...,
-    random_state: int | np.random.RandomState | np.random.Generator | Deprecated | None = ...,
 ) -> np.ndarray: ...
 def __num_two_factors(x: int) -> int: ...

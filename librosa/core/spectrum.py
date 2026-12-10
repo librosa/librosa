@@ -20,7 +20,7 @@ from ..exceptions import (
 )
 from ..filters import _semitone_filterbank, get_window, window_sumsquare
 from ..util._interp import _interp1d
-from ..util.deprecation import Deprecated, _warn_interp_kind, rename_kw
+from ..util.deprecation import _warn_interp_kind
 from . import convert
 from .audio import resample
 
@@ -2267,7 +2267,6 @@ def pcen(
     max_axis: int | None = None,
     zi: np.ndarray | None = None,
     return_zf: bool = False,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
 ) -> NDArray[np.floating] | tuple[NDArray[np.floating], NDArray[np.floating]]:
     """Per-channel energy normalization (PCEN)
 
@@ -2385,14 +2384,6 @@ def pcen(
 
         If ``False`` (default) only the PCEN values ``P`` are returned.
 
-    ref : None or np.ndarray (shape=S.shape)
-        Deprecated alias for ``S_ref``.
-        An exception is raised if both ``S_ref`` and ``ref`` are provided.
-
-        .. deprecated:: 1.1.0
-            This parameter is deprecated and will be removed in version 1.2.0.
-            Use ``S_ref`` instead.
-
     Returns
     -------
     P : np.ndarray, non-negative [shape=(n, m)]
@@ -2446,19 +2437,6 @@ def pcen(
     >>> fig.colorbar(img, ax=ax)
     >>> plt.show()
     """
-    if not isinstance(ref, Deprecated):
-        if S_ref is not None:
-            raise ParameterValueError("Both 'ref' and 'S_ref' were provided. Please use only the 'S_ref' parameter.")
-
-        S_ref = rename_kw(
-            old_name="ref",
-            old_value=ref,
-            new_name="S_ref",
-            new_value=S_ref,
-            version_deprecated="1.1.0",
-            version_removed="1.2.0",
-        )
-
     if power < 0:
         raise ParameterValueError(f"power={power} must be nonnegative")
 
@@ -2570,7 +2548,6 @@ def griffinlim(
     momentum: float = 0.99,
     init: str | None = "random",
     rng: RNGLike | SeedLike | None = None,
-    random_state: int | np.random.RandomState | np.random.Generator | Deprecated | None = Deprecated(),
 ) -> np.ndarray:
     """Approximate magnitude spectrogram inversion using the "fast" Griffin-Lim algorithm.
 
@@ -2652,21 +2629,6 @@ def griffinlim(
         operating system. Types other than `numpy.random.Generator` are
         passed to `numpy.random.default_rng` to instantiate a ``Generator``.
 
-    random_state : None, int, np.random.RandomState, or np.random.Generator
-        If int, random_state is the seed used by the random number generator
-        for phase initialization.
-
-        If `np.random.RandomState` or `np.random.Generator` instance, the random number
-        generator itself.
-
-        If `None`, defaults to the `np.random.default_rng()` object.
-
-        An exception is raised if both `rng` and `random_state` are provided.
-
-        .. deprecated:: 1.0.0
-            This parameter is deprecated and will be removed in version 1.2.0.
-            Use ``rng`` instead.
-
     Returns
     -------
     y : np.ndarray [shape=(..., n)]
@@ -2704,22 +2666,6 @@ def griffinlim(
     >>> librosa.display.waveshow(y_istft, sr=sr, color="C2", ax=ax[2])
     >>> ax[2].set_title("Magnitude-only istft reconstruction")
     """
-    if not isinstance(random_state, Deprecated):
-        if rng is not None:
-            raise ParameterValueError(
-                f"Both random_state={random_state!r} and rng={rng!r} were provided. Please use only the rng parameter."
-            )
-
-        # Otherwise transfer the state object and throw a deprecation warning
-        rng = rename_kw(
-            old_name="random_state",
-            old_value=random_state,
-            new_name="rng",
-            new_value=rng,
-            version_deprecated="1.0.0",
-            version_removed="1.2.0",
-        )
-
     # Coerce the input into a proper Generator (supported natively for RandomState in numpy >= 2.2)
     rng = np.random.default_rng(rng)
 

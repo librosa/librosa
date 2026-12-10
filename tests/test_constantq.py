@@ -725,36 +725,6 @@ def test_griffinlim_cqt_momentum_warn():
         librosa.griffinlim_cqt(x, momentum=2)
 
 
-@pytest.mark.filterwarnings("ignore:n_fft=.*is too large")
-def test_griffinlim_cqt_deprecated_randomstate(y_chirp):
-    # Test that the deprecated random_state argument raises a warning
-    C = librosa.cqt(y=y_chirp, sr=22050, res_type="polyphase")
-    with pytest.warns(FutureWarning, match="renamed to 'rng'"):
-        y1 = librosa.griffinlim_cqt(
-            np.abs(C),
-            sr=22050,
-            n_iter=2,
-            random_state=5,
-            res_type="polyphase",
-        )
-    # And verify that it produces the same output as the new rng argument
-    y2 = librosa.griffinlim_cqt(
-        np.abs(C),
-        sr=22050,
-        n_iter=2,
-        rng=5,
-        res_type="polyphase",
-    )
-    assert np.allclose(y1, y2)
-
-
-def test_griffinlim_cqt_oldrng():
-    x = np.zeros((33, 3))
-    # We can't have both parameters set
-    with pytest.raises(librosa.ParameterValueError):
-        librosa.griffinlim_cqt(x, rng=0, random_state=0)
-
-
 @pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
 def test_cqt_precision(y_cqt, sr_cqt, dtype):
     C = librosa.cqt(y=y_cqt, sr=sr_cqt, dtype=dtype)
