@@ -10,6 +10,7 @@ with contextlib.suppress(KeyError):
     os.environ.pop("LIBROSA_CACHE_DIR")
 
 import gc
+import warnings
 import weakref
 from typing import Any, cast
 
@@ -3897,3 +3898,355 @@ def test_chroma_fifths_decorate_axis_standalone():
         "A♯",
     ]
     plt.close(fig)
+
+
+@pytest.mark.parametrize("func_name", ["waveshow", "wavebars"])
+def test_wave_envelope_default(y, sr, func_name):
+    func = getattr(librosa.display, func_name)
+
+    fig, ax = plt.subplots()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            art_default = func(y, sr=sr, ax=ax)
+    finally:
+        plt.close(fig)
+
+    fig2, ax2 = plt.subplots()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            art_explicit = func(y, sr=sr, envelope="max_abs", ax=ax2)
+    finally:
+        plt.close(fig2)
+
+    if func_name == "waveshow":
+        assert art_default.envelope is not None
+        assert art_explicit.envelope is not None
+        verts_def = art_default.envelope.get_paths()[0].vertices
+        verts_exp = art_explicit.envelope.get_paths()[0].vertices
+        assert np.allclose(verts_def, verts_exp)
+    else:
+        paths_def = art_default.get_paths()
+        paths_exp = art_explicit.get_paths()
+        assert len(paths_def) == len(paths_exp)
+        for p1, p2 in zip(paths_def, paths_exp, strict=True):
+            assert np.allclose(p1.vertices, p2.vertices)
+
+
+def test_waveshow_envelope_modes():
+    sr = 1000
+    n = 2005  # intentionally not divisible by max_points
+    t = np.arange(n) / sr
+    # Strictly positive asymmetric signal (DC offset + oscillation)
+    y_pos = 0.5 + 0.3 * np.sin(2 * np.pi * 50 * t) + 0.1 * np.cos(2 * np.pi * 100 * t)
+    y_neg = -y_pos
+    max_points = 100
+    hop = (n + max_points - 1) // max_points
+    expected_frames = int(np.ceil(n / hop))
+    assert expected_frames <= max_points
+
+    # minmax preserves asymmetry / DC offset
+    fig, ax = plt.subplots()
+    try:
+        adaptor = librosa.display.waveshow(y_pos, sr=sr, max_points=max_points, envelope="minmax", ax=ax)
+        assert adaptor.envelope is not None
+        verts = np.asarray(adaptor.envelope.get_paths()[0].vertices)
+        env_min = librosa.envelope(y_pos, frame_length=hop, hop_length=hop, kind="min", center=False)
+        env_max = librosa.envelope(y_pos, frame_length=hop, hop_length=hop, kind="max", center=False)
+        assert len(env_max) == expected_frames
+        assert np.isclose(verts[:, 1].min(), env_min.min())
+        assert np.isclose(verts[:, 1].max(), env_max.max())
+        assert verts[:, 1].min() > 0.0
+    finally:
+        plt.close(fig)
+
+    # Percentile tuple (0, 100) matches minmax; (10, 90) narrows the band
+    fig, ax = plt.subplots()
+    try:
+        a_mm = librosa.display.waveshow(y_pos, sr=sr, max_points=max_points, envelope="minmax", ax=ax)
+        a_0100 = librosa.display.waveshow(y_pos, sr=sr, max_points=max_points, envelope=(0, 100), ax=ax)
+        a_1090 = librosa.display.waveshow(y_pos, sr=sr, max_points=max_points, envelope=(10, 90), ax=ax)
+        assert a_mm.envelope is not None and a_0100.envelope is not None and a_1090.envelope is not None
+        assert np.allclose(a_mm.envelope.get_paths()[0].vertices, a_0100.envelope.get_paths()[0].vertices)
+        v_1090 = np.asarray(a_1090.envelope.get_paths()[0].vertices)[:, 1]
+        p10 = librosa.envelope(y_pos, frame_length=hop, hop_length=hop, kind="percentile", percentile=10, center=False)
+        p90 = librosa.envelope(y_pos, frame_length=hop, hop_length=hop, kind="percentile", percentile=90, center=False)
+        assert np.isclose(v_1090.min(), p10.min())
+        assert np.isclose(v_1090.max(), p90.max())
+    finally:
+        plt.close(fig)
+
+    # Single-valued modes are symmetrically reflected even for negative signals
+    for kind in ("max_abs", "max", "min", "median", "percentile"):
+        kw: dict[str, Any] | None = {"percentile": 90} if kind == "percentile" else None
+        fig, ax = plt.subplots()
+        try:
+            adaptor = librosa.display.waveshow(
+                y_neg, sr=sr, max_points=max_points, envelope=kind, envelope_kw=kw, ax=ax
+            )
+            assert adaptor.envelope is not None
+            ys = np.asarray(adaptor.envelope.get_paths()[0].vertices)[:, 1]
+            expected = np.abs(
+                librosa.envelope(y_neg, frame_length=hop, hop_length=hop, kind=kind, center=False, **(kw or {}))
+            )
+            assert np.isclose(ys.max(), expected.max())
+            assert np.isclose(ys.min(), -expected.max())
+        finally:
+            plt.close(fig)
+
+    # envelope_kw forwarding (center, mode, frame_length)
+    fig, ax = plt.subplots()
+    try:
+        adaptor = librosa.display.waveshow(
+            y_pos,
+            sr=sr,
+            max_points=max_points,
+            envelope="minmax",
+            envelope_kw={"center": True, "mode": "constant", "frame_length": hop * 2},
+            ax=ax,
+        )
+        assert adaptor.envelope is not None
+        ys = np.asarray(adaptor.envelope.get_paths()[0].vertices)[:, 1]
+        e_min = librosa.envelope(y_pos, frame_length=hop * 2, hop_length=hop, kind="min", center=True, mode="constant")
+        e_max = librosa.envelope(y_pos, frame_length=hop * 2, hop_length=hop, kind="max", center=True, mode="constant")
+        assert np.isclose(ys.min(), e_min.min())
+        assert np.isclose(ys.max(), e_max.max())
+    finally:
+        plt.close(fig)
+
+
+def test_wavebars_envelope_modes():
+    sr = 1000
+    n = 1005  # intentionally not divisible by n_bars
+    t = np.arange(n) / sr
+    y_pos = 0.5 + 0.3 * np.sin(2 * np.pi * 40 * t)
+    y_neg = -y_pos
+    n_bars = 25
+    hop = (n + n_bars - 1) // n_bars
+    expected_bars = int(np.ceil(n / hop))
+    assert expected_bars <= n_bars
+
+    # minmax with rounding_ratio=0 matches exact lower/upper envelopes
+    fig, ax = plt.subplots()
+    try:
+        coll = librosa.display.wavebars(y_pos, sr=sr, n_bars=n_bars, rounding_ratio=0.0, envelope="minmax", ax=ax)
+        paths = coll.get_paths()
+        assert len(paths) == expected_bars
+        e_min = librosa.envelope(y_pos, frame_length=hop, hop_length=hop, kind="min", center=False)
+        e_max = librosa.envelope(y_pos, frame_length=hop, hop_length=hop, kind="max", center=False)
+        patch_mins = np.array([np.asarray(p.vertices)[:, 1].min() for p in paths])
+        patch_maxs = np.array([np.asarray(p.vertices)[:, 1].max() for p in paths])
+        assert np.allclose(patch_mins, e_min)
+        assert np.allclose(patch_maxs, e_max)
+        assert np.all(patch_mins > 0.0)
+    finally:
+        plt.close(fig)
+
+    # Percentile tuple modes (including degenerate equal percentiles)
+    for tup in ((10, 90), (50, 50)):
+        fig, ax = plt.subplots()
+        try:
+            coll = librosa.display.wavebars(y_pos, sr=sr, n_bars=n_bars, envelope=tup, ax=ax)
+            assert len(coll.get_paths()) == expected_bars
+            for p in coll.get_paths():
+                p_ys = np.asarray(p.vertices)[:, 1]
+                assert p_ys.max() >= p_ys.min()
+        finally:
+            plt.close(fig)
+
+    # Single-valued modes reflect symmetrically with non-negative heights on negative signals
+    for kind in ("max_abs", "max", "min", "median", "percentile"):
+        kw: dict[str, Any] | None = {"percentile": 90} if kind == "percentile" else None
+        fig, ax = plt.subplots()
+        try:
+            coll = librosa.display.wavebars(
+                y_neg, sr=sr, n_bars=n_bars, rounding_ratio=0.0, envelope=kind, envelope_kw=kw, ax=ax
+            )
+            expected = np.abs(
+                librosa.envelope(y_neg, frame_length=hop, hop_length=hop, kind=kind, center=False, **(kw or {}))
+            )
+            patch_mins = np.array([np.asarray(p.vertices)[:, 1].min() for p in coll.get_paths()])
+            patch_maxs = np.array([np.asarray(p.vertices)[:, 1].max() for p in coll.get_paths()])
+            assert np.allclose(patch_mins, -expected)
+            assert np.allclose(patch_maxs, expected)
+            assert np.all(patch_maxs >= patch_mins)
+        finally:
+            plt.close(fig)
+
+    # Flat DC-offset signal with rounding_ratio > 0 creates pills centered on DC offset
+    y_dc = np.full(1000, 0.5)
+    bar_width = (40 / sr) * (1 - 0.4)
+    rounding_size = bar_width * 0.5
+    fig, ax = plt.subplots()
+    try:
+        coll = librosa.display.wavebars(
+            y_dc, sr=sr, n_bars=25, gap_ratio=0.4, rounding_ratio=0.5, envelope="minmax", ax=ax
+        )
+        for p in coll.get_paths():
+            p_ys = np.asarray(p.vertices)[:, 1]
+            assert np.isclose(p_ys.min(), 0.5 - rounding_size)
+            assert np.isclose(p_ys.max(), 0.5 + rounding_size)
+    finally:
+        plt.close(fig)
+
+    # Asymmetric wavebars with custom transform and transpose=True updates datalim properly
+    fig, ax = plt.subplots()
+    try:
+        pre = mtransforms.Affine2D().scale(2.0, 1.0).translate(1.0, 0.0)
+        librosa.display.wavebars(
+            y_dc,
+            sr=sr,
+            n_bars=25,
+            rounding_ratio=0.5,
+            envelope="minmax",
+            transpose=True,
+            transform=pre + ax.transData,
+            ax=ax,
+        )
+        assert np.isclose(ax.dataLim.x0, 2.0 * (0.5 - rounding_size) + 1.0)
+        assert np.isclose(ax.dataLim.x1, 2.0 * (0.5 + rounding_size) + 1.0)
+    finally:
+        plt.close(fig)
+
+
+def test_wave_envelope_forwarding(y, sr):
+    f0 = np.full(10, 440.0)
+    ys = np.stack([y, -y])
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+
+        for method in ("waveshow", "wavebars"):
+            fig, ax = plt.subplots()
+            try:
+                librosa.display.wavef0(
+                    y, f0=f0, sr=sr, method=method, envelope="minmax", envelope_kw={"mode": "nearest"}, ax=ax
+                )
+            finally:
+                plt.close(fig)
+
+            fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
+            try:
+                librosa.display.waveloop(
+                    y, sr=sr, method=method, envelope=(10, 90), envelope_kw={"mode": "nearest"}, ax=ax
+                )
+            finally:
+                plt.close(fig)
+
+        for mp_func in ("waveshow", "wavebars", "waveloop"):
+            outs = librosa.display.multiplot(mp_func, ys, sr=sr, envelope="minmax")
+            obj = cast("Any", outs.flat[0])
+            target_fig = (
+                obj.ax.figure
+                if isinstance(obj, librosa.display.AdaptiveWaveplot) and obj.ax is not None
+                else obj.figure
+            )
+            plt.close(cast("Any", target_fig))
+
+
+@pytest.mark.parametrize("func_name", ["waveshow", "wavebars"])
+def test_wave_envelope_validation(func_name):
+    func = getattr(librosa.display, func_name)
+    y = np.linspace(-1.0, 1.0, 200)
+
+    fig, ax = plt.subplots()
+    try:
+        # Empty audio
+        with pytest.raises(librosa.ParameterShapeError, match="empty"):
+            func(np.empty(0), envelope="minmax", ax=ax)
+
+        # Invalid envelope specifications
+        for bad_env in (
+            None,
+            "invalid",
+            "rms",
+            123,
+            [10, 90],
+            (10,),
+            (10, 50, 90),
+            (True, 90),
+            (10, False),
+            (np.nan, 90),
+            (10, np.inf),
+            (-1.0, 90.0),
+            (10.0, 101.0),
+            (90.0, 10.0),
+        ):
+            with pytest.raises(librosa.ParameterValueError):
+                func(y, envelope=bad_env, ax=ax)
+
+        # Invalid envelope_kw type
+        with pytest.raises(librosa.ParameterTypeError, match="envelope_kw"):
+            func(y, envelope="minmax", envelope_kw=[("center", True)], ax=ax)
+
+        # Reserved keys in envelope_kw
+        for bad_kw in ({"hop_length": 4}, {"axis": 0}, {"kind": "max"}):
+            with pytest.raises(librosa.ParameterValueError, match="envelope_kw cannot override"):
+                func(y, envelope="minmax", envelope_kw=bad_kw, ax=ax)
+
+        # Conflicting percentile in envelope_kw with tuple envelope
+        with pytest.raises(librosa.ParameterValueError, match="percentile"):
+            func(y, envelope=(10, 90), envelope_kw={"percentile": 50}, ax=ax)
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.mpl_image_compare(
+    baseline_images=["waveshow_envelope"],
+    extensions=["png"],
+    style=STYLE,
+)
+def test_waveshow_envelope(y, sr):
+    # Add mild asymmetry so minmax vs max_abs vs percentile differences are clearly visible
+    y_asym = 0.6 * y + 0.2 * np.maximum(y, 0.0) + 0.1
+    fig, ax = plt.subplots(nrows=4, sharex=True, sharey=True, figsize=(8, 8), layout="tight")
+
+    librosa.display.waveshow(y_asym, sr=sr, envelope="minmax", ax=ax[0], label="minmax")
+    librosa.display.waveshow(y_asym, sr=sr, envelope="max_abs", color="C1", ax=ax[1], label="max_abs")
+    librosa.display.waveshow(y_asym, sr=sr, envelope=(10, 90), color="C2", ax=ax[2], label="(10, 90)")
+    librosa.display.waveshow(
+        y_asym,
+        sr=sr,
+        envelope="percentile",
+        envelope_kw={"percentile": 90},
+        color="C3",
+        ax=ax[3],
+        label="percentile (90)",
+    )
+
+    for axi in ax.flat:
+        axi.legend(loc="upper right")
+        axi.label_outer()
+
+    return fig
+
+
+@pytest.mark.mpl_image_compare(
+    baseline_images=["wavebars_envelope"],
+    extensions=["png"],
+    style=STYLE,
+)
+def test_wavebars_envelope(y, sr):
+    y_asym = 0.6 * y + 0.2 * np.maximum(y, 0.0) + 0.1
+    fig, ax = plt.subplots(nrows=4, sharex=True, sharey=True, figsize=(8, 8), layout="tight")
+
+    librosa.display.wavebars(y_asym, sr=sr, n_bars=80, envelope="minmax", ax=ax[0], label="minmax")
+    librosa.display.wavebars(y_asym, sr=sr, n_bars=80, envelope="max_abs", color="C1", ax=ax[1], label="max_abs")
+    librosa.display.wavebars(y_asym, sr=sr, n_bars=80, envelope=(10, 90), color="C2", ax=ax[2], label="(10, 90)")
+    librosa.display.wavebars(
+        y_asym,
+        sr=sr,
+        n_bars=80,
+        envelope="percentile",
+        envelope_kw={"percentile": 90},
+        color="C3",
+        ax=ax[3],
+        label="percentile (90)",
+    )
+
+    for axi in ax.flat:
+        axi.legend(loc="upper right")
+        axi.label_outer()
+
+    return fig
