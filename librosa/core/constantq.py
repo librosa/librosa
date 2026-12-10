@@ -1442,10 +1442,6 @@ def __ivqt_from_bases(
     dtype: DTypeLike,
 ) -> np.ndarray:
     """Evaluate inverse VQT using precomputed octave schedule and sparse dual bases."""
-    if length == 0 or V.shape[-1] == 0:
-        out_len = 0 if length is None else length
-        return np.zeros((*V.shape[:-2], out_len), dtype=dtype)
-
     # Trim the VQT to only what's necessary for reconstruction
     if length is not None:
         n_frames = int(np.ceil((length + max(lengths)) / hop_length))
@@ -1509,12 +1505,7 @@ def __ivqt_from_bases(
                 y = y[..., :oct_length]
 
             n_min = min(y.shape[-1], y_oct.shape[-1])
-            if y_oct.shape[-1] > y.shape[-1]:
-                y_new = y_oct.copy()
-                y_new[..., :n_min] += y[..., :n_min]
-                y = y_new
-            else:
-                y[..., :n_min] += y_oct[..., :n_min]
+            y[..., :n_min] += y_oct[..., :n_min]
 
     # octaves has length >= 1, so the loop above always assigns y
     y = cast("np.ndarray", y)
@@ -1679,15 +1670,8 @@ def __trim_stack(cqt_resp: list[np.ndarray], n_bins: int, dtype: DTypeLike) -> n
     # Copy per-octave data into output array
     end = n_bins
     for c_i in cqt_resp:
-        # By default, take the whole octave
         n_oct = c_i.shape[-2]
-        # If the whole octave is more than we can fit,
-        # take the highest bins from c_i
-        if end < n_oct:
-            cqt_out[..., :end, :] = c_i[..., -end:, :max_col]
-        else:
-            cqt_out[..., end - n_oct : end, :] = c_i[..., :max_col]
-
+        cqt_out[..., end - n_oct : end, :] = c_i[..., :max_col]
         end -= n_oct
 
     return cqt_out

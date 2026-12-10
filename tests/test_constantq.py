@@ -1567,6 +1567,8 @@ def test_griffinlim_vqt_validation():
         librosa.griffinlim_vqt(x, intervals=[])
     with pytest.raises(librosa.ParameterValueError):
         librosa.griffinlim_vqt(x, fmin=12000, sr=22050)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.griffinlim_vqt(np.zeros((120, 4), dtype=np.float32), sr=22050)
     with pytest.raises(librosa.ParameterShapeError):
         librosa.griffinlim_vqt(np.zeros((4,)))
     with pytest.raises(librosa.ParameterShapeError):
@@ -1730,3 +1732,10 @@ def test_griffinlim_vqt_zero_iter_and_empty(y_chirp):
 
     y_len0 = librosa.griffinlim_vqt(V, sr=sr, n_iter=2, length=0)
     assert y_len0.shape == (0,)
+
+    # Single-bin (n_bins=1) VQT magnitude reconstruction
+    y_1bin = librosa.griffinlim_vqt(
+        np.ones((1, 8), dtype=np.float32), sr=sr, hop_length=256, fmin="C4", n_iter=1, res_type="polyphase", rng=0
+    )
+    assert np.all(np.isfinite(y_1bin))
+    assert y_1bin.dtype == np.float32
