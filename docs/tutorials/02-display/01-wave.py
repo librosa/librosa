@@ -122,7 +122,7 @@ ax[1].set(title="Waveshow plot")
 # At large scales it shows an envelope; at small scales it automatically switches to full-resolution samples in the visible region.
 #
 # Let's see an example, comparing the full plot and the waveshow plot, side-by-side.
-# Here we'll use a `minmax` envelope, rather than the default `max_abs` envelope, since it provides a more accurate representation of
+# Here we'll use a ``'minmax'`` envelope, rather than the default ``'max_abs'`` envelope, since it provides a more accurate representation of
 # asymmetric signals.
 
 y, sr = librosa.loadx("trumpet")
