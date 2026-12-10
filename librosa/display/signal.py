@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import functools
 import operator
-import warnings
 import weakref
 from typing import TYPE_CHECKING, cast
 
@@ -34,6 +33,7 @@ from matplotlib.projections.polar import PolarAxes
 # Core and utility imports for audio processing
 from .. import core, util
 from ..exceptions import (
+    ParameterShapeError,
     ParameterTypeError,
     ParameterValueError,
 )
@@ -401,12 +401,12 @@ if _WaveplotDecoy not in Legend.get_default_handler_map():
 
 
 def _envelope(x, hop):
-    """Compute the max-envelope of non-overlapping frames of x at length hop
+    """Compute the max-envelope of non-overlapping frames of x at length hop.
 
-    x is assumed to be multi-channel, of shape (n_channels, n_samples).
+    x is assumed to be monophonic, of shape (n_samples,).
     """
     x_frame = np.abs(util.frame(x, frame_length=hop, hop_length=hop))
-    return x_frame.max(axis=1)
+    return x_frame.max(axis=0)
 
 
 def _extract_pre_transform(
@@ -506,28 +506,14 @@ def waveshow(
     console), the plot will automatically update as the view-port is changed, either
     through widget controls or programmatic updates.
 
-    .. note:: When visualizing stereo waveforms, the amplitude envelope will be generated
-        so that the upper limits derive from the left channel, and the lower limits derive
-        from the right channel, which can produce a vertically asymmetric plot.
-
-        When zoomed in to the sample view, only the first channel will be shown.
-        If you want to visualize both channels at the sample level, it is recommended to
-        plot each signal independently.
-
-        To visualize stereo waveforms as two separate signal displays, see `multiplot`.
+    .. note:: To visualize stereo or multi-channel waveforms as separate signal displays,
+        see `multiplot`.
 
     Parameters
     ----------
-    y : np.ndarray [shape=(n,) or (2,n)]
-        audio time series (mono or stereo)
-        If stereo, the left channel's amplitude envelope will be used for the top of the plot,,
-        and the right channel's amplitude envelope (negated) will be used for the bottom of the plot.
-        If mono, the signal's envelope is mirrored across the axis.
-
-        .. deprecated:: 1.1.0
-            Support for stereo and multi-channel inputs (``y.ndim > 1``) is deprecated
-            and will be removed in version 1.2.0. Use `multiplot` or pass a
-            monophonic signal instead.
+    y : np.ndarray [shape=(n,)]
+        monophonic audio time series.
+        The signal's amplitude envelope is mirrored across the axis.
 
     sr : number > 0 [scalar]
         sampling rate of ``y`` (samples per second)
@@ -629,6 +615,13 @@ def waveshow(
     librosa.display.AdaptiveWaveplot
         An object of type `librosa.display.AdaptiveWaveplot`
 
+    Raises
+    ------
+    ParameterShapeError
+        If ``y`` is not a 1D monophonic audio array.
+    ParameterValueError
+        If ``max_points <= 0``.
+
     See Also
     --------
     wavebars
@@ -645,30 +638,22 @@ def waveshow(
 
     >>> import matplotlib.pyplot as plt
     >>> y, sr = librosa.loadx("choice", duration=10)
-    >>> fig, ax = plt.subplots(nrows=3, sharex=True)
+    >>> fig, ax = plt.subplots(nrows=2, sharex=True)
     >>> librosa.display.waveshow(y, sr=sr, ax=ax[0])
     >>> ax[0].set(title="Envelope view, mono")
     >>> ax[0].label_outer()
 
-    Or a stereo waveform
-
-    >>> y, sr = librosa.loadx("choice", mono=False, duration=10)
-    >>> librosa.display.waveshow(y, sr=sr, ax=ax[1])
-    >>> ax[1].set(title="Envelope view, stereo")
-    >>> ax[1].label_outer()
-
     Or harmonic and percussive components with transparency
 
-    >>> y, sr = librosa.loadx("choice", duration=10)
     >>> y_harm, y_perc = librosa.effects.hpss(y)
     >>> librosa.display.waveshow(
-    ...     y_harm, sr=sr, color="C1", alpha=0.75, ax=ax[2], label="Harmonic"
+    ...     y_harm, sr=sr, color="C1", alpha=0.75, ax=ax[1], label="Harmonic"
     ... )
     >>> librosa.display.waveshow(
-    ...     y_perc, sr=sr, color="C2", alpha=0.75, ax=ax[2], label="Percussive"
+    ...     y_perc, sr=sr, color="C2", alpha=0.75, ax=ax[1], label="Percussive"
     ... )
-    >>> ax[2].set(title="Multiple waveforms")
-    >>> ax[2].legend()
+    >>> ax[1].set(title="Multiple waveforms")
+    >>> ax[1].legend()
     >>> plt.show()
 
     Zooming in on a plot to show raw sample values
@@ -710,17 +695,11 @@ def waveshow(
     """
     util.valid_audio(y)
 
-    if y.ndim > 1:
-        warnings.warn(
-            "Support for stereo and multi-channel inputs in waveshow() is deprecated as of librosa version 1.1.0 "
-            "and will be removed in version 1.2.0. Use librosa.display.multiplot() or pass a 1D mono array instead.",
-            category=FutureWarning,
-            stacklevel=2,
+    if y.ndim != 1:
+        raise ParameterShapeError(
+            f"waveshow() only supports 1D monophonic audio, got y.ndim={y.ndim}. "
+            "Use librosa.display.multiplot() or pass a 1D mono array instead."
         )
-
-    # Pad an extra channel dimension, if necessary
-    if y.ndim == 1:
-        y = y[np.newaxis, :]
 
     if max_points <= 0:
         raise ParameterValueError(f"max_points={max_points} must be strictly positive")
@@ -741,13 +720,13 @@ def waveshow(
     hop_length = max(1, y.shape[-1] // max_points)
     y_env = _envelope(y, hop_length)
 
-    # Split the envelope into top and bottom
-    y_bottom, y_top = -y_env[-1], y_env[0]
+    # Mirror the envelope symmetrically across the axis
+    y_bottom, y_top = -y_env, y_env
 
     times = offset + core.times_like(y, sr=sr, hop_length=1)
 
     # Only plot up to max_points worth of data here
-    xdata, ydata = times[:max_points], y[0, :max_points]
+    xdata, ydata = times[:max_points], y[:max_points]
     dec_axis: matplotlib.axis.Axis
     if transpose:
         ydata, xdata = xdata, ydata
@@ -778,7 +757,7 @@ def waveshow(
     )
     adaptor = AdaptiveWaveplot(
         times,
-        y[0],
+        y,
         steps,
         envelope,
         sr=sr,
@@ -871,17 +850,9 @@ def wavebars(
 
     Parameters
     ----------
-    y : np.ndarray [shape=(n,) or (2,n)]
-        audio time series (mono or stereo)
-        If stereo, the left channel's amplitude envelope will be used for the top of the bars,
-        and the right channel's amplitude envelope (negated) will be used for the bottom of the bars.
-        If mono, the signal's envelope is mirrored across the axis.
-
-        .. deprecated:: 1.1.0
-            Support for stereo and multi-channel inputs (``y.ndim > 1``) is deprecated
-            and will be removed in version 1.2.0. Use `multiplot` or pass a
-            monophonic signal instead.
-
+    y : np.ndarray [shape=(n,)]
+        monophonic audio time series.
+        The signal's amplitude envelope is mirrored across the axis.
     sr : number > 0 [scalar]
         sampling rate of ``y`` (samples per second)
     n_bars : int > 0
@@ -935,6 +906,13 @@ def wavebars(
     -------
     matplotlib.collections.PatchCollection
         A collection of patches representing the amplitude envelope of the waveform.
+
+    Raises
+    ------
+    ParameterShapeError
+        If ``y`` is not a 1D monophonic audio array.
+    ParameterValueError
+        If ``n_bars <= 0``.
 
     See Also
     --------
@@ -996,16 +974,11 @@ def wavebars(
     """
     util.valid_audio(y)
 
-    if y.ndim > 1:
-        warnings.warn(
-            "Support for stereo and multi-channel inputs in wavebars() is deprecated as of librosa version 1.1.0 "
-            "and will be removed in version 1.2.0. Use librosa.display.multiplot() or pass a 1D mono array instead.",
-            category=FutureWarning,
-            stacklevel=2,
+    if y.ndim != 1:
+        raise ParameterShapeError(
+            f"wavebars() only supports 1D monophonic audio, got y.ndim={y.ndim}. "
+            "Use librosa.display.multiplot() or pass a 1D mono array instead."
         )
-
-    if y.ndim == 1:
-        y = y[np.newaxis, :]
 
     patch_kwargs.setdefault("linewidth", 0)
 
@@ -1026,7 +999,6 @@ def wavebars(
 
     hop = max(1, y.shape[-1] // n_bars)
     env = _envelope(y, hop)
-    env_bottom, env_top = env[-1], env[0]
 
     bar_width = (hop / sr) * (1 - gap_ratio)
     rounding_size = bar_width * rounding_ratio
@@ -1035,9 +1007,9 @@ def wavebars(
 
     patches = []
     boxstyle = f"round,pad=0,rounding_size={rounding_size}"
-    for t, a0, a1 in zip(times, env_bottom, env_top, strict=True):
-        base = min(-rounding_size, -a0)
-        top = max(rounding_size, a1)
+    for t, a in zip(times, env, strict=True):
+        base = min(-rounding_size, -a)
+        top = max(rounding_size, a)
         if transpose:
             xy, width, height = (base, t), top - base, bar_width
         else:
@@ -1065,8 +1037,8 @@ def wavebars(
 
     if has_custom_artist_transform:
         if pre_transform is not None:
-            base = np.minimum(-rounding_size, -env_bottom)
-            top = np.maximum(rounding_size, env_top)
+            base = np.minimum(-rounding_size, -env)
+            top = np.maximum(rounding_size, env)
             t0 = times
             t1 = times + bar_width
             if transpose:
@@ -1134,13 +1106,9 @@ def wavef0(
 
     Parameters
     ----------
-    y : np.ndarray [shape=(n,) or (2,n)]
-        audio time series (mono or stereo)
-        If stereo, the left channel's amplitude envelope will be used for the top of
-        the plot,
-        and the right channel's amplitude envelope (negated) will be used for the
-        bottom of the plot.
-        If mono, the signal's envelope is mirrored across the axis.
+    y : np.ndarray [shape=(n,)]
+        monophonic audio time series.
+        The signal's amplitude envelope is mirrored across the axis.
 
     f0 : np.ndarray [shape=(m,)]
         Fundamental frequency (f0) estimates in Hz.
@@ -1244,6 +1212,13 @@ def wavef0(
         An object of type `librosa.display.AdaptiveWaveplot` if `method='waveshow'`,
         or a `matplotlib.collections.PatchCollection` if `method='wavebars'`.
 
+    Raises
+    ------
+    ParameterShapeError
+        If ``y`` is not a 1D monophonic audio array.
+    ParameterValueError
+        If ``method`` is not ``'waveshow'`` or ``'wavebars'``.
+
     See Also
     --------
     waveshow
@@ -1288,6 +1263,13 @@ def wavef0(
     >>> hl = librosa.display.highlight(ax=ax)
     >>> librosa.display.wavef0(y=y, f0=f0, sr=sr, ax=ax, path_effects=hl)
     """
+    util.valid_audio(y)
+    if y.ndim != 1:
+        raise ParameterShapeError(
+            f"wavef0() only supports 1D monophonic audio, got y.ndim={y.ndim}. "
+            "Use librosa.display.multiplot() or pass a 1D mono array instead."
+        )
+
     # Create the adaptive drawing object
     axes = _check_axes(ax)
 
@@ -1449,8 +1431,8 @@ def waveloop(
 
     Parameters
     ----------
-    y : np.ndarray [shape=(n,) or (2,n)]
-        audio time series (mono or stereo).
+    y : np.ndarray [shape=(n,)]
+        monophonic audio time series.
     sr : number > 0 [scalar]
         sampling rate of ``y`` (samples per second).
     duration : float > 0 or None
@@ -1527,6 +1509,8 @@ def waveloop(
 
     Raises
     ------
+    ParameterShapeError
+        If ``y`` is not a 1D monophonic audio array.
     ParameterTypeError
         If ``ax`` is not ``None`` and not a `matplotlib.axes.Axes` instance.
     ParameterValueError
@@ -1585,6 +1569,11 @@ def waveloop(
         raise ParameterValueError("Use 'time_axis' instead of 'axis' in waveloop.")
 
     util.valid_audio(y)
+    if y.ndim != 1:
+        raise ParameterShapeError(
+            f"waveloop() only supports 1D monophonic audio, got y.ndim={y.ndim}. "
+            "Use librosa.display.multiplot() or pass a 1D mono array instead."
+        )
     if y.size == 0:
         raise ParameterValueError("Cannot plot an empty audio array in waveloop.")
 

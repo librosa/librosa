@@ -168,10 +168,10 @@ leading dimensions as additional "feature" dimensions which are flattened prior 
 alignment.
 
 
-**Display** functions have limited multi-channel support.
-`librosa.display.waveshow` can accept single or 2-channel input, though the second
-channel is only used when zoomed out to envelope mode.
-`librosa.display.specshow` does not accept multi-channel input.
+**Display** functions such as `librosa.display.waveshow`, `librosa.display.wavebars`,
+and `librosa.display.specshow` do not accept multi-channel input directly.
+Use `librosa.display.multiplot` to visualize multi-channel signals and spectrograms
+across multiple axes.
 
 
 Advanced uses and caveats

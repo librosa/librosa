@@ -14,7 +14,6 @@ import numpy as np
 from . import core, util
 from ._cache import cache
 from .feature.spectral import melspectrogram
-from .util.deprecation import Deprecated, rename_kw
 from .util.exceptions import (
     ParameterShapeError,
     ParameterValueError,
@@ -242,7 +241,6 @@ def onset_strength(
     aggregate: Callable | bool | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
     **kwargs: Any,
 ) -> np.ndarray:
     """Compute a spectral flux onset strength envelope.
@@ -346,14 +344,6 @@ def onset_strength(
         - ``"flux"``: standard spectral flux (rectified spectral difference).
         - ``"complex"``: complex-domain spectral flux.
 
-    ref : None or np.ndarray [shape=(..., d, m)]
-        Deprecated alias for ``S_ref``.
-        An exception is raised if both ``S_ref`` and ``ref`` are provided.
-
-        .. deprecated:: 1.1.0
-            This parameter is deprecated and will be removed in version 1.2.0.
-            Use ``S_ref`` instead.
-
     **kwargs : additional keyword arguments
         Additional parameters to ``feature()``, if ``S`` is not provided.
 
@@ -377,8 +367,6 @@ def onset_strength(
         or if ``mode="complex"`` and ``S_ref is not None``
 
         or if ``mode="complex"`` and ``S`` (or ``feature(...)``) is real-valued
-
-        or if both ``S_ref`` and ``ref`` are provided
 
     See Also
     --------
@@ -442,19 +430,6 @@ def onset_strength(
     """
     if aggregate is False:
         raise ParameterValueError("aggregate parameter cannot be False when computing full-spectrum onset strength.")
-
-    if not isinstance(ref, Deprecated):
-        if S_ref is not None:
-            raise ParameterValueError("Both 'ref' and 'S_ref' were provided. Please use only the 'S_ref' parameter.")
-
-        S_ref = rename_kw(
-            old_name="ref",
-            old_value=ref,
-            new_name="S_ref",
-            new_value=S_ref,
-            version_deprecated="1.1.0",
-            version_removed="1.2.0",
-        )
 
     odf_all = onset_strength_multi(
         y=y,
@@ -582,7 +557,6 @@ def onset_strength_multi(
     channels: Sequence[int] | Sequence[slice] | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = Deprecated(),
     **kwargs: Any,
 ) -> np.ndarray:
     """Compute a spectral flux onset strength envelope across multiple channels.
@@ -669,14 +643,6 @@ def onset_strength_multi(
         - ``"flux"``: standard spectral flux (rectified spectral difference).
         - ``"complex"``: complex-domain spectral flux.
 
-    ref : None or np.ndarray [shape=(..., d, m)]
-        Deprecated alias for ``S_ref``.
-        An exception is raised if both ``S_ref`` and ``ref`` are provided.
-
-        .. deprecated:: 1.1.0
-            This parameter is deprecated and will be removed in version 1.2.0.
-            Use ``S_ref`` instead.
-
     **kwargs : additional keyword arguments
         Additional parameters to ``feature()``, if ``S`` is not provided.
 
@@ -699,8 +665,6 @@ def onset_strength_multi(
         or if ``mode="complex"`` and ``S_ref is not None``
 
         or if ``mode="complex"`` and ``S`` (or ``feature(...)``) is real-valued
-
-        or if both ``S_ref`` and ``ref`` are provided
 
     See Also
     --------
@@ -736,19 +700,6 @@ def onset_strength_multi(
     """
     if aggregate is None:
         aggregate = np.mean
-
-    if not isinstance(ref, Deprecated):
-        if S_ref is not None:
-            raise ParameterValueError("Both 'ref' and 'S_ref' were provided. Please use only the 'S_ref' parameter.")
-
-        S_ref = rename_kw(
-            old_name="ref",
-            old_value=ref,
-            new_name="S_ref",
-            new_value=S_ref,
-            version_deprecated="1.1.0",
-            version_removed="1.2.0",
-        )
 
     if not util.is_positive_int(lag):
         raise ParameterValueError(f"lag={lag} must be a positive integer")
