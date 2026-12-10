@@ -2,9 +2,13 @@ name: lint_python
 
 on:
   push:
-    branches: [ "main" ]
+    branches:
+    - main
+    - '[0-9].[0-9]dev'
   pull_request:
-    branches: [ "main" ]
+    branches:
+    - main
+    - '[0-9].[0-9]dev'
 
 permissions: 
   contents: read
