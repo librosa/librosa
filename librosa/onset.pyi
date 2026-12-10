@@ -4,8 +4,6 @@ from typing import Any, Literal, overload
 import numpy as np
 import numpy.typing as npt
 
-from .util.deprecation import Deprecated
-
 __all__ = ["onset_detect", "onset_strength", "onset_strength_multi", "onset_backtrack"]
 
 @overload  # units="frames" | "samples", sparse=True (default)
@@ -79,7 +77,6 @@ def onset_strength[FloatT: np.floating](
     aggregate: Callable | bool | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> npt.NDArray[FloatT]: ...
 @overload
@@ -97,7 +94,6 @@ def onset_strength[FloatT: np.floating](
     aggregate: Callable | bool | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> npt.NDArray[FloatT]: ...
 @overload
@@ -115,7 +111,6 @@ def onset_strength[FloatT: np.floating](
     aggregate: Callable | bool | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> npt.NDArray[FloatT]: ...
 @overload
@@ -133,7 +128,6 @@ def onset_strength[FloatT: np.floating](
     aggregate: Callable | bool | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     dtype: None = None,
     **kwargs: Any,
 ) -> npt.NDArray[FloatT]: ...
@@ -152,7 +146,6 @@ def onset_strength(
     aggregate: Callable | bool | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> npt.NDArray[np.float32]: ...
 @overload
@@ -170,7 +163,6 @@ def onset_strength(
     aggregate: Callable | bool | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> npt.NDArray[np.float64]: ...
 @overload
@@ -188,7 +180,6 @@ def onset_strength(
     aggregate: Callable | bool | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> np.ndarray: ...
 def onset_backtrack(events: np.ndarray, energy: np.ndarray) -> npt.NDArray[np.int_]: ...
@@ -210,7 +201,6 @@ def onset_strength_multi(
     channels: Sequence[int] | Sequence[slice] | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> npt.NDArray[np.float64]: ...
 @overload
@@ -231,7 +221,6 @@ def onset_strength_multi[FloatT: np.floating](
     channels: Sequence[int] | Sequence[slice] | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> npt.NDArray[FloatT]: ...
 @overload
@@ -252,7 +241,6 @@ def onset_strength_multi[FloatT: np.floating](
     channels: Sequence[int] | Sequence[slice] | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     dtype: None = None,
     **kwargs: Any,
 ) -> npt.NDArray[FloatT]: ...
@@ -274,7 +262,6 @@ def onset_strength_multi(
     channels: Sequence[int] | Sequence[slice] | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> npt.NDArray[np.float32]: ...
 @overload
@@ -295,7 +282,6 @@ def onset_strength_multi(
     channels: Sequence[int] | Sequence[slice] | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> npt.NDArray[np.float64]: ...
 @overload
@@ -316,6 +302,5 @@ def onset_strength_multi(
     channels: Sequence[int] | Sequence[slice] | None = None,
     top_db: float | None = 80.0,
     mode: Literal["flux", "complex"] | None = None,
-    ref: np.ndarray | Deprecated | None = ...,
     **kwargs: Any,
 ) -> np.ndarray: ...
