@@ -1805,7 +1805,7 @@ def griffinlim_cqt(
     C : np.ndarray [shape=(..., n_bins, n_frames)]
         The constant-Q magnitude spectrogram
 
-    n_iter : int > 0
+    n_iter : int >= 0
         The number of iterations to run
 
     sr : number > 0
@@ -2001,7 +2001,7 @@ def griffinlim_vqt(
     V : np.ndarray [shape=(..., n_bins, n_frames)]
         The variable-Q magnitude spectrogram.
 
-    n_iter : int > 0
+    n_iter : int >= 0
         The number of iterations to run.
 
     sr : number > 0
@@ -2287,8 +2287,8 @@ def griffinlim_vqt(
             dtype=dtype,
         )
 
-    # And initialize the previous iterate to 0
-    rebuilt: np.ndarray = np.array(0.0)
+    # Initialize the previous iterate
+    rebuilt: np.ndarray | None = None
 
     for _ in range(n_iter):
         # Store the previous iterate
@@ -2314,7 +2314,10 @@ def griffinlim_vqt(
         )
 
         # Update our phase estimates
-        angles[:] = rebuilt - (momentum / (1 + momentum)) * tprev
+        if tprev is not None:
+            angles[:] = rebuilt - (momentum / (1 + momentum)) * tprev
+        else:
+            angles[:] = rebuilt
         angles[:] /= np.abs(angles) + eps
 
     # Return the final phase estimates
