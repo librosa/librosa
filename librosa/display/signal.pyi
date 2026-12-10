@@ -16,6 +16,8 @@ from matplotlib.markers import MarkerStyle
 from matplotlib.path import Path as MplPath
 from numpy.typing import ArrayLike
 
+type _EnvelopeKind = Literal["minmax", "max", "min", "max_abs", "median", "percentile"]
+
 class AdaptiveWaveplot:
     _steps_ref: weakref.ref[mlines.Line2D]
     _envelope_ref: weakref.ref[PolyCollection]
@@ -75,6 +77,8 @@ def waveshow(
     *,
     sr: float = 22050,
     max_points: int = 11025,
+    envelope: _EnvelopeKind | tuple[float, float] = "max_abs",
+    envelope_kw: dict[str, Any] | None = None,
     axis: str | None = "time",
     offset: float = 0.0,
     marker: str | MplPath | MarkerStyle = "",
@@ -92,6 +96,8 @@ def wavebars(
     *,
     sr: float = 22050,
     n_bars: int = 100,
+    envelope: _EnvelopeKind | tuple[float, float] = "max_abs",
+    envelope_kw: dict[str, Any] | None = None,
     gap_ratio: float = 0.4,
     rounding_ratio: float = 0.5,
     axis: str | None = "time",
