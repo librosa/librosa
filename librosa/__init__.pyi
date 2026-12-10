@@ -32,6 +32,7 @@ from .core import get_duration as get_duration
 from .core import get_samplerate as get_samplerate
 from .core import griffinlim as griffinlim
 from .core import griffinlim_cqt as griffinlim_cqt
+from .core import griffinlim_vqt as griffinlim_vqt
 from .core import hybrid_cqt as hybrid_cqt
 from .core import hz_to_fjs as hz_to_fjs
 from .core import hz_to_mel as hz_to_mel
@@ -48,6 +49,7 @@ from .core import interp_time as interp_time
 from .core import interval_frequencies as interval_frequencies
 from .core import interval_to_fjs as interval_to_fjs
 from .core import istft as istft
+from .core import ivqt as ivqt
 from .core import key_to_degrees as key_to_degrees
 from .core import key_to_notes as key_to_notes
 from .core import list_mela as list_mela

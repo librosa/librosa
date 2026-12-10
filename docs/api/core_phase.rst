@@ -7,4 +7,5 @@ Phase recovery
 
     griffinlim
     griffinlim_cqt
+    griffinlim_vqt
 
