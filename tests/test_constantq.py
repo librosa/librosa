@@ -18,8 +18,10 @@ from typing import assert_type
 import numpy as np
 import numpy.typing as npt
 import pytest
+import scipy.sparse
 
 import librosa
+import librosa._cache
 
 
 def __test_cqt_size(
@@ -1551,7 +1553,180 @@ def test_griffinlim_vqt_validation():
         librosa.griffinlim_vqt(x, init="garbage")
     with pytest.raises(librosa.ParameterValueError):
         librosa.griffinlim_vqt(x, momentum=-1)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.griffinlim_vqt(x, n_iter=-1)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.griffinlim_vqt(x, sr=0)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.griffinlim_vqt(x, hop_length=0)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.griffinlim_vqt(x, length=-1)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.griffinlim_vqt(x, bins_per_octave=0)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.griffinlim_vqt(x, intervals=[])
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.griffinlim_vqt(x, fmin=12000, sr=22050)
+    with pytest.raises(librosa.ParameterShapeError):
+        librosa.griffinlim_vqt(np.zeros((4,)))
+    with pytest.raises(librosa.ParameterShapeError):
+        librosa.griffinlim_vqt(np.zeros((0, 4)))
     with pytest.raises(TypeError):
         librosa.griffinlim_vqt(x, rng="garbage")  # type: ignore
     with pytest.warns(UserWarning):
         librosa.griffinlim_vqt(x, momentum=2, n_iter=1, res_type="polyphase")
+
+
+def test_vqt_validation_and_early_downsample_error(y_cqt, sr_cqt):
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.vqt(y_cqt, sr=0)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.vqt(y_cqt, sr=sr_cqt, hop_length=0)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.vqt(y_cqt, sr=sr_cqt, bins_per_octave=0)
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.vqt(y_cqt, sr=sr_cqt, intervals=[])
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.vqt(y_cqt, sr=sr_cqt, n_bins=0)
+
+    # Multichannel short-signal error should report sample length (axis=-1), not channel count
+    y_stereo_short = np.zeros((2, 3), dtype=np.float32)
+    with pytest.raises(librosa.ParameterShapeError, match="length=3"):
+        librosa.vqt(y_stereo_short, sr=22050, hop_length=512, n_bins=12, fmin="C1")
+
+
+def test_vqt_ivqt_cache_mmap_readonly(tmp_path, monkeypatch):
+    # Regression test: vqt/ivqt must not mutate cached read-only memmapped filter bases
+    sr = 22050
+    y = librosa.tone(440.0, sr=sr, duration=0.5)
+    cm = librosa._cache.CacheManager(str(tmp_path), mmap_mode="r", verbose=0, level=10)
+
+    monkeypatch.setattr(
+        librosa.core.constantq,
+        "__vqt_filter_fft",
+        cm(level=10)(librosa.core.constantq.__vqt_filter_fft),  # type: ignore[attr-defined]
+    )
+    monkeypatch.setattr(
+        librosa.core.constantq,
+        "__vqt_inv_filter_fft",
+        cm(level=10)(librosa.core.constantq.__vqt_inv_filter_fft),  # type: ignore[attr-defined]
+    )
+
+    # First call populates cache; second call loads read-only memmapped sparse arrays
+    V1 = librosa.vqt(y, sr=sr, hop_length=256, n_bins=48, res_type="polyphase")
+    V2 = librosa.vqt(y, sr=sr, hop_length=256, n_bins=48, res_type="polyphase")
+    assert np.allclose(V1, V2)
+
+    y1 = librosa.ivqt(V1, sr=sr, hop_length=256, length=len(y), res_type="polyphase")
+    y2 = librosa.ivqt(V2, sr=sr, hop_length=256, length=len(y), res_type="polyphase")
+    assert np.allclose(y1, y2)
+
+
+def test_vqt_filter_fft_complex128_precision():
+    # Regression test: __vqt_filter_fft must preserve full complex128 precision in filters.wavelet
+    sr = 22050
+    freqs = librosa.cqt_frequencies(12, fmin=librosa.note_to_hz("C6"), bins_per_octave=12)
+    alpha = librosa.filters._relative_bandwidth(freqs=freqs)  # type: ignore[attr-defined]
+
+    fft_basis, n_fft, _ = librosa.core.constantq.__vqt_filter_fft(  # type: ignore[attr-defined]
+        sr,
+        freqs,
+        filter_scale=1,
+        norm=1,
+        sparsity=0.0,
+        window="hann",
+        gamma=0,
+        dtype=np.complex128,
+        alpha=alpha,
+    )
+    basis_ref, lengths_ref = librosa.filters.wavelet(
+        freqs=freqs,
+        sr=sr,
+        filter_scale=1,
+        norm=1,
+        pad_fft=True,
+        window="hann",
+        gamma=0,
+        alpha=alpha,
+        dtype=np.complex128,
+    )
+    basis_ref *= lengths_ref[:, np.newaxis] / float(n_fft)
+    fft_ref = np.fft.fft(basis_ref, n=n_fft, axis=1)[:, : (n_fft // 2) + 1]
+
+    rel_err = np.linalg.norm(fft_basis.toarray() - fft_ref) / np.linalg.norm(fft_ref)
+    assert fft_basis.dtype == np.complex128
+    assert rel_err < 1e-14
+
+
+@pytest.mark.parametrize("gamma", [500.0, 1000.0])
+def test_vqt_ivqt_large_gamma_nyquist_safe(gamma):
+    # Regression test: large gamma must not over-downsample past filter cutoff or crash vqt
+    sr = 22050
+    y = librosa.chirp(fmin=110.0, fmax=880.0, length=sr // 2, sr=sr)
+    V = librosa.vqt(
+        y,
+        sr=sr,
+        hop_length=256,
+        fmin=librosa.note_to_hz("C1"),
+        n_bins=84,
+        gamma=gamma,
+        res_type="polyphase",
+    )
+    assert V.shape[0] == 84
+    assert np.all(np.isfinite(V))
+
+    y_rec = librosa.ivqt(
+        V,
+        sr=sr,
+        hop_length=256,
+        fmin=librosa.note_to_hz("C1"),
+        gamma=gamma,
+        length=len(y),
+        res_type="polyphase",
+    )
+    assert len(y_rec) == len(y)
+    assert np.all(np.isfinite(y_rec))
+
+
+def test_vqt_inv_filter_fft_sparse_and_edge_cases():
+    sr = 22050
+    freqs = librosa.cqt_frequencies(12, fmin=librosa.note_to_hz("C6"), bins_per_octave=12)
+    alpha = librosa.filters._relative_bandwidth(freqs=freqs)  # type: ignore[attr-defined]
+    inv_basis, _, cross_ip = librosa.core.constantq.__vqt_inv_filter_fft(  # type: ignore[attr-defined]
+        sr, freqs, 256, 1, 1, 0.01, window="hann", gamma=0, dtype=np.complex128, alpha=alpha
+    )
+    assert isinstance(inv_basis, scipy.sparse.csr_array)
+    assert np.all(cross_ip > 0)
+
+    # Single-frame input with length=None (y_oct has length 0) should not crash recursive upsampling
+    V_single = np.ones((24, 1), dtype=np.complex64)
+    y_single = librosa.ivqt(V_single, sr=sr, hop_length=512, res_type="polyphase")
+    assert y_single.shape == (0,)
+    assert y_single.dtype == np.float32
+
+    # Explicit odd length with early_ds > 0 and sparsity=0.0
+    y = librosa.tone(220.0, sr=sr, length=11023)
+    V_low = librosa.vqt(y, sr=sr, hop_length=512, fmin="C1", n_bins=24, sparsity=0.0, res_type="polyphase")
+    y_rec = librosa.ivqt(V_low, sr=sr, hop_length=512, fmin="C1", sparsity=0.0, length=len(y), res_type="polyphase")
+    assert len(y_rec) == len(y)
+    assert np.all(np.isfinite(y_rec))
+
+
+def test_griffinlim_vqt_zero_iter_and_empty(y_chirp):
+    sr = 22050
+    V = librosa.vqt(y_chirp, sr=sr, hop_length=256, fmin=40.0, n_bins=6 * 12, res_type="polyphase")
+
+    # n_iter=0 with init=None should match ivqt directly
+    y_gl0 = librosa.griffinlim_vqt(
+        V, n_iter=0, sr=sr, hop_length=256, fmin=40.0, length=len(y_chirp), init=None, res_type="polyphase"
+    )
+    y_inv = librosa.ivqt(V, sr=sr, hop_length=256, fmin=40.0, length=len(y_chirp), res_type="polyphase")
+    assert np.allclose(y_gl0, y_inv)
+
+    # Empty time axis or length=0 returns empty/zero output cleanly
+    y_empty = librosa.griffinlim_vqt(np.zeros((24, 0), dtype=np.complex64), sr=sr, n_iter=2)
+    assert y_empty.shape == (0,)
+    assert y_empty.dtype == np.float32
+
+    y_len0 = librosa.griffinlim_vqt(V, sr=sr, n_iter=2, length=0)
+    assert y_len0.shape == (0,)
