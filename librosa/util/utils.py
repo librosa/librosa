@@ -121,6 +121,7 @@ __all__ = [
     "MAX_MEM_BLOCK",
     "align_samples",
     "frame",
+    "frame_inverse",
     "pad_center",
     "expand_to",
     "fix_length",
@@ -310,6 +311,156 @@ def frame[ScalarT: np.generic](
     slices = [slice(None)] * xw.ndim
     slices[axis] = slice(0, None, hop_length)
     return xw[tuple(slices)]
+
+
+def frame_inverse[ScalarT: np.generic](
+    frames: NDArray[ScalarT],
+    *,
+    hop_length: int,
+    window: NDArray[np.generic] | None = None,
+    length: int | None = None,
+    axis: int = -1,
+) -> NDArray[np.floating]:
+    """Reconstruct a signal from its (overlapping) frames.
+
+    This is the inverse of `frame`: the frames are multiplied by ``window``,
+    overlap-added into a single signal, and normalized by the accumulated
+    squared window.  Frames that were not windowed are recovered exactly.
+
+    Parameters
+    ----------
+    frames : np.ndarray
+        The framed data, as produced by `frame`.
+    hop_length : int > 0
+        The hop length used when the frames were created.
+    window : np.ndarray or None
+        The window that was applied to each frame before processing.
+        If ``None`` (default), the frames are treated as un-windowed and
+        their overlap is averaged.
+    length : int or None
+        The length of the reconstructed signal.
+        If ``None`` (default), the length is inferred as
+        ``(n_frames - 1) * hop_length + frame_length``, which is the longest
+        signal that the frames can reconstruct.
+        Longer values zero-pad the end of the signal; shorter values truncate it.
+    axis : int
+        The axis along which the frames were created, i.e., the same value
+        that was passed to `frame`.
+
+    Returns
+    -------
+    y : np.ndarray
+        The reconstructed signal.  It has one fewer dimension than ``frames``,
+        with the frame axis and the within-frame axis collapsed into a single
+        signal axis.
+
+    Raises
+    ------
+    ParameterValueError
+        If ``hop_length`` is not positive, or ``length`` is not positive.
+    ParameterShapeError
+        If ``window`` does not have the same length as the frames.
+
+    See Also
+    --------
+    frame
+
+    Examples
+    --------
+    >>> x = np.array([0, 1, 2, 3, 4, 5, 6])
+    >>> frames = librosa.util.frame(x, frame_length=3, hop_length=2)
+    >>> frames
+    array([[0, 2, 4],
+           [1, 3, 5],
+           [2, 4, 6]])
+    >>> librosa.util.frame_inverse(frames, hop_length=2)
+    array([0., 1., 2., 3., 4., 5., 6.])
+
+    Windowed frames are inverted by passing the same window:
+
+    >>> window = np.hanning(5)
+    >>> windowed = (
+    ...     librosa.util.frame(x, frame_length=5, hop_length=2) * window[:, np.newaxis]
+    ... )
+    >>> y = librosa.util.frame_inverse(windowed, hop_length=2, window=window)
+    >>> y.shape
+    (7,)
+    >>> # the window tapers to zero, so only its support is recovered
+    >>> np.allclose(y[1:6], x[1:6])
+    True
+
+    Frame along the first axis instead of the last:
+
+    >>> frames = librosa.util.frame(x, frame_length=3, hop_length=2, axis=0)
+    >>> librosa.util.frame_inverse(frames, hop_length=2, axis=0)
+    array([0., 1., 2., 3., 4., 5., 6.])
+
+    Reconstruct a stereo signal:
+
+    >>> y = np.vstack([x, 2 * x])
+    >>> frames = librosa.util.frame(y, frame_length=3, hop_length=2)
+    >>> frames.shape
+    (2, 3, 3)
+    >>> librosa.util.frame_inverse(frames, hop_length=2).shape
+    (2, 7)
+    """
+    frames = np.asarray(frames)
+
+    if hop_length < 1:
+        raise ParameterValueError(f"Invalid hop_length: {hop_length:d}")
+
+    # `frame` places the within-frame axis next to the frame axis
+    frame_axis = axis
+    sample_axis = axis + 1 if axis >= 0 else axis - 1
+
+    n_frames = frames.shape[frame_axis]
+    frame_length = frames.shape[sample_axis]
+
+    if n_frames < 1:
+        raise ParameterShapeError("Input must contain at least one frame")
+
+    if window is None:
+        win = np.ones(frame_length)
+    else:
+        win = np.asarray(window)
+        if win.shape != (frame_length,):
+            raise ParameterShapeError(f"window must have shape ({frame_length:d},), not {win.shape}")
+
+    if length is None:
+        length = (n_frames - 1) * hop_length + frame_length
+    elif length < 1:
+        raise ParameterValueError(f"Invalid length: {length:d}")
+
+    # Work on a (..., n_frames, frame_length) view of the data
+    x = np.moveaxis(frames, (frame_axis, sample_axis), (-2, -1))
+    batch_shape = x.shape[:-2]
+
+    dtype = np.result_type(x.dtype, np.float32)
+    y = np.zeros((*batch_shape, length), dtype=dtype)
+    weight = np.zeros((length,), dtype=dtype)
+
+    win = win.astype(dtype, copy=False)
+    win_square = win**2
+
+    for i in range(n_frames):
+        start = i * hop_length
+        if start >= length:
+            break
+        stop = min(start + frame_length, length)
+        # only the part of this frame that lands inside the output
+        y[..., start:stop] += win[: stop - start] * x[..., i, : stop - start]
+        weight[start:stop] += win_square[: stop - start]
+
+    # samples not covered by any frame (hop_length > frame_length) stay at 0
+    covered = weight > 0
+    y[..., covered] /= weight[covered]
+
+    # collapse the frame axis and the within-frame axis into a signal axis,
+    # which takes the position of the frame axis once the sample axis is gone
+    frame_pos = frame_axis % frames.ndim
+    sample_pos = sample_axis % frames.ndim
+    out_axis = frame_pos - 1 if sample_pos < frame_pos else frame_pos
+    return np.moveaxis(y, -1, out_axis)
 
 
 def valid_audio(y: np.ndarray) -> bool:

@@ -23,6 +23,7 @@ __all__ = [
     "MAX_MEM_BLOCK",
     "align_samples",
     "frame",
+    "frame_inverse",
     "pad_center",
     "expand_to",
     "fix_length",
@@ -67,6 +68,14 @@ def frame[ScalarT: np.generic](
     writeable: bool = False,
     subok: bool = False,
 ) -> NDArray[ScalarT]: ...
+def frame_inverse[ScalarT: np.generic](
+    frames: NDArray[ScalarT],
+    *,
+    hop_length: int,
+    window: NDArray[np.generic] | None = None,
+    length: int | None = None,
+    axis: int = -1,
+) -> NDArray[np.floating[Any]]: ...
 def valid_audio(y: np.ndarray) -> bool: ...
 def valid_int(x: float, *, cast: Callable[[float], float] | None = None) -> int: ...
 def is_positive_int(x: _FloatLike_co | None) -> bool: ...
