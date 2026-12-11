@@ -95,8 +95,12 @@ ax.set(title=f"Longer example, {len(y)} samples", xlabel="Time (s)")
 # that reduces the complexity of the display while retaining the visual content of
 # the plot.
 #
-# Under the hood, `waveshow` summarizes the signal into an amplitude envelope,
-# which preserves the overall shape while reducing the amount of data that has to be drawn.
+# Under the hood, `waveshow` summarizes the signal into an amplitude envelope using
+# `librosa.envelope`, which preserves the overall shape while reducing the amount
+# of data that has to be drawn.  By default, ``envelope="minmax"`` computes separate
+# lower and upper envelopes to faithfully represent asymmetric signals, and
+# alternative modes such as ``envelope="max_abs"`` or percentile bands like
+# ``envelope=(5, 95)`` can be selected via the ``envelope`` parameter.
 #
 # Let's compare this to the direct plotting approach used above.
 
@@ -119,6 +123,9 @@ ax[1].set(title="Waveshow plot")
 # At large scales it shows an envelope; at small scales it automatically switches to full-resolution samples in the visible region.
 #
 # Let's see an example, comparing the full plot and the waveshow plot, side-by-side.
+# Because `waveshow` uses a ``'minmax'`` envelope by default, the envelope view
+# accurately tracks asymmetric signals and transitions smoothly into raw samples
+# as we zoom in.
 
 y, sr = librosa.loadx("trumpet")
 
