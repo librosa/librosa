@@ -27,6 +27,7 @@ from .utils import fill_off_diagonal as fill_off_diagonal
 from .utils import fix_frames as fix_frames
 from .utils import fix_length as fix_length
 from .utils import frame as frame
+from .utils import frame_inverse as frame_inverse
 from .utils import index_to_slice as index_to_slice
 from .utils import interp_broadcast as interp_broadcast
 from .utils import is_positive_int as is_positive_int
