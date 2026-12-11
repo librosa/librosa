@@ -3916,7 +3916,7 @@ def test_wave_envelope_default(y, sr, func_name):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", FutureWarning)
-            art_explicit = func(y, sr=sr, envelope="max_abs", ax=ax2)
+            art_explicit = func(y, sr=sr, envelope="minmax", ax=ax2)
     finally:
         plt.close(fig2)
 
