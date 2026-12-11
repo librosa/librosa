@@ -410,7 +410,7 @@ def _compute_envelope(
     y: np.ndarray,
     hop_length: int,
     *,
-    envelope: _EnvelopeKind | tuple[float, float] = "max_abs",
+    envelope: _EnvelopeKind | tuple[float, float] = "minmax",
     envelope_kw: dict[str, Any] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Compute lower and upper amplitude envelopes using `librosa.core.envelope`.
@@ -551,8 +551,7 @@ def waveshow(
     *,
     sr: float = 22050,
     max_points: int = 11025,
-    # DEPRECATED: change default envelope from 'max_abs' to 'minmax' in 2.0.0.
-    envelope: _EnvelopeKind | tuple[float, float] = "max_abs",
+    envelope: _EnvelopeKind | tuple[float, float] = "minmax",
     envelope_kw: dict[str, Any] | None = None,
     axis: str | None = "time",
     offset: float = 0.0,
@@ -603,22 +602,19 @@ def waveshow(
         The hop length is chosen so that the resulting plot cannot produce more
         than `max_points` frames.
 
-    envelope : {'max_abs', 'minmax', 'max', 'min', 'median', 'percentile'} or tuple of (float, float)
+    envelope : {'minmax', 'max_abs', 'max', 'min', 'median', 'percentile'} or tuple of (float, float)
         Envelope calculation mode passed to `librosa.envelope`:
 
-        - ``'max_abs'``, ``'max'``, ``'min'``, ``'median'``, ``'percentile'`` : compute a
-          single envelope via `librosa.envelope` and reflect its magnitude symmetrically
-          across zero.  Note that ``'median'`` and ``'percentile'`` operate on the signed
-          signal ``y`` (with ``percentile=100.0`` by default unless set in ``envelope_kw``).
         - ``'minmax'`` : compute separate lower (``kind='min'``) and upper (``kind='max'``)
           envelopes.
         - ``(p_low, p_high)`` : 2-tuple of percentiles in ``[0, 100]`` with ``p_low <= p_high``
           used to compute separate lower and upper envelopes via ``kind='percentile'``.
+        - ``'max_abs'``, ``'max'``, ``'min'``, ``'median'``, ``'percentile'`` : compute a
+          single envelope via `librosa.envelope` and reflect its magnitude symmetrically
+          across zero.  Note that ``'median'`` and ``'percentile'`` operate on the signed
+          signal ``y`` (with ``percentile=100.0`` by default unless set in ``envelope_kw``).
 
-        Default: ``'max_abs'``.
-
-        .. note:: The default value of ``envelope`` will change from ``'max_abs'`` to
-            ``'minmax'`` in librosa version 2.0.0.
+        Default: ``'minmax'``.
 
     envelope_kw : dict or None
         Additional keyword arguments forwarded to `librosa.envelope` (for example,
@@ -794,6 +790,30 @@ def waveshow(
     >>> ax["h"].label_outer()
     >>> ax["h"].set(title="transpose=True")
     >>> plt.show()
+
+    Comparing different envelope modes on an asymmetric signal
+
+    >>> fig, ax = plt.subplots(nrows=4, sharex=True, sharey=True)
+    >>> librosa.display.waveshow(y, sr=sr, envelope="minmax", ax=ax[0], label="minmax")
+    >>> librosa.display.waveshow(
+    ...     y, sr=sr, envelope="max_abs", color="C1", ax=ax[1], label="max_abs"
+    ... )
+    >>> librosa.display.waveshow(
+    ...     y, sr=sr, envelope=(10, 90), color="C2", ax=ax[2], label="(10, 90)"
+    ... )
+    >>> librosa.display.waveshow(
+    ...     y,
+    ...     sr=sr,
+    ...     envelope="percentile",
+    ...     envelope_kw={"percentile": 90},
+    ...     color="C3",
+    ...     ax=ax[3],
+    ...     label="percentile (90)",
+    ... )
+    >>> for axi in ax:
+    ...     axi.legend(loc="upper right")
+    ...     axi.label_outer()
+    >>> plt.show()
     """
     util.valid_audio(y)
 
@@ -931,8 +951,7 @@ def wavebars(
     *,
     sr: float = 22050,
     n_bars: int = 100,
-    # DEPRECATED: change default envelope from 'max_abs' to 'minmax' in 2.0.0.
-    envelope: _EnvelopeKind | tuple[float, float] = "max_abs",
+    envelope: _EnvelopeKind | tuple[float, float] = "minmax",
     envelope_kw: dict[str, Any] | None = None,
     gap_ratio: float = 0.4,
     rounding_ratio: float = 0.5,
@@ -960,22 +979,19 @@ def wavebars(
         Maximum number of bars to display in the waveform plot.
         The total time extent of the plot will be divided into at most `n_bars` segments,
         and the amplitude envelope of each segment will be represented as a bar.
-    envelope : {'max_abs', 'minmax', 'max', 'min', 'median', 'percentile'} or tuple of (float, float)
+    envelope : {'minmax', 'max_abs', 'max', 'min', 'median', 'percentile'} or tuple of (float, float)
         Envelope calculation mode passed to `librosa.envelope`:
 
-        - ``'max_abs'``, ``'max'``, ``'min'``, ``'median'``, ``'percentile'`` : compute a
-          single envelope via `librosa.envelope` and reflect its magnitude symmetrically
-          across zero.  Note that ``'median'`` and ``'percentile'`` operate on the signed
-          signal ``y`` (with ``percentile=100.0`` by default unless set in ``envelope_kw``).
         - ``'minmax'`` : compute separate lower (``kind='min'``) and upper (``kind='max'``)
           envelopes.
         - ``(p_low, p_high)`` : 2-tuple of percentiles in ``[0, 100]`` with ``p_low <= p_high``
           used to compute separate lower and upper envelopes via ``kind='percentile'``.
+        - ``'max_abs'``, ``'max'``, ``'min'``, ``'median'``, ``'percentile'`` : compute a
+          single envelope via `librosa.envelope` and reflect its magnitude symmetrically
+          across zero.  Note that ``'median'`` and ``'percentile'`` operate on the signed
+          signal ``y`` (with ``percentile=100.0`` by default unless set in ``envelope_kw``).
 
-        Default: ``'max_abs'``.
-
-        .. note:: The default value of ``envelope`` will change from ``'max_abs'`` to
-            ``'minmax'`` in librosa version 2.0.0.
+        Default: ``'minmax'``.
     envelope_kw : dict or None
         Additional keyword arguments forwarded to `librosa.envelope` (for example,
         ``percentile``, ``mode``, ``center``, or ``frame_length``).
@@ -1095,6 +1111,23 @@ def wavebars(
     >>> ax[2].legend()
     >>> ax[0].label_outer()
     >>> ax[1].label_outer()
+    >>> plt.show()
+
+    Compare envelope modes in `wavebars`
+
+    >>> fig, ax = plt.subplots(nrows=3, sharex=True, sharey=True)
+    >>> librosa.display.wavebars(
+    ...     y=y, sr=sr, envelope="minmax", ax=ax[0], label="minmax"
+    ... )
+    >>> librosa.display.wavebars(
+    ...     y=y, sr=sr, envelope="max_abs", color="C1", ax=ax[1], label="max_abs"
+    ... )
+    >>> librosa.display.wavebars(
+    ...     y=y, sr=sr, envelope=(10, 90), color="C2", ax=ax[2], label="(10, 90)"
+    ... )
+    >>> for axi in ax:
+    ...     axi.legend(loc="upper right")
+    ...     axi.label_outer()
     >>> plt.show()
     """
     util.valid_audio(y)
