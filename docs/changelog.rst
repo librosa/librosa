@@ -5,9 +5,9 @@ Changelog
 v1.1
 ====
 
-v1.1.0rc0
----------
-2026-12-07
+v1.1.0
+------
+2026-12-14
 
 New features
     - `#2149`_ Added circle-of-fifths chroma display mode (`chroma_fifths` and
@@ -34,6 +34,9 @@ New features
       energy/phase/complex onset novelty functions. *Brian McFee*
 
 Enhancements
+    - `#2161`_ Preserved `float32` precision through cumulative-mean
+      normalization in `librosa.yin` and `librosa.pyin`, reducing peak memory
+      usage for `float32` inputs. *Michael Chechin*
     - `#2158`_, `#2155`_, `#2152`_, `#2151`_ Preserved input dtypes
       (`float32`/`complex64`) across `pcen`, `mu_compress`,
       `zero_crossing_rate`, `tonnetz`, `tempogram`, `hybrid_tempogram`,
@@ -59,6 +62,9 @@ Enhancements
       strings (e.g., `'C2'`) in addition to numeric Hz values. *Brian McFee*
 
 Bug fixes
+    - `#2162`_ Fixed `TypeError` when interpolating complex arrays with
+      duplicate coordinates (e.g., `librosa.feature.tempogram_ratio` with a
+      complex tempogram). *Michael Chechin*
     - `#2148`_ Fixed `librosa.util.match_intervals` skipping the nearest target
       interval in a gap when `strict=False`. *Ge (Sean) Li*
     - `#2147`_ Fixed spurious `RuntimeWarning` cast warnings in
@@ -74,6 +80,8 @@ Documentation
       normalized Laplacians. *Oriol Nieto*
 
 Maintenance
+    - `#2164`_ Added Airspeed Velocity (`asv`) benchmark suite and CI workflows
+      for longitudinal and pull-request performance tracking. *Brian McFee*
     - `#2159`_, `#2157`_ Migrated public API type signatures and `@overload`
       declarations into per-module `.pyi` stub files verified by `stubtest` in
       CI. *Brian McFee*
@@ -101,10 +109,15 @@ Expired deprecations
       `sr=None` to preserve the native sampling rate.
 
 New deprecations
-    - `#2146`_ Stereo and multi-channel inputs (`y.ndim > 1`) in
-      `librosa.display.waveshow` are deprecated and will be removed in version
-      1.2.0. Use `librosa.display.multiplot` or pass a monophonic signal
-      instead. *Mark Colley*
+    - `#2166`_, `#2146`_ Stereo and multi-channel inputs (`y.ndim > 1`) in
+      `librosa.display.waveshow` and `librosa.display.wavebars` are deprecated
+      and will be removed in version 1.2.0. Use `librosa.display.multiplot` or
+      pass a monophonic signal instead. *Brian McFee*, *Mark Colley*
+    - **Upcoming default change (1.2.0):** The default amplitude envelope
+      behavior of `librosa.display.waveshow` and `librosa.display.wavebars`
+      will change in version 1.2.0 from a symmetric per-frame peak-magnitude
+      envelope to a signed per-frame min/max envelope, with configurable
+      envelope modes.
     - `#2142`_ The following features are deprecated ahead of the 2.0.0 Array
       API migration and will be removed (or change default) in version 2.0.0
       (*Brian McFee*):
@@ -134,6 +147,10 @@ New deprecations
       will be removed in version 2.0.0. Use `librosa.cqt` instead.
       *Brian McFee*
 
+.. _#2166: https://github.com/librosa/librosa/pull/2166
+.. _#2164: https://github.com/librosa/librosa/pull/2164
+.. _#2162: https://github.com/librosa/librosa/pull/2162
+.. _#2161: https://github.com/librosa/librosa/pull/2161
 .. _#2159: https://github.com/librosa/librosa/pull/2159
 .. _#2158: https://github.com/librosa/librosa/pull/2158
 .. _#2157: https://github.com/librosa/librosa/issues/2157
