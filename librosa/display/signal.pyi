@@ -1,6 +1,6 @@
 import weakref
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import matplotlib.axes as mplaxes
 import matplotlib.collections as mcollections
@@ -18,10 +18,18 @@ from numpy.typing import ArrayLike
 
 type _EnvelopeKind = Literal["minmax", "max", "min", "max_abs", "median", "percentile"]
 
+class _EnvelopeSlice(NamedTuple):
+    f_start: int
+    f_end: int
+    times: np.ndarray
+    y_bottom: np.ndarray
+    y_top: np.ndarray
+    mask: np.ndarray | None
+
 class AdaptiveWaveplot:
     _steps_ref: weakref.ref[mlines.Line2D]
     _envelope_ref: weakref.ref[PolyCollection]
-    times: np.ndarray
+    _times: np.ndarray | None
     samples: np.ndarray
     sr: float
     max_samples: int
@@ -30,9 +38,10 @@ class AdaptiveWaveplot:
     label_proxy_: _WaveplotDecoy
     pre_transform: mtransforms.Transform
     use_view_limits: bool
+    offset: float
     def __init__(
         self,
-        times: np.ndarray,
+        times: np.ndarray | None,
         y: np.ndarray,
         steps: Line2D,
         envelope: PolyCollection,
@@ -42,7 +51,17 @@ class AdaptiveWaveplot:
         label: str | None = None,
         pre_transform: mtransforms.Transform | None = None,
         use_view_limits: bool = True,
+        *,
+        offset: float = 0.0,
+        envelope_mode: _EnvelopeKind | tuple[float, float] | None = None,
+        envelope_kw: dict[str, Any] | None = None,
+        mask: np.ndarray | None = None,
+        coarsest_envelope: _EnvelopeSlice | None = None,
     ) -> None: ...
+    @property
+    def times(self) -> np.ndarray: ...
+    @property
+    def current_hop(self) -> int | None: ...
     @property
     def steps(self) -> Line2D | None: ...
     @property

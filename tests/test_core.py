@@ -1339,6 +1339,39 @@ def test_envelope_invalid():
         librosa.envelope(np.ones(100, dtype=int))
 
 
+@pytest.mark.parametrize("kind", ["max", "min", "max_abs"])
+@pytest.mark.parametrize("mode", ["reflect", "constant", "nearest", "mirror", "wrap"])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_envelope_block_fast_path(kind, mode, dtype):
+    import scipy.ndimage
+
+    rng = np.random.default_rng(123)
+    filter_fn = scipy.ndimage.minimum_filter1d if kind == "min" else scipy.ndimage.maximum_filter1d
+
+    # Cover divisible, non-divisible, and short (< 2 * hop) lengths, 1D/2D, axis=0/-1, and strided views
+    cases = [
+        (rng.standard_normal(64).astype(dtype), 8, -1),
+        (rng.standard_normal(67).astype(dtype), 8, -1),
+        (rng.standard_normal(13).astype(dtype), 8, -1),
+        (rng.standard_normal((2, 65)).astype(dtype), 7, -1),
+        (rng.standard_normal((65, 2)).astype(dtype), 7, 0),
+        (rng.standard_normal((2, 130)).astype(dtype)[:, ::2], 7, -1),
+        (rng.standard_normal(67).astype(dtype)[::-1], 7, -1),
+    ]
+
+    for arr, hop, axis in cases:
+        got = librosa.envelope(arr, frame_length=hop, hop_length=hop, kind=kind, mode=mode, center=False, axis=axis)
+        target = np.abs(arr) if kind == "max_abs" else arr
+        ref_full = filter_fn(target, size=hop, mode=mode, origin=-(hop // 2), axis=axis)
+        slices = [slice(None)] * arr.ndim
+        slices[axis] = slice(None, None, hop)
+        ref = ref_full[tuple(slices)]
+
+        assert got.dtype == ref.dtype
+        assert got.shape == ref.shape
+        assert np.array_equal(got, ref)
+
+
 @pytest.mark.parametrize("resolution", [1e-2, 1e-3])
 @pytest.mark.parametrize("tuning", [-0.5, -0.375, -0.25, 0.0, 0.25, 0.375])
 @pytest.mark.parametrize("bins_per_octave", [12])

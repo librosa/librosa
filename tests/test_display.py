@@ -4276,3 +4276,383 @@ def test_wavebars_envelope(y, sr):
         axi.label_outer()
 
     return fig
+
+
+def test_waveshow_multires_hierarchy(monkeypatch):
+    """Verify multi-resolution hop selection, LRU eviction, short-signal, and coarsest cache."""
+    sr = 1000
+    # 300 seconds with max_points=500 -> h_max=600, 9 power-of-2 levels (2..512) to also exercise LRU eviction
+    n = 300_000
+    max_points = 500
+    rng = np.random.default_rng(7)
+    y = rng.standard_normal(n).astype(np.float32)
+
+    fig, ax = plt.subplots()
+    try:
+        ad = librosa.display.waveshow(y, sr=sr, max_points=max_points, ax=ax)
+        assert ad.current_hop == 600
+        assert ad.envelope is not None and ad.envelope.get_visible()
+        assert ad.steps is not None and not ad.steps.get_visible()
+
+        env_calls = 0
+        orig_env = librosa.core.envelope
+
+        def _counting_env(*args: Any, **kwargs: Any) -> Any:
+            nonlocal env_calls
+            env_calls += 1
+            return orig_env(*args, **kwargs)
+
+        monkeypatch.setattr(librosa.core, "envelope", _counting_env)
+
+        # Zoom down through every finer power-of-2 hop level (9 levels > cache cap of 8)
+        expected_hops = [512, 256, 128, 64, 32, 16, 8, 4, 2]
+        for h in expected_hops:
+            span = (0.75 * max_points * h) / sr
+            ax.set_xlim(10.0, 10.0 + span)
+            assert ad.current_hop == h
+            assert ad.envelope.get_visible() and not ad.steps.get_visible()
+            # Rendered slice must cover the visible viewport
+            verts = np.asarray(ad.envelope.get_paths()[0].vertices)
+            assert verts[:, 0].min() <= 10.0 + 1e-9
+            assert verts[:, 0].max() >= 10.0 + span - 1e-9
+
+        # Zoom into sample view (dim <= max_points)
+        ax.set_xlim(10.0, 10.25)
+        assert ad.current_hop == 1
+        assert ad.steps.get_visible() and not ad.envelope.get_visible()
+
+        # Returning to hop=2 (MRU) and hop=4 (still cached) makes zero envelope recomputations
+        calls_before = env_calls
+        ax.set_xlim(10.0, 10.0 + (0.75 * max_points * 2) / sr)
+        assert ad.current_hop == 2
+        assert ad.envelope.get_visible() and not ad.steps.get_visible()
+        ax.set_xlim(10.0, 10.0 + (0.75 * max_points * 4) / sr)
+        assert ad.current_hop == 4
+        assert env_calls == calls_before
+
+        # Returning to hop=512 (LRU evicted after 9 finer hops > 8 cap) triggers recomputation
+        ax.set_xlim(10.0, 10.0 + (0.75 * max_points * 512) / sr)
+        assert ad.current_hop == 512
+        assert env_calls > calls_before
+
+        # Zooming wider than the full signal clamps to permanent coarsest h_max=600 (zero recompute)
+        calls_before_full = env_calls
+        ax.set_xlim(-10.0, 310.0)
+        assert ad.current_hop == 600
+        assert ad.envelope.get_visible() and not ad.steps.get_visible()
+        assert env_calls == calls_before_full
+    finally:
+        plt.close(fig)
+
+    # Short signal (len(y) <= max_points -> h_max = 1)
+    y_short = rng.standard_normal(200).astype(np.float32)
+    fig, ax = plt.subplots()
+    try:
+        ad_short = librosa.display.waveshow(y_short, sr=sr, max_points=500, ax=ax)
+        assert ad_short.current_hop == 1
+        assert ad_short.steps is not None and ad_short.steps.get_visible()
+        # Zoom far out past max_points -> envelope at hop=1
+        ax.set_xlim(-1.0, 2.0)
+        assert ad_short.current_hop == 1
+        assert ad_short.envelope is not None and ad_short.envelope.get_visible()
+    finally:
+        plt.close(fig)
+
+
+def test_waveshow_multires_window_accuracy():
+    """Zoomed envelope slices must match full-signal librosa.envelope frame-for-frame across all modes."""
+    sr = 1000
+    n = 4005  # intentionally not divisible by hops
+    t = np.arange(n) / sr
+    y_sig = 0.25 + 0.5 * np.sin(2 * np.pi * 17 * t) + 0.2 * np.cos(2 * np.pi * 63 * t)
+    max_points = 100  # h_max = 41, ladder = (2, 4, 8, 16, 32, 41)
+
+    mode_specs: list[tuple[Any, dict[str, Any] | None]] = [
+        ("minmax", None),
+        ((10, 90), None),
+        ("max_abs", None),
+        ("max", None),
+        ("min", None),
+        ("median", None),
+        ("percentile", {"percentile": 85}),
+        ("minmax", {"center": True, "mode": "constant", "frame_length": 25}),
+        ("minmax", {"center": True, "mode": "reflect", "frame_length": 25}),
+        ("minmax", {"center": False, "mode": "nearest", "frame_length": 25}),
+        ("minmax", {"center": False, "mode": "mirror", "frame_length": 25}),
+        ("minmax", {"center": True, "mode": "wrap", "frame_length": 25}),
+    ]
+
+    for env_mode, env_kw in mode_specs:
+        kw: dict[str, Any] = {"frame_length": 8, "center": False}
+        if env_kw is not None:
+            kw.update(env_kw)
+
+        if env_mode == "minmax":
+            ref_lo = librosa.envelope(y_sig, hop_length=8, kind="min", **kw)
+            ref_hi = librosa.envelope(y_sig, hop_length=8, kind="max", **kw)
+        elif isinstance(env_mode, tuple):
+            ref_lo = librosa.envelope(y_sig, hop_length=8, kind="percentile", percentile=env_mode[0], **kw)
+            ref_hi = librosa.envelope(y_sig, hop_length=8, kind="percentile", percentile=env_mode[1], **kw)
+        else:
+            ref_env = np.abs(librosa.envelope(y_sig, hop_length=8, kind=env_mode, **kw))
+            ref_lo, ref_hi = -ref_env, ref_env
+
+        fig, ax = plt.subplots()
+        try:
+            ad = librosa.display.waveshow(
+                y_sig, sr=sr, max_points=max_points, envelope=env_mode, envelope_kw=env_kw, ax=ax
+            )
+            assert ad.envelope is not None
+            # Check left-edge, interior, and right-edge viewports at hop=8 (span=0.6s -> dim=600 -> hop=8)
+            for xlim in ([0.0, 0.6], [1.7, 2.3], [3.4, 4.005]):
+                ax.set_xlim(*xlim)
+                assert ad.current_hop == 8
+                verts = np.asarray(ad.envelope.get_paths()[0].vertices)
+                f0 = int(np.round(verts[:, 0].min() * sr)) // 8
+                f1 = int(np.round(verts[:, 0].max() * sr)) // 8 + 1
+                ref_times = (np.arange(f0, f1, dtype=np.int64) * 8) / float(sr)
+                _assert_waveshow_envelope_matches(ad, ref_times, ref_lo[f0:f1], ref_hi[f0:f1])
+        finally:
+            plt.close(fig)
+
+
+def test_waveshow_multires_panning_and_alignment(monkeypatch):
+    """Verify grid alignment, pan headroom no-op, boundary clamping, and cache reuse."""
+    sr = 1000
+    n = 40_000
+    max_points = 200  # h_max = 200, ladder = (2, 4, 8, 16, 32, 64, 128, 200)
+    rng = np.random.default_rng(11)
+    y_sig = rng.standard_normal(n).astype(np.float32)
+
+    fig, ax = plt.subplots()
+    try:
+        ad = librosa.display.waveshow(y_sig, sr=sr, max_points=max_points, offset=2.0, ax=ax)
+        assert isinstance(ad.envelope, mcoll.FillBetweenPolyCollection)
+
+        set_data_calls = 0
+        orig_set_data = ad.envelope.set_data
+
+        def _counting_set_data(*args: Any, **kwargs: Any) -> Any:
+            nonlocal set_data_calls
+            set_data_calls += 1
+            return orig_set_data(*args, **kwargs)
+
+        monkeypatch.setattr(ad.envelope, "set_data", _counting_set_data)
+
+        env_calls = 0
+        orig_env = librosa.core.envelope
+
+        def _counting_env(*args: Any, **kwargs: Any) -> Any:
+            nonlocal env_calls
+            env_calls += 1
+            return orig_env(*args, **kwargs)
+
+        monkeypatch.setattr(librosa.core, "envelope", _counting_env)
+
+        # Zoom to 2.0s window -> dim=2000 -> hop=16 (with float offset arithmetic 10.1..12.1)
+        ax.set_xlim(10.1, 12.1)
+        assert ad.current_hop == 16
+        assert set_data_calls == 1
+        assert env_calls == 2  # minmax calls envelope(min) + envelope(max)
+
+        # Verify grid alignment: every envelope x-coord satisfies (t - offset) * sr % hop == 0
+        verts = np.asarray(ad.envelope.get_paths()[0].vertices)
+        samples_pos = np.round((verts[:, 0] - 2.0) * sr).astype(np.int64)
+        assert np.all(samples_pos % 16 == 0)
+
+        # Small pan inside buffered 1.5*max_points window -> zero recompute, zero set_data
+        ax.set_xlim(10.2, 12.2)
+        assert ad.current_hop == 16
+        assert set_data_calls == 1
+        assert env_calls == 2
+
+        # Switch to a finer hop (hop=4), then back to hop=16 at same window -> cache hit (set_data, no compute)
+        ax.set_xlim(10.8, 11.4)
+        assert ad.current_hop == 4
+        assert set_data_calls == 2
+        assert env_calls == 4
+
+        ax.set_xlim(10.2, 12.2)
+        assert ad.current_hop == 16
+        assert set_data_calls == 3
+        assert env_calls == 4  # served from LRU cache!
+
+        # Pan far away at hop=16 -> cache miss triggers recompute, still grid-aligned
+        ax.set_xlim(30.0, 32.0)
+        assert ad.current_hop == 16
+        assert set_data_calls == 4
+        assert env_calls == 6
+        verts2 = np.asarray(ad.envelope.get_paths()[0].vertices)
+        samples_pos2 = np.round((verts2[:, 0] - 2.0) * sr).astype(np.int64)
+        assert np.all(samples_pos2 % 16 == 0)
+
+        # Pan past left boundary (offset=2.0): second pan further left is a no-op
+        ax.set_xlim(1.5, 3.5)
+        assert ad.current_hop == 16
+        calls_at_left = set_data_calls
+        ax.set_xlim(1.0, 3.0)
+        assert set_data_calls == calls_at_left
+
+        # Zoom back out to full signal -> permanent coarsest cache hit (set_data, no compute)
+        env_before_full = env_calls
+        ax.set_xlim(2.0, 42.0)
+        assert ad.current_hop == 200
+        assert env_calls == env_before_full
+    finally:
+        plt.close(fig)
+
+
+def test_waveshow_multires_features():
+    """Verify multi-resolution zooming with transpose, offset, where, invert, mask, and transforms."""
+    sr = 1000
+    n = 10_000
+    max_points = 200  # h_max = 50, ladder = (2, 4, 8, 16, 32, 50)
+    t = np.arange(n) / sr
+    y_sig = np.sin(2 * np.pi * 25 * t)
+
+    # 1. transpose=True, offset, invert=True (color preserved across set_data), and steps panning
+    fig, ax = plt.subplots()
+    try:
+        ad = librosa.display.waveshow(
+            y_sig, sr=sr, max_points=max_points, offset=3.0, transpose=True, invert=True, invert_color="#112233", ax=ax
+        )
+        assert ad.envelope is not None and ad.steps is not None
+        orig_fc = np.asarray(ad.envelope.get_facecolor()).copy()
+        ax.set_ylim(5.0, 6.0)  # dim=1000 -> hop=8
+        assert ad.current_hop == 8
+        assert np.allclose(ad.envelope.get_facecolor(), orig_fc)
+        # Zoom into transposed steps and pan to exercise transposed lazy steps slice update
+        ax.set_ylim(5.0, 5.1)
+        assert ad.current_hop == 1 and ad.steps.get_visible()
+        ax.set_ylim(7.0, 7.1)
+        steps_t = np.asarray(ad.steps.get_ydata())
+        assert steps_t[0] <= 7.0 and steps_t[-1] >= 7.1
+    finally:
+        plt.close(fig)
+
+    # 2. where modes ('pre', 'mid', 'post') with mask
+    mask = np.ones(n, dtype=bool)
+    mask[2000:4000] = False
+    for where_mode in ("pre", "mid", "post"):
+        fig, ax = plt.subplots()
+        try:
+            ad = librosa.display.waveshow(y_sig, sr=sr, max_points=max_points, where=where_mode, mask=mask, ax=ax)
+            assert ad.envelope is not None
+            ax.set_xlim(1.0, 5.0)  # spans masked gap [2.0, 4.0] at hop=32
+            assert ad.current_hop == 32
+            assert len(ad.envelope.get_paths()) == 2  # split around masked gap
+        finally:
+            plt.close(fig)
+
+    # 3. Custom Affine2D pre_transform and non-data transform (use_view_limits=False)
+    fig, ax = plt.subplots()
+    try:
+        pre = mtransforms.Affine2D().scale(2.0, 1.0).translate(1.0, 0.0)
+        ad = librosa.display.waveshow(y_sig, sr=sr, max_points=max_points, transform=pre + ax.transData, ax=ax)
+        ax.set_xlim(3.0, 5.0)  # signal time [1.0, 2.0] -> dim=1000 -> hop=8
+        assert ad.current_hop == 8
+    finally:
+        plt.close(fig)
+
+    fig, ax = plt.subplots()
+    try:
+        ad_axes = librosa.display.waveshow(y_sig, sr=sr, max_points=max_points, transform=ax.transAxes, ax=ax)
+        ax.set_xlim(0.2, 0.4)
+        assert ad_axes.current_hop == 50  # stays on full-signal coarsest hop when use_view_limits=False
+    finally:
+        plt.close(fig)
+
+
+def test_waveshow_lazy_times_and_legacy_fallback():
+    """Verify lazy times allocation in waveshow and backward compatibility for direct AdaptiveWaveplot."""
+    sr = 1000
+    n = 5000
+    max_points = 200
+    y_sig = np.sin(2 * np.pi * 10 * np.arange(n) / sr)
+
+    fig, ax = plt.subplots()
+    try:
+        ad = librosa.display.waveshow(y_sig, sr=sr, max_points=max_points, offset=1.5, ax=ax)
+        assert ad._times is None
+
+        # Zoom across envelope levels, into steps, pan steps, and zoom back out without materializing _times
+        ax.set_xlim(2.0, 3.0)
+        assert ad._times is None
+        ax.set_xlim(2.0, 2.1)
+        assert ad._times is None
+        ax.set_xlim(4.0, 4.1)
+        assert ad._times is None
+        ax.set_xlim(1.5, 6.5)
+        assert ad._times is None
+
+        # Explicit access to adaptor.times materializes exact timestamps and caches them
+        times = ad.times
+        assert ad._times is times
+        assert ad.times is times
+        expected = 1.5 + np.arange(n, dtype=np.float64) / float(sr)
+        assert np.array_equal(times, expected)
+
+        # Even after materializing times, uniform updates still work smoothly
+        ax.set_xlim(3.0, 3.1)
+        assert ad.current_hop == 1
+    finally:
+        plt.close(fig)
+
+    # Direct AdaptiveWaveplot with envelope_mode but without precomputed coarsest_envelope caches it lazily
+    fig, ax = plt.subplots()
+    try:
+        (line,) = ax.step(np.arange(max_points) / sr, y_sig[:max_points])
+        env_poly = ax.fill_between([0.0, 5.0], [-1.0, -1.0], [1.0, 1.0], step="post")
+        ad_lazy_coarse = librosa.display.AdaptiveWaveplot(
+            None, y_sig, line, env_poly, sr=sr, max_samples=max_points, envelope_mode="minmax"
+        )
+        ad_lazy_coarse.connect(ax)
+        ax.set_xlim(0.0, 5.0)
+        assert ad_lazy_coarse.current_hop == 25
+    finally:
+        plt.close(fig)
+
+    # Legacy direct AdaptiveWaveplot with explicit times and plain PolyCollection (no set_data)
+    for transpose in (False, True):
+        fig, ax = plt.subplots()
+        try:
+            times_arr = np.arange(n, dtype=np.float64) / float(sr)
+            (line,) = ax.step(
+                y_sig[:max_points] if transpose else times_arr[:max_points],
+                times_arr[:max_points] if transpose else y_sig[:max_points],
+            )
+            plain_poly = mcoll.PolyCollection([])
+            ax.add_collection(plain_poly)
+            ad_legacy = librosa.display.AdaptiveWaveplot(
+                times_arr, y_sig, line, plain_poly, sr=sr, max_samples=max_points, transpose=transpose
+            )
+            assert ad_legacy.current_hop is None
+            ad_legacy.connect(ax, signal="ylim_changed" if transpose else "xlim_changed")
+            if transpose:
+                ax.set_ylim(2.0, 2.1)
+                ax.set_ylim(2.01, 2.09)  # pan within already-rendered steps window
+            else:
+                ax.set_xlim(2.0, 2.1)
+                ax.set_xlim(2.01, 2.09)  # pan within already-rendered steps window
+            assert ad_legacy.current_hop == 1
+            assert line.get_visible() and not plain_poly.get_visible()
+
+            if transpose:
+                ax.set_ylim(0.0, 5.0)
+            else:
+                ax.set_xlim(0.0, 5.0)
+            assert ad_legacy.current_hop is None
+            assert plain_poly.get_visible() and not line.get_visible()
+        finally:
+            plt.close(fig)
+
+    # Empty explicit times array hits early-return guard cleanly
+    fig, ax = plt.subplots()
+    try:
+        (line,) = ax.step([], [])
+        plain_poly = mcoll.PolyCollection([])
+        ax.add_collection(plain_poly)
+        ad_empty = librosa.display.AdaptiveWaveplot(np.array([]), np.array([0.0]), line, plain_poly)
+        ad_empty.update(ax)
+    finally:
+        plt.close(fig)

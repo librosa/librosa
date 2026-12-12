@@ -16,7 +16,8 @@ from __future__ import annotations
 import functools
 import operator
 import weakref
-from typing import TYPE_CHECKING, cast
+from collections import OrderedDict
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 # Third-party imports for plotting and numerical operations
 import matplotlib.axes as mplaxes
@@ -64,23 +65,49 @@ from .formatting import (
 )
 
 
+class _EnvelopeSlice(NamedTuple):
+    """Cached envelope slice for a specific hop level and frame range."""
+
+    f_start: int
+    f_end: int
+    times: np.ndarray
+    y_bottom: np.ndarray
+    y_top: np.ndarray
+    mask: np.ndarray | None
+
+
+_MAX_ENVELOPE_CACHE_LEVELS = 8
+
+
+def _select_hop_level(dim: float, max_samples: int, max_hop: int) -> int:
+    """Select the smallest power-of-2 hop (>= 2, capped at ``max_hop``) keeping viewport <= ``max_samples`` frames."""
+    # Tiny relative tolerance prevents floating-point rounding from flapping levels while panning
+    needed = max(2, int(np.ceil(dim / (max_samples * (1.0 + 1e-9)))))
+    if needed >= max_hop:
+        return max_hop
+    return min(max_hop, 1 << (needed - 1).bit_length())
+
+
 class AdaptiveWaveplot:
     """A helper class for managing adaptive wave visualizations.
 
-    This object is used to dynamically switch between sample-based and envelope-based
-    visualizations of waveforms.
+    This object is used to dynamically switch between sample-based and multi-resolution
+    envelope-based visualizations of waveforms.
     When the display is zoomed in such that no more than `max_samples` would be
     visible, the sample-based display is used.
     When displaying the raw samples would require more than `max_samples`, an
-    envelope-based plot is used instead.
+    envelope-based plot is used instead, dynamically adapting its temporal resolution
+    across a power-of-two hierarchy of hop lengths so the visible viewport remains
+    within a factor of two of `max_samples` frames.
 
     You should never need to instantiate this object directly, as it is constructed
     automatically by `waveshow`.
 
     Parameters
     ----------
-    times : np.ndarray
-        An array containing the time index (in seconds) for each sample.
+    times : np.ndarray or None
+        An array containing the time index (in seconds) for each sample, or ``None``
+        to derive uniform sample timestamps lazily from ``offset`` and ``sr``.
 
     y : np.ndarray
         An array containing the (monophonic) wave samples.
@@ -97,7 +124,8 @@ class AdaptiveWaveplot:
         The sampling rate of the audio
 
     max_samples : int > 0
-        The maximum number of samples to use for sample-based display.
+        The maximum number of samples to use for sample-based display and the
+        per-viewport frame budget for multi-resolution envelope display.
 
     transpose : bool
         If `True`, display the wave vertically instead of horizontally.
@@ -115,12 +143,28 @@ class AdaptiveWaveplot:
         display. Set to ``False`` when the artist transform does not compose with
         ``axes.transData``.
 
+    offset : float
+        Start time offset (in seconds) used when ``times`` is ``None``.
+
+    envelope_mode : str or tuple of (float, float) or None
+        Envelope specification forwarded to `_compute_envelope` when dynamically
+        refining envelope resolution. If ``None``, multi-resolution envelope
+        refinement is disabled.
+
+    envelope_kw : dict or None
+        Optional keyword arguments forwarded to `librosa.envelope`.
+
+    mask : np.ndarray or None
+        Optional full-rate 1D boolean mask matching ``y`` used to mask envelope regions.
+
+    coarsest_envelope : _EnvelopeSlice or None
+        Precomputed coarsest-level envelope covering the full signal.
+
     See Also
     --------
     waveshow
     """
 
-    times: np.ndarray
     samples: np.ndarray
     sr: float
     max_samples: int
@@ -129,10 +173,11 @@ class AdaptiveWaveplot:
     label_proxy_: _WaveplotDecoy
     pre_transform: mtransforms.Transform
     use_view_limits: bool
+    offset: float
 
     def __init__(
         self,
-        times: np.ndarray,
+        times: np.ndarray | None,
         y: np.ndarray,
         steps: Line2D,
         envelope: PolyCollection,
@@ -142,8 +187,15 @@ class AdaptiveWaveplot:
         label: str | None = None,
         pre_transform: mtransforms.Transform | None = None,
         use_view_limits: bool = True,
+        *,
+        offset: float = 0.0,
+        envelope_mode: _EnvelopeKind | tuple[float, float] | None = None,
+        envelope_kw: dict[str, Any] | None = None,
+        mask: np.ndarray | None = None,
+        coarsest_envelope: _EnvelopeSlice | None = None,
     ):
-        self.times = times
+        self._times: np.ndarray | None = times
+        self._uniform_times = times is None
         self.samples = y
         self._steps_ref = weakref.ref(steps)
         self._envelope_ref = weakref.ref(envelope)
@@ -154,6 +206,23 @@ class AdaptiveWaveplot:
         self._ax_ref: weakref.ref[mplaxes.Axes] | None = None
         self.pre_transform = mtransforms.IdentityTransform() if pre_transform is None else pre_transform
         self.use_view_limits = use_view_limits
+        self.offset = float(offset)
+
+        # Track currently rendered sample window for O(1) bounds checks when times is lazy
+        self._steps_start = 0
+        self._steps_end = min(len(y), max_samples)
+
+        # Multi-resolution envelope state
+        self._envelope_mode = envelope_mode
+        self._envelope_kw = None if envelope_kw is None else dict(envelope_kw)
+        self._mask: np.ndarray | None = None if mask is None else np.asarray(mask, dtype=bool)
+        self._coarsest_hop = max(1, (len(y) + max_samples - 1) // max_samples)
+        self._coarsest_envelope = coarsest_envelope
+        self._current_env_hop: int | None = None if coarsest_envelope is None else self._coarsest_hop
+        self._active_hop: int | None = self._current_env_hop
+        self._env_frame_start = 0 if coarsest_envelope is None else coarsest_envelope.f_start
+        self._env_frame_end = 0 if coarsest_envelope is None else coarsest_envelope.f_end
+        self._envelope_cache: OrderedDict[int, _EnvelopeSlice] = OrderedDict()
 
         # This creates an invisible proxy artist to contain the label
         self.label_proxy_ = _WaveplotDecoy(self)
@@ -161,6 +230,37 @@ class AdaptiveWaveplot:
 
         if label is not None:
             self.label_proxy_.set_label(label)
+
+    @property
+    def times(self) -> np.ndarray:
+        """An array containing the time index (in seconds) for each sample.
+
+        Materialized lazily when constructed via `waveshow` to avoid allocating
+        an ``O(N)`` timestamp array for long signals.
+
+        Returns
+        -------
+        np.ndarray
+            Sample timestamps in seconds.
+        """
+        if self._times is None:
+            self._times = self.offset + core.times_like(self.samples, sr=self.sr, hop_length=1)
+        return self._times
+
+    @property
+    def current_hop(self) -> int | None:
+        """The active temporal resolution in samples per frame, or ``None`` if untracked.
+
+        Returns ``1`` when displaying raw samples (step plot) and the active envelope
+        hop length when displaying an amplitude envelope.
+
+        Returns
+        -------
+        int or None
+            Active hop length in samples, or ``None`` for legacy construction without
+            hop tracking.
+        """
+        return self._active_hop
 
     # Preserve the old attribute API by exposing properties with same names
     @property
@@ -254,6 +354,73 @@ class AdaptiveWaveplot:
             if self.label_proxy_.axes is not None:
                 self.label_proxy_.remove()
             self._ax_ref = None
+            self._envelope_cache.clear()
+
+    def _update_envelope(
+        self,
+        envelope: mcollections.FillBetweenPolyCollection,
+        envelope_mode: _EnvelopeKind | tuple[float, float],
+        t_start: float,
+        t_end: float,
+        dim: float,
+    ) -> None:
+        """Update the envelope artist to match the target hop level and visible viewport."""
+        n_samples = len(self.samples)
+        hop = _select_hop_level(dim, self.max_samples, self._coarsest_hop)
+        n_frames = (n_samples + hop - 1) // hop
+
+        vis_start = max(0, min(n_frames - 1, int(np.floor((t_start - self.offset) * self.sr / hop))))
+        vis_end = max(vis_start + 1, min(n_frames, int(np.ceil((t_end - self.offset) * self.sr / hop)) + 1))
+
+        self._active_hop = hop
+
+        # Fast no-op when the active artist already covers the visible frames at this hop
+        if self._current_env_hop == hop and self._env_frame_start <= vis_start and vis_end <= self._env_frame_end:
+            return
+
+        slc: _EnvelopeSlice | None = None
+        if hop == self._coarsest_hop and self._coarsest_envelope is not None:
+            slc = self._coarsest_envelope
+        elif hop in self._envelope_cache:
+            cached = self._envelope_cache[hop]
+            if cached.f_start <= vis_start and vis_end <= cached.f_end:
+                self._envelope_cache.move_to_end(hop)
+                slc = cached
+
+        if slc is None:
+            # Buffer ~1.5x max_samples frames centered on the viewport for smooth panning
+            buf_frames = min(n_frames, max(vis_end - vis_start, self.max_samples + self.max_samples // 2))
+            mid_frame = (vis_start + vis_end) // 2
+            f_start = max(0, min(mid_frame - buf_frames // 2, n_frames - buf_frames))
+            f_end = f_start + buf_frames
+
+            y_bottom, y_top = _compute_envelope_window(
+                self.samples,
+                f_start,
+                f_end,
+                hop,
+                envelope=envelope_mode,
+                envelope_kw=self._envelope_kw,
+            )
+            env_times = self.offset + np.asarray(
+                core.frames_to_time(np.arange(f_start, f_end), sr=self.sr, hop_length=hop),
+                dtype=np.float64,
+            )
+            mask_slice = None if self._mask is None else self._mask[f_start * hop : min(n_samples, f_end * hop) : hop]
+            slc = _EnvelopeSlice(f_start, f_end, env_times, y_bottom, y_top, mask_slice)
+
+            if hop == self._coarsest_hop:
+                self._coarsest_envelope = slc
+            else:
+                self._envelope_cache[hop] = slc
+                self._envelope_cache.move_to_end(hop)
+                while len(self._envelope_cache) > _MAX_ENVELOPE_CACHE_LEVELS:
+                    self._envelope_cache.popitem(last=False)
+
+        envelope.set_data(slc.times, slc.y_bottom, slc.y_top, where=cast("Sequence[bool] | None", slc.mask))
+        self._current_env_hop = hop
+        self._env_frame_start = slc.f_start
+        self._env_frame_end = slc.f_end
 
     def update(self, ax: mplaxes.Axes) -> None:
         """Update the matplotlib display according to the current viewport limits.
@@ -268,15 +435,18 @@ class AdaptiveWaveplot:
         # Deref artists and bail if they've been garbage collected
         steps = self.steps
         envelope = self.envelope
-        if steps is None or envelope is None or len(self.times) == 0:
+        n_samples = len(self.samples)
+        if steps is None or envelope is None or n_samples == 0:
             return
-
-        if self.transpose:
-            xdata, ydata = self.samples, self.times
-            data = np.asarray(steps.get_ydata())
+        explicit_times = None if self._uniform_times else self._times
+        if explicit_times is not None:
+            if len(explicit_times) == 0:
+                return
+            t_first = float(explicit_times[0])
+            t_last = float(explicit_times[-1])
         else:
-            xdata, ydata = self.times, self.samples
-            data = np.asarray(steps.get_xdata())
+            t_first = self.offset
+            t_last = self.offset + float(core.samples_to_time(n_samples - 1, sr=self.sr))
 
         inv: mtransforms.Transform | None = None
         if self.use_view_limits and self.pre_transform.has_inverse:
@@ -286,7 +456,7 @@ class AdaptiveWaveplot:
                 inv = None
 
         if inv is None:
-            t_start, t_end = float(self.times[0]), float(self.times[-1])
+            t_start, t_end = t_first, t_last
         else:
             xlim = ax.get_xlim()
             ylim = ax.get_ylim()
@@ -308,10 +478,10 @@ class AdaptiveWaveplot:
                 not np.isfinite(t_start)
                 or not np.isfinite(t_end)
                 or t_start >= t_end
-                or t_end < self.times[0]
-                or t_start > self.times[-1]
+                or t_end < t_first
+                or t_start > t_last
             ):
-                t_start, t_end = float(self.times[0]), float(self.times[-1])
+                t_start, t_end = t_first, t_last
 
         dim = (t_end - t_start) * self.sr
 
@@ -320,22 +490,54 @@ class AdaptiveWaveplot:
         if dim <= self.max_samples:
             envelope.set_visible(False)
             steps.set_visible(True)
+            self._active_hop = 1
 
-            # Check if viewport expands beyond currently rendered steps
-            if len(data) == 0 or t_start <= data[0] or t_end >= data[-1]:
-                # Viewport expands beyond current data in steps; update
-                # we want to cover a window of self.max_samples centered on the current viewport
-                midpoint_time = (t_start + t_end) / 2
-                idx_start = int(np.searchsorted(self.times, midpoint_time - 0.5 * self.max_samples / self.sr))
-                idx_start = max(0, min(idx_start, max(0, len(self.times) - self.max_samples)))
-                steps.set_data(
-                    xdata[idx_start : idx_start + self.max_samples],
-                    ydata[idx_start : idx_start + self.max_samples],
-                )
+            if explicit_times is None:
+                vis_s0 = max(0, min(n_samples - 1, int(np.floor((t_start - self.offset) * self.sr))))
+                vis_s1 = max(vis_s0 + 1, min(n_samples, int(np.ceil((t_end - self.offset) * self.sr)) + 1))
+                if not (self._steps_start <= vis_s0 and vis_s1 <= self._steps_end):
+                    midpoint_time = (t_start + t_end) / 2
+                    idx_start = int(np.ceil((midpoint_time - self.offset) * self.sr - 0.5 * self.max_samples))
+                    idx_start = max(0, min(idx_start, max(0, n_samples - self.max_samples)))
+                    idx_end = min(n_samples, idx_start + self.max_samples)
+                    t_slice = self.offset + np.asarray(
+                        core.samples_to_time(np.arange(idx_start, idx_end), sr=self.sr),
+                        dtype=np.float64,
+                    )
+                    y_slice = self.samples[idx_start:idx_end]
+                    if self.transpose:
+                        steps.set_data(y_slice, t_slice)
+                    else:
+                        steps.set_data(t_slice, y_slice)
+                    self._steps_start = idx_start
+                    self._steps_end = idx_end
+            else:
+                if self.transpose:
+                    xdata, ydata = self.samples, explicit_times
+                    data = np.asarray(steps.get_ydata())
+                else:
+                    xdata, ydata = explicit_times, self.samples
+                    data = np.asarray(steps.get_xdata())
+
+                # Check if viewport expands beyond currently rendered steps
+                if len(data) == 0 or t_start <= data[0] or t_end >= data[-1]:
+                    # Viewport expands beyond current data in steps; update
+                    # we want to cover a window of self.max_samples centered on the current viewport
+                    midpoint_time = (t_start + t_end) / 2
+                    idx_start = int(np.searchsorted(explicit_times, midpoint_time - 0.5 * self.max_samples / self.sr))
+                    idx_start = max(0, min(idx_start, max(0, len(explicit_times) - self.max_samples)))
+                    steps.set_data(
+                        xdata[idx_start : idx_start + self.max_samples],
+                        ydata[idx_start : idx_start + self.max_samples],
+                    )
         else:
             # Otherwise, use the envelope plot
             envelope.set_visible(True)
             steps.set_visible(False)
+            if self._envelope_mode is not None and isinstance(envelope, mcollections.FillBetweenPolyCollection):
+                self._update_envelope(envelope, self._envelope_mode, t_start, t_end, dim)
+            else:
+                self._active_hop = self._current_env_hop
 
         ax.figure.canvas.draw_idle()
 
@@ -483,6 +685,65 @@ def _compute_envelope(
     )
 
 
+def _compute_envelope_window(
+    y: np.ndarray,
+    f_start: int,
+    f_end: int,
+    hop_length: int,
+    *,
+    envelope: _EnvelopeKind | tuple[float, float] = "minmax",
+    envelope_kw: dict[str, Any] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute envelope frames ``[f_start, f_end)`` at ``hop_length`` with exact boundary matching."""
+    n = len(y)
+    kw = {} if envelope_kw is None else envelope_kw
+    frame_length = int(kw.get("frame_length", hop_length))
+    center = bool(kw.get("center", False))
+    mode = kw.get("mode", "reflect")
+
+    if center:
+        left_reach = frame_length // 2
+        right_reach = (frame_length - 1) // 2
+    else:
+        left_reach = 0
+        right_reach = frame_length - 1
+
+    s_first = f_start * hop_length
+    s_last = (f_end - 1) * hop_length
+    halo_left_frames = (left_reach + hop_length - 1) // hop_length
+    f_pad_start = max(0, f_start - halo_left_frames)
+    slice_end = min(n, s_last + right_reach + 1)
+
+    if slice_end == n and mode in ("reflect", "mirror") and right_reach > 0:
+        min_start_for_reflect = max(0, n - right_reach - 1)
+        f_pad_start = min(f_pad_start, min_start_for_reflect // hop_length)
+
+    slice_start = f_pad_start * hop_length
+
+    if slice_start == 0 and mode in ("reflect", "mirror") and left_reach > 0:
+        slice_end = max(slice_end, min(n, left_reach + 1))
+
+    touches_wrap = mode == "wrap" and ((s_first - left_reach < 0) or (s_last + right_reach >= n))
+    if touches_wrap and (slice_start > 0 or slice_end < n):
+        y_bottom, y_top = _compute_envelope(
+            y,
+            hop_length,
+            envelope=envelope,
+            envelope_kw=envelope_kw,
+        )
+        return y_bottom[f_start:f_end], y_top[f_start:f_end]
+
+    y_bottom, y_top = _compute_envelope(
+        y[slice_start:slice_end],
+        hop_length,
+        envelope=envelope,
+        envelope_kw=envelope_kw,
+    )
+    offset_f = f_start - f_pad_start
+    count = f_end - f_start
+    return y_bottom[offset_f : offset_f + count], y_top[offset_f : offset_f + count]
+
+
 def _extract_pre_transform(
     transform: mtransforms.Transform | None,
     axes: mplaxes.Axes,
@@ -573,8 +834,11 @@ def waveshow(
     depending on the time extent of the plot's viewport.
 
     More specifically, when the plot spans a time interval of less than ``max_points /
-    sr`` (by default, 1/2 second), the samples-based view is used, and otherwise a
-    downsampled amplitude envelope is used.
+    sr`` (by default, 1/2 second), the samples-based view is used.  Otherwise, a
+    downsampled amplitude envelope is used whose hop length adapts dynamically across
+    a power-of-two resolution hierarchy so that zoomed viewports retain high temporal
+    detail (between ``max_points / 2`` and ``max_points`` visible frames) even for very
+    long signals.
     This is done to limit the complexity of the visual elements to guarantee an
     efficient, visually interpretable plot.
 
@@ -599,8 +863,10 @@ def waveshow(
 
         If drawing raw samples would exceed `max_points`, then a downsampled
         amplitude envelope computed via `librosa.envelope` is visualized instead.
-        The hop length is chosen so that the resulting plot cannot produce more
-        than `max_points` frames.
+        At the full-signal scale, the hop length is chosen so that the envelope
+        produces at most `max_points` frames; zooming in dynamically refines the
+        envelope through finer power-of-two hop lengths to keep the visible
+        viewport near `max_points` frames.
 
     envelope : {'minmax', 'max_abs', 'max', 'min', 'median', 'percentile'} or tuple of (float, float)
         Envelope calculation mode passed to `librosa.envelope`:
@@ -851,11 +1117,12 @@ def waveshow(
     has_custom_artist_transform = artist_transform is not None and artist_transform is not axes.transData
     has_custom_data_transform = pre_transform is None or not isinstance(pre_transform, mtransforms.IdentityTransform)
 
-    times = offset + core.times_like(y, sr=sr, hop_length=1)
-    env_times = times[::hop_length]
+    n_init_steps = min(len(y), max_points)
+    step_times = offset + core.times_like(n_init_steps, sr=sr, hop_length=1)
+    env_times = offset + core.times_like(y_top, sr=sr, hop_length=hop_length)
 
     # Only plot up to max_points worth of data here
-    xdata, ydata = times[:max_points], y[:max_points]
+    xdata, ydata = step_times, y[:n_init_steps]
     dec_axis: matplotlib.axis.Axis
     if transpose:
         ydata, xdata = xdata, ydata
@@ -867,8 +1134,11 @@ def waveshow(
         signal = "xlim_changed"
         dec_axis = axes.xaxis
 
+    full_mask: np.ndarray | None = None
+    env_mask: np.ndarray | None = None
     if mask is not None:
-        mask = cast("Sequence[bool]", np.asarray(mask, dtype=bool)[: len(y) : hop_length])
+        full_mask = np.asarray(mask, dtype=bool)
+        env_mask = full_mask[: len(y) : hop_length]
 
     (steps,) = axes.step(xdata, ydata, marker=marker, where=where, **kwargs)
 
@@ -881,11 +1151,12 @@ def waveshow(
         y_bottom,
         y_top,
         step=where,
-        where=mask,
+        where=cast("Sequence[bool] | None", env_mask),
         **kwargs,
     )
+    coarsest = _EnvelopeSlice(0, len(y_top), env_times, y_bottom, y_top, env_mask)
     adaptor = AdaptiveWaveplot(
-        times,
+        None,
         y,
         steps,
         env_poly,
@@ -895,6 +1166,11 @@ def waveshow(
         label=label,
         pre_transform=pre_transform,
         use_view_limits=pre_transform is not None,
+        offset=offset,
+        envelope_mode=envelope,
+        envelope_kw=envelope_kw,
+        mask=full_mask,
+        coarsest_envelope=coarsest,
     )
 
     if has_custom_artist_transform and pre_transform is not None:
@@ -905,9 +1181,8 @@ def waveshow(
             env_pts_bottom = env_pts_bottom[:, ::-1]
 
         all_pts = np.vstack([env_pts_top, env_pts_bottom])
-        if mask is not None:
-            mask_arr = np.asarray(mask, dtype=bool)
-            mask_both = np.concatenate([mask_arr, mask_arr])
+        if env_mask is not None:
+            mask_both = np.concatenate([env_mask, env_mask])
             if np.any(mask_both):
                 all_pts = all_pts[mask_both]
 
