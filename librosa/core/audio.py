@@ -1485,39 +1485,29 @@ def envelope[FloatT: np.floating](
             and mode in ("reflect", "constant", "nearest", "mirror")
             and y.shape[axis] >= 2 * hop_length
         ):
-            y_moved = np.moveaxis(y, axis, -1)
-            n = y_moved.shape[-1]
-            n_full = n // hop_length
-            rem = n % hop_length
-            y_full = y_moved[..., : n_full * hop_length]
-            if y_full.flags.c_contiguous:
-                blocks = y_full.reshape(*y_moved.shape[:-1], n_full, hop_length)
-                red_axis = -1
-            else:
-                blocks = util.frame(y_full, frame_length=hop_length, hop_length=hop_length, axis=-1)
-                red_axis = -2
-
+            y_moved = np.moveaxis(y, axis, 0)
+            blocks = util.frame(y_moved, frame_length=hop_length, hop_length=hop_length, axis=0)
             if kind == "min":
-                env_full = blocks.min(axis=red_axis)
+                env_full = blocks.min(axis=1)
             elif kind == "max":
-                env_full = blocks.max(axis=red_axis)
+                env_full = blocks.max(axis=1)
             else:
-                env_full = np.maximum(np.abs(blocks.min(axis=red_axis)), np.abs(blocks.max(axis=red_axis)))
+                env_full = np.maximum(np.abs(blocks.min(axis=1)), np.abs(blocks.max(axis=1)))
 
-            if rem == 0:
-                return np.moveaxis(env_full, -1, axis)
+            if y_moved.shape[0] % hop_length == 0:
+                return np.moveaxis(env_full, 0, axis)
 
-            tail = y_moved[..., (n_full - 1) * hop_length :]
+            tail = y_moved[(blocks.shape[0] - 1) * hop_length :]
             target_tail = np.abs(tail) if kind == "max_abs" else tail
             tail_filtered = filter_fn(
                 target_tail,
                 size=frame_length,
                 mode=mode,
                 origin=origin_val,
-                axis=-1,
+                axis=0,
             )
-            tail_last = tail_filtered[..., hop_length : hop_length + 1]
-            return np.moveaxis(np.concatenate([env_full, tail_last], axis=-1), -1, axis)
+            tail_last = tail_filtered[hop_length : hop_length + 1]
+            return np.moveaxis(np.concatenate([env_full, tail_last], axis=0), 0, axis)
 
         target_y = np.abs(y) if kind == "max_abs" else y
         env = filter_fn(
