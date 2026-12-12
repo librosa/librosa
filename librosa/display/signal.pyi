@@ -56,7 +56,6 @@ class AdaptiveWaveplot:
         envelope_mode: _EnvelopeKind | tuple[float, float] | None = None,
         envelope_kw: dict[str, Any] | None = None,
         mask: np.ndarray | None = None,
-        initial_hop: int | None = None,
         coarsest_envelope: _EnvelopeSlice | None = None,
     ) -> None: ...
     @property

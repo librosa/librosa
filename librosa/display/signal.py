@@ -79,27 +79,13 @@ class _EnvelopeSlice(NamedTuple):
 _MAX_ENVELOPE_CACHE_LEVELS = 8
 
 
-def _build_hop_levels(n_samples: int, max_points: int) -> tuple[int, ...]:
-    """Construct an ascending power-of-2 hop ladder capped at ``ceil(n_samples / max_points)``."""
-    h_max = max(1, (n_samples + max_points - 1) // max_points)
-    if h_max == 1:
-        return (1,)
-    levels: list[int] = []
-    h = 2
-    while h < h_max:
-        levels.append(h)
-        h *= 2
-    levels.append(h_max)
-    return tuple(levels)
-
-
-def _select_hop_level(dim: float, max_samples: int, hop_levels: tuple[int, ...]) -> int:
-    """Select the smallest hop in ``hop_levels`` keeping the viewport within ``max_samples`` frames."""
+def _select_hop_level(dim: float, max_samples: int, max_hop: int) -> int:
+    """Select the smallest power-of-2 hop (>= 2, capped at ``max_hop``) keeping viewport <= ``max_samples`` frames."""
     # Tiny relative tolerance prevents floating-point rounding from flapping levels while panning
-    for h in hop_levels:
-        if dim <= max_samples * h * (1.0 + 1e-9):
-            return h
-    return hop_levels[-1]
+    needed = max(2, int(np.ceil(dim / (max_samples * (1.0 + 1e-9)))))
+    if needed >= max_hop:
+        return max_hop
+    return min(max_hop, 1 << (needed - 1).bit_length())
 
 
 class AdaptiveWaveplot:
@@ -171,9 +157,6 @@ class AdaptiveWaveplot:
     mask : np.ndarray or None
         Optional full-rate 1D boolean mask matching ``y`` used to mask envelope regions.
 
-    initial_hop : int or None
-        Hop length (in samples) of the initial envelope artist.
-
     coarsest_envelope : _EnvelopeSlice or None
         Precomputed coarsest-level envelope covering the full signal.
 
@@ -209,7 +192,6 @@ class AdaptiveWaveplot:
         envelope_mode: _EnvelopeKind | tuple[float, float] | None = None,
         envelope_kw: dict[str, Any] | None = None,
         mask: np.ndarray | None = None,
-        initial_hop: int | None = None,
         coarsest_envelope: _EnvelopeSlice | None = None,
     ):
         self._times: np.ndarray | None = times
@@ -234,11 +216,10 @@ class AdaptiveWaveplot:
         self._envelope_mode = envelope_mode
         self._envelope_kw = None if envelope_kw is None else dict(envelope_kw)
         self._mask: np.ndarray | None = None if mask is None else np.asarray(mask, dtype=bool)
-        self._hop_levels = _build_hop_levels(len(y), max_samples)
-        self._coarsest_hop = self._hop_levels[-1]
+        self._coarsest_hop = max(1, (len(y) + max_samples - 1) // max_samples)
         self._coarsest_envelope = coarsest_envelope
-        self._current_env_hop: int | None = initial_hop
-        self._active_hop: int | None = initial_hop
+        self._current_env_hop: int | None = None if coarsest_envelope is None else self._coarsest_hop
+        self._active_hop: int | None = self._current_env_hop
         self._env_frame_start = 0 if coarsest_envelope is None else coarsest_envelope.f_start
         self._env_frame_end = 0 if coarsest_envelope is None else coarsest_envelope.f_end
         self._envelope_cache: OrderedDict[int, _EnvelopeSlice] = OrderedDict()
@@ -263,7 +244,7 @@ class AdaptiveWaveplot:
             Sample timestamps in seconds.
         """
         if self._times is None:
-            self._times = self.offset + np.arange(len(self.samples), dtype=np.float64) / float(self.sr)
+            self._times = self.offset + core.times_like(self.samples, sr=self.sr, hop_length=1)
         return self._times
 
     @property
@@ -385,7 +366,7 @@ class AdaptiveWaveplot:
     ) -> None:
         """Update the envelope artist to match the target hop level and visible viewport."""
         n_samples = len(self.samples)
-        hop = _select_hop_level(dim, self.max_samples, self._hop_levels)
+        hop = _select_hop_level(dim, self.max_samples, self._coarsest_hop)
         n_frames = (n_samples + hop - 1) // hop
 
         vis_start = max(0, min(n_frames - 1, int(np.floor((t_start - self.offset) * self.sr / hop))))
@@ -421,7 +402,10 @@ class AdaptiveWaveplot:
                 envelope=envelope_mode,
                 envelope_kw=self._envelope_kw,
             )
-            env_times = self.offset + (np.arange(f_start, f_end, dtype=np.int64) * hop) / float(self.sr)
+            env_times = self.offset + np.asarray(
+                core.frames_to_time(np.arange(f_start, f_end), sr=self.sr, hop_length=hop),
+                dtype=np.float64,
+            )
             mask_slice = None if self._mask is None else self._mask[f_start * hop : min(n_samples, f_end * hop) : hop]
             slc = _EnvelopeSlice(f_start, f_end, env_times, y_bottom, y_top, mask_slice)
 
@@ -462,7 +446,7 @@ class AdaptiveWaveplot:
             t_last = float(explicit_times[-1])
         else:
             t_first = self.offset
-            t_last = self.offset + (n_samples - 1) / float(self.sr)
+            t_last = self.offset + float(core.samples_to_time(n_samples - 1, sr=self.sr))
 
         inv: mtransforms.Transform | None = None
         if self.use_view_limits and self.pre_transform.has_inverse:
@@ -516,7 +500,10 @@ class AdaptiveWaveplot:
                     idx_start = int(np.ceil((midpoint_time - self.offset) * self.sr - 0.5 * self.max_samples))
                     idx_start = max(0, min(idx_start, max(0, n_samples - self.max_samples)))
                     idx_end = min(n_samples, idx_start + self.max_samples)
-                    t_slice = self.offset + np.arange(idx_start, idx_end, dtype=np.float64) / float(self.sr)
+                    t_slice = self.offset + np.asarray(
+                        core.samples_to_time(np.arange(idx_start, idx_end), sr=self.sr),
+                        dtype=np.float64,
+                    )
                     y_slice = self.samples[idx_start:idx_end]
                     if self.transpose:
                         steps.set_data(y_slice, t_slice)
@@ -1131,8 +1118,8 @@ def waveshow(
     has_custom_data_transform = pre_transform is None or not isinstance(pre_transform, mtransforms.IdentityTransform)
 
     n_init_steps = min(len(y), max_points)
-    step_times = offset + np.arange(n_init_steps, dtype=np.float64) / float(sr)
-    env_times = offset + (np.arange(len(y_top), dtype=np.int64) * hop_length) / float(sr)
+    step_times = offset + core.times_like(n_init_steps, sr=sr, hop_length=1)
+    env_times = offset + core.times_like(y_top, sr=sr, hop_length=hop_length)
 
     # Only plot up to max_points worth of data here
     xdata, ydata = step_times, y[:n_init_steps]
@@ -1183,7 +1170,6 @@ def waveshow(
         envelope_mode=envelope,
         envelope_kw=envelope_kw,
         mask=full_mask,
-        initial_hop=hop_length,
         coarsest_envelope=coarsest,
     )
 
