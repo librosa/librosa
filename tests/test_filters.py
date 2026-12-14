@@ -1412,8 +1412,10 @@ def test_get_window_asymmetric_edge_validation():
         librosa.filters.get_window(("gamma", 4.0, 15.0), 16, fftbins=1)  # type: ignore[call-overload]
 
     # Malformed tuple with non-string array first element falls through cleanly to SciPy
-    with pytest.raises(ValueError, match="not a str"):
+    # (SciPy 1.15 raises TypeError on unhashable ndarray; SciPy >=1.16 raises ValueError)
+    with pytest.raises((ValueError, TypeError)) as exc_info:
         librosa.filters.get_window((np.array([1, 2]), 0.5), 16)
+    assert "ambiguous" not in str(exc_info.value)
 
     # _reverse_periodic_window handles length 0 and 1 defensively
     assert librosa.filters._reverse_periodic_window(np.array([], dtype=np.float64)).shape == (0,)
