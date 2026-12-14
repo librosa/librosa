@@ -516,6 +516,10 @@ def waveshow(
 
         To visualize stereo waveforms as two separate signal displays, see `multiplot`.
 
+    .. note:: In librosa version 1.2.0, the default amplitude envelope behavior of
+        `waveshow` will change from a symmetric per-frame peak-magnitude envelope
+        to a signed per-frame min/max envelope, with configurable envelope modes.
+
     Parameters
     ----------
     y : np.ndarray [shape=(n,) or (2,n)]
@@ -868,6 +872,10 @@ def wavebars(
 
     This visualization is appropriate for displaying a simplified view of the
     signal, and is best suited for small figures where simplicity is desired.
+
+    .. note:: In librosa version 1.2.0, the default amplitude envelope behavior of
+        `wavebars` will change from a symmetric per-frame peak-magnitude envelope
+        to a signed per-frame min/max envelope, with configurable envelope modes.
 
     Parameters
     ----------
