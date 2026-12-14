@@ -116,11 +116,14 @@ ax[1].set(title="Waveshow plot")
 # The overall structure of the two plots is similar, but `waveshow` makes it easier
 # to see some of the finer details.
 #
-# More importantly, the `waveshow` plot is much more efficient, as it is only
-# plotting the amplitude envelope and not every individual sample.
+# More importantly, the `waveshow` plot is much more efficient, as it only draws a
+# bounded number of points for the visible region rather than plotting every
+# individual sample in the signal.
 #
 # `waveshow` still preserves fine detail when you zoom in.
-# At large scales it shows an envelope; at small scales it automatically switches to full-resolution samples in the visible region.
+# At large scales it displays a downsampled envelope; as you zoom in, it
+# progressively refines the envelope to finer temporal resolutions on demand before
+# automatically switching to full-resolution samples in the visible region.
 #
 # Let's see an example, comparing the full plot and the waveshow plot, side-by-side.
 # Because `waveshow` uses a ``'minmax'`` envelope by default, the envelope view
