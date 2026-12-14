@@ -507,7 +507,7 @@ def dtw_backtracking(
     subseq : bool
         Enable subsequence DTW, e.g., for retrieval tasks.
     start : int
-        Start column index for backtraing (only allowed for ``subseq=True``)
+        Start column index for backtracking (only allowed for ``subseq=True``)
 
     Returns
     -------
@@ -534,6 +534,23 @@ def dtw_backtracking(
     else:
         # Append custom steps and weights to our defaults
         step_sizes_sigma = np.concatenate((default_steps, step_sizes_sigma))
+
+    # The backtracking helper is numba-compiled with bounds checking disabled, so
+    # every index it derives from `steps`, `step_sizes_sigma` and `start` has to be
+    # validated here rather than inside the loop.
+    if steps.ndim != 2 or steps.size == 0:
+        raise ParameterShapeError(f"steps must be a non-empty 2-dimensional array, found shape={steps.shape}")
+
+    if np.any(step_sizes_sigma < 0):
+        raise ParameterValueError("step_sizes_sigma cannot contain negative values")
+
+    if start is not None and not 0 <= start < steps.shape[1]:
+        raise ParameterValueError(f"start={start} must be in the range [0, steps.shape[1]={steps.shape[1]})")
+
+    if steps.min() < 0 or steps.max() >= len(step_sizes_sigma):
+        raise ParameterValueError(
+            f"steps contains an invalid step index; values must be in the range [0, {len(step_sizes_sigma)})"
+        )
 
     wp = __dtw_backtracking(steps, step_sizes_sigma, subseq, start)
     return np.asarray(wp, dtype=int)

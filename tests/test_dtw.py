@@ -145,6 +145,36 @@ def test_dtw_backtracking_incompatible_args_01():
         librosa.sequence.dtw_backtracking(steps, subseq=False, start=start_idx)
 
 
+def test_dtw_backtracking_step_index_out_of_range():
+    # steps may only hold indices into step_sizes_sigma
+    steps = np.full((4, 4), 9999, dtype=np.int32)
+    with pytest.raises(librosa.ParameterValueError, match="invalid step index"):
+        librosa.sequence.dtw_backtracking(steps)
+
+
+def test_dtw_backtracking_negative_step_index():
+    steps = np.full((4, 4), -9999, dtype=np.int32)
+    with pytest.raises(librosa.ParameterValueError, match="invalid step index"):
+        librosa.sequence.dtw_backtracking(steps)
+
+
+def test_dtw_backtracking_start_out_of_range():
+    steps = np.zeros((4, 4), dtype=np.int32)
+    with pytest.raises(librosa.ParameterValueError, match="must be in the range"):
+        librosa.sequence.dtw_backtracking(steps, subseq=True, start=1000)
+
+
+def test_dtw_backtracking_negative_step_sizes():
+    steps = np.zeros((4, 4), dtype=np.int32)
+    with pytest.raises(librosa.ParameterValueError, match="cannot contain negative values"):
+        librosa.sequence.dtw_backtracking(steps, step_sizes_sigma=np.array([[-1, -1]]))
+
+
+def test_dtw_backtracking_empty_steps():
+    with pytest.raises(librosa.ParameterShapeError, match="non-empty 2-dimensional"):
+        librosa.sequence.dtw_backtracking(np.zeros((0, 0), dtype=np.int32))
+
+
 def test_dtw_incompatible_args_01():
     with pytest.raises(librosa.ParameterValueError):
         librosa.sequence.dtw(C=1, X=1, Y=1)  # type: ignore
