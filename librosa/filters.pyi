@@ -17,6 +17,8 @@ __all__ = [
     "pitch_basis",
     "window_bandwidth",
     "get_window",
+    "asym_hann",
+    "gamma",
     "mr_frequencies",
     "semitone_filterbank",
     "window_sumsquare",
@@ -378,6 +380,10 @@ def cq_to_chroma(
     dtype: DTypeLike = ...,
 ) -> np.ndarray: ...
 def window_bandwidth(window: _WindowSpec, n: int = 1000) -> float: ...
+def asym_hann(Nx: int, skew: float, *, power: float = 1.0, fftbins: bool = True) -> NDArray[np.float64]: ...
+def gamma(
+    Nx: int, order: float, decay: float, *, reverse: bool = False, fftbins: bool = True
+) -> NDArray[np.float64]: ...
 @overload
 def get_window(window: str | tuple[Any, ...] | float, Nx: int, *, fftbins: bool = ...) -> NDArray[np.float64]: ...
 @overload

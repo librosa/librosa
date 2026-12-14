@@ -1215,6 +1215,14 @@ def test_filters_return_types():
     assert_type(win_gamma, npt.NDArray[np.float64])
     assert win_gamma.dtype == np.float64
 
+    win_asym_direct = librosa.filters.asym_hann(16, 0.25, power=0.5, fftbins=False)
+    assert_type(win_asym_direct, npt.NDArray[np.float64])
+    assert win_asym_direct.dtype == np.float64
+
+    win_gamma_direct = librosa.filters.gamma(16, 4.0, 15.0, reverse=True, fftbins=False)
+    assert_type(win_gamma_direct, npt.NDArray[np.float64])
+    assert win_gamma_direct.dtype == np.float64
+
     arr32 = np.ones(16, dtype=np.float32)
     win_arr = librosa.filters.get_window(arr32, 16)
     assert_type(win_arr, npt.NDArray[np.float32])
@@ -1420,6 +1428,17 @@ def test_get_window_asymmetric_edge_validation():
     # _reverse_periodic_window handles length 0 and 1 defensively
     assert librosa.filters._reverse_periodic_window(np.array([], dtype=np.float64)).shape == (0,)
     assert np.array_equal(librosa.filters._reverse_periodic_window(np.array([1.0])), np.array([1.0]))
+
+    # Public asym_hann and gamma functions match get_window dispatch identically
+    for fftbins in [True, False]:
+        assert np.array_equal(
+            librosa.filters.asym_hann(32, skew=0.25, power=0.5, fftbins=fftbins),
+            librosa.filters.get_window(("asym_hann", 0.25, 0.5), 32, fftbins=fftbins),
+        )
+        assert np.array_equal(
+            librosa.filters.gamma(32, order=4.0, decay=15.0, reverse=True, fftbins=fftbins),
+            librosa.filters.get_window(("gamma", 4.0, 15.0, True), 32, fftbins=fftbins),
+        )
 
 
 def test_asym_hann_window_sumsquare_and_stft_roundtrip():
