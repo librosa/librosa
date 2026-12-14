@@ -30,6 +30,7 @@ class AdaptiveWaveplot:
     _steps_ref: weakref.ref[mlines.Line2D]
     _envelope_ref: weakref.ref[PolyCollection]
     _times: np.ndarray | None
+    _current_hop: int | None
     samples: np.ndarray
     sr: float
     max_samples: int
@@ -60,8 +61,6 @@ class AdaptiveWaveplot:
     ) -> None: ...
     @property
     def times(self) -> np.ndarray: ...
-    @property
-    def current_hop(self) -> int | None: ...
     @property
     def steps(self) -> Line2D | None: ...
     @property

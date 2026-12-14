@@ -16,7 +16,6 @@ from __future__ import annotations
 import functools
 import operator
 import weakref
-from collections import OrderedDict
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 # Third-party imports for plotting and numerical operations
@@ -146,10 +145,10 @@ class AdaptiveWaveplot:
     offset : float
         Start time offset (in seconds) used when ``times`` is ``None``.
 
-    envelope_mode : str or tuple of (float, float) or None
-        Envelope specification forwarded to `_compute_envelope` when dynamically
-        refining envelope resolution. If ``None``, multi-resolution envelope
-        refinement is disabled.
+    envelope_mode : {'minmax', 'max_abs'} or tuple of (float, float) or None
+        Envelope calculation mode used when dynamically refining envelope
+        resolution via `librosa.envelope`. If ``None``, multi-resolution
+        envelope refinement is disabled.
 
     envelope_kw : dict or None
         Optional keyword arguments forwarded to `librosa.envelope`.
@@ -157,8 +156,9 @@ class AdaptiveWaveplot:
     mask : np.ndarray or None
         Optional full-rate 1D boolean mask matching ``y`` used to mask envelope regions.
 
-    coarsest_envelope : _EnvelopeSlice or None
-        Precomputed coarsest-level envelope covering the full signal.
+    coarsest_envelope : tuple or None
+        Optional precomputed coarsest-level envelope slice covering the full
+        signal (for internal use by `waveshow`).
 
     See Also
     --------
@@ -219,10 +219,10 @@ class AdaptiveWaveplot:
         self._coarsest_hop = max(1, (len(y) + max_samples - 1) // max_samples)
         self._coarsest_envelope = coarsest_envelope
         self._current_env_hop: int | None = None if coarsest_envelope is None else self._coarsest_hop
-        self._active_hop: int | None = self._current_env_hop
+        self._current_hop: int | None = self._current_env_hop
         self._env_frame_start = 0 if coarsest_envelope is None else coarsest_envelope.f_start
         self._env_frame_end = 0 if coarsest_envelope is None else coarsest_envelope.f_end
-        self._envelope_cache: OrderedDict[int, _EnvelopeSlice] = OrderedDict()
+        self._envelope_cache: dict[int, _EnvelopeSlice] = {}
 
         # This creates an invisible proxy artist to contain the label
         self.label_proxy_ = _WaveplotDecoy(self)
@@ -246,21 +246,6 @@ class AdaptiveWaveplot:
         if self._times is None:
             self._times = self.offset + core.times_like(self.samples, sr=self.sr, hop_length=1)
         return self._times
-
-    @property
-    def current_hop(self) -> int | None:
-        """The active temporal resolution in samples per frame, or ``None`` if untracked.
-
-        Returns ``1`` when displaying raw samples (step plot) and the active envelope
-        hop length when displaying an amplitude envelope.
-
-        Returns
-        -------
-        int or None
-            Active hop length in samples, or ``None`` for legacy construction without
-            hop tracking.
-        """
-        return self._active_hop
 
     # Preserve the old attribute API by exposing properties with same names
     @property
@@ -372,7 +357,7 @@ class AdaptiveWaveplot:
         vis_start = max(0, min(n_frames - 1, int(np.floor((t_start - self.offset) * self.sr / hop))))
         vis_end = max(vis_start + 1, min(n_frames, int(np.ceil((t_end - self.offset) * self.sr / hop)) + 1))
 
-        self._active_hop = hop
+        self._current_hop = hop
 
         # Fast no-op when the active artist already covers the visible frames at this hop
         if self._current_env_hop == hop and self._env_frame_start <= vis_start and vis_end <= self._env_frame_end:
@@ -384,7 +369,7 @@ class AdaptiveWaveplot:
         elif hop in self._envelope_cache:
             cached = self._envelope_cache[hop]
             if cached.f_start <= vis_start and vis_end <= cached.f_end:
-                self._envelope_cache.move_to_end(hop)
+                self._envelope_cache[hop] = self._envelope_cache.pop(hop)
                 slc = cached
 
         if slc is None:
@@ -412,10 +397,10 @@ class AdaptiveWaveplot:
             if hop == self._coarsest_hop:
                 self._coarsest_envelope = slc
             else:
+                self._envelope_cache.pop(hop, None)
                 self._envelope_cache[hop] = slc
-                self._envelope_cache.move_to_end(hop)
                 while len(self._envelope_cache) > _MAX_ENVELOPE_CACHE_LEVELS:
-                    self._envelope_cache.popitem(last=False)
+                    self._envelope_cache.pop(next(iter(self._envelope_cache)))
 
         envelope.set_data(slc.times, slc.y_bottom, slc.y_top, where=cast("Sequence[bool] | None", slc.mask))
         self._current_env_hop = hop
@@ -490,7 +475,7 @@ class AdaptiveWaveplot:
         if dim <= self.max_samples:
             envelope.set_visible(False)
             steps.set_visible(True)
-            self._active_hop = 1
+            self._current_hop = 1
 
             if explicit_times is None:
                 vis_s0 = max(0, min(n_samples - 1, int(np.floor((t_start - self.offset) * self.sr))))
@@ -500,17 +485,18 @@ class AdaptiveWaveplot:
                     idx_start = int(np.ceil((midpoint_time - self.offset) * self.sr - 0.5 * self.max_samples))
                     idx_start = max(0, min(idx_start, max(0, n_samples - self.max_samples)))
                     idx_end = min(n_samples, idx_start + self.max_samples)
-                    t_slice = self.offset + np.asarray(
-                        core.samples_to_time(np.arange(idx_start, idx_end), sr=self.sr),
-                        dtype=np.float64,
-                    )
-                    y_slice = self.samples[idx_start:idx_end]
-                    if self.transpose:
-                        steps.set_data(y_slice, t_slice)
-                    else:
-                        steps.set_data(t_slice, y_slice)
-                    self._steps_start = idx_start
-                    self._steps_end = idx_end
+                    if idx_start != self._steps_start or idx_end != self._steps_end:
+                        t_slice = self.offset + np.asarray(
+                            core.samples_to_time(np.arange(idx_start, idx_end), sr=self.sr),
+                            dtype=np.float64,
+                        )
+                        y_slice = self.samples[idx_start:idx_end]
+                        if self.transpose:
+                            steps.set_data(y_slice, t_slice)
+                        else:
+                            steps.set_data(t_slice, y_slice)
+                        self._steps_start = idx_start
+                        self._steps_end = idx_end
             else:
                 if self.transpose:
                     xdata, ydata = self.samples, explicit_times
@@ -534,10 +520,14 @@ class AdaptiveWaveplot:
             # Otherwise, use the envelope plot
             envelope.set_visible(True)
             steps.set_visible(False)
-            if self._envelope_mode is not None and isinstance(envelope, mcollections.FillBetweenPolyCollection):
+            if (
+                self._uniform_times
+                and self._envelope_mode is not None
+                and isinstance(envelope, mcollections.FillBetweenPolyCollection)
+            ):
                 self._update_envelope(envelope, self._envelope_mode, t_start, t_end, dim)
             else:
-                self._active_hop = self._current_env_hop
+                self._current_hop = self._current_env_hop
 
         ax.figure.canvas.draw_idle()
 

@@ -1342,16 +1342,16 @@ def test_envelope_invalid():
 @pytest.mark.parametrize("kind", ["max", "min", "max_abs"])
 @pytest.mark.parametrize("mode", ["reflect", "constant", "nearest", "mirror", "wrap"])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_envelope_block_fast_path(kind, mode, dtype):
+def test_envelope_block_fast_path(kind, mode, dtype, rng):
     import scipy.ndimage
 
-    rng = np.random.default_rng(123)
     filter_fn = scipy.ndimage.minimum_filter1d if kind == "min" else scipy.ndimage.maximum_filter1d
 
-    # Cover divisible, non-divisible, and short (< 2 * hop) lengths, 1D/2D, axis=0/-1, and strided views
+    # Cover divisible, non-divisible (including rem=1), short (< 2 * hop), 1D/2D, axis=0/-1, and strided views
     cases = [
         (rng.standard_normal(64).astype(dtype), 8, -1),
         (rng.standard_normal(67).astype(dtype), 8, -1),
+        (rng.standard_normal(17).astype(dtype), 8, -1),
         (rng.standard_normal(13).astype(dtype), 8, -1),
         (rng.standard_normal((2, 65)).astype(dtype), 7, -1),
         (rng.standard_normal((65, 2)).astype(dtype), 7, 0),
