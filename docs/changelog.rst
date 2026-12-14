@@ -62,6 +62,8 @@ Enhancements
       strings (e.g., `'C2'`) in addition to numeric Hz values. *Brian McFee*
 
 Bug fixes
+    - `#2167`_ Fixed bounds checking for step and start in
+      `librosa.sequence.dtw_backtracking`. *Danish Bhat*
     - `#2162`_ Fixed `TypeError` when interpolating complex arrays with
       duplicate coordinates (e.g., `librosa.feature.tempogram_ratio` with a
       complex tempogram). *Michael Chechin*
@@ -147,6 +149,7 @@ New deprecations
       will be removed in version 2.0.0. Use `librosa.cqt` instead.
       *Brian McFee*
 
+.. _#2167: https://github.com/librosa/librosa/pull/2167
 .. _#2166: https://github.com/librosa/librosa/pull/2166
 .. _#2164: https://github.com/librosa/librosa/pull/2164
 .. _#2162: https://github.com/librosa/librosa/pull/2162

@@ -143,6 +143,7 @@ Contributors
 * Mark Colley <https://github.com/M-Colley>
 * Arham Begani <https://github.com/Arham-Begani>
 * Manoj Kumar Thapa <https://github.com/iammanoj807>
+* Danish Bhat <https://github.com/danish293>
 
 
 Some feature extraction code was based on <https://github.com/ronw/frontend> by Ron Weiss.
