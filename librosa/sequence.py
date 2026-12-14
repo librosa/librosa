@@ -507,7 +507,7 @@ def dtw_backtracking(
     subseq : bool
         Enable subsequence DTW, e.g., for retrieval tasks.
     start : int
-        Start column index for backtraing (only allowed for ``subseq=True``)
+        Start column index for backtracking (only allowed for ``subseq=True``)
 
     Returns
     -------
