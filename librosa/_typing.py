@@ -12,7 +12,11 @@ type SeedLike = int | np.integer | Sequence[int] | np.random.SeedSequence
 type RNGLike = np.random.Generator | np.random.BitGenerator
 
 
-type _WindowSpec = str | tuple[Any, ...] | float | Callable[[int], np.ndarray] | ArrayLike
+type _AsymHannSpec = tuple[Literal["asym_hann"], float] | tuple[Literal["asym_hann"], float, float]
+type _GammaWindowSpec = tuple[Literal["gamma"], float, float] | tuple[Literal["gamma"], float, float, bool]
+type _WindowSpec = (
+    str | _AsymHannSpec | _GammaWindowSpec | tuple[Any, ...] | float | Callable[[int], np.ndarray] | ArrayLike
+)
 type _IterableLike[T] = list[T] | tuple[T, ...] | Generator[T]
 type _SequenceLike[T] = Sequence[T] | np.ndarray
 type _ScalarOrSequence[T] = T | _SequenceLike[T]

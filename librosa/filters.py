@@ -1187,12 +1187,21 @@ def __float_window(window_spec):
 
         if len(window) < n_max:
             window = np.pad(window, [(0, n_max - len(window))], mode="constant")
-
-        window[n_min:] = 0.0
+            window[n_min:] = 0.0
 
         return window
 
     return _wrap
+
+
+def _reverse_periodic_window(win: np.ndarray) -> np.ndarray:
+    """Reverse a periodic (fftbins=True) window around its center, keeping index 0 fixed."""
+    if len(win) <= 1 or np.allclose(win[1:], win[:0:-1], rtol=1e-13, atol=1e-14):
+        return win
+    out = np.empty_like(win)
+    out[0] = win[0]
+    out[1:] = win[:0:-1]
+    return out
 
 
 @cache(level=10)
@@ -1490,8 +1499,9 @@ def wavelet(
         # Build the filter: note, length will be ceil(ilen)
         sig = np.asarray(util.phasor(np.arange(-ilen // 2, ilen // 2, dtype=float) * 2 * np.pi * freq / sr))
 
-        # Apply the windowing function
-        sig *= __float_window(window)(len(sig))
+        # Apply the windowing function (reversed around the periodic center so
+        # lag-0 circular convolution in vqt matches stft's direct frame orientation)
+        sig *= _reverse_periodic_window(__float_window(window)(len(sig)))
 
         # Normalize
         sig = util.normalize(sig, norm=norm)
@@ -1716,9 +1726,9 @@ def window_bandwidth(window: _WindowSpec, n: int = 1000) -> float:
 
     Parameters
     ----------
-    window : callable or str
-        A window function, or the name of a window function,
-        e.g.: `scipy.signal.windows.hann` or `'boxcar'`
+    window : str, tuple, number, callable, or list-like
+        A window specification as supported by `get_window`,
+        e.g., ``'boxcar'``, ``('asym_hann', 0.25)``, or `scipy.signal.windows.hann`
     n : int > 0
         The number of coefficients to use in estimating the
         window bandwidth
@@ -1737,16 +1747,125 @@ def window_bandwidth(window: _WindowSpec, n: int = 1000) -> float:
     -----
     This function caches at level 10.
     """
-    if hasattr(window, "__name__"):
-        key = window.__name__
+    if callable(window):
+        # Only reuse pre-populated WINDOW_BANDWIDTHS entries for known
+        # scipy.signal.windows functions at the default n=1000; arbitrary
+        # callables (lambdas, closures) may share __name__ and must not
+        # collide in the cache.
+        mod = getattr(window, "__module__", "")
+        name = getattr(window, "__name__", None)
+        if n == 1000 and isinstance(mod, str) and mod.startswith("scipy.signal.windows") and name in WINDOW_BANDWIDTHS:
+            return WINDOW_BANDWIDTHS[name]
+    elif n == 1000 and (isinstance(window, (str, tuple)) or np.isscalar(window)):
+        try:
+            cached = WINDOW_BANDWIDTHS.get(window)
+        except TypeError:
+            cached = None
+        else:
+            if cached is None:
+                win = get_window(window, n)
+                cached = float(n * np.sum(win**2) / (np.sum(win) ** 2 + util.tiny(win)))
+                WINDOW_BANDWIDTHS[window] = cached
+            return cached
+
+    win = get_window(window, n)
+    return float(n * np.sum(win**2) / (np.sum(win) ** 2 + util.tiny(win)))
+
+
+def _validate_window_args(Nx: int, *, fftbins: bool) -> int:
+    """Validate ``Nx`` and ``fftbins`` to match ``scipy.signal.get_window``."""
+    if isinstance(Nx, (bool, np.bool_)) or not util.is_positive_int(Nx):
+        raise ParameterValueError(f"Parameter Nx={Nx} is not a positive integer")
+    if not isinstance(fftbins, (bool, np.bool_)):
+        raise ParameterTypeError(f"Parameter fftbins={fftbins!r} must be a boolean")
+    return int(Nx)
+
+
+def _check_real_scalar(value: Any, name: str) -> float:
+    """Validate that a window parameter is a finite real scalar."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating)):
+        raise ParameterTypeError(f"{name}={value!r} must be a real number")
+    val = float(value)
+    if not np.isfinite(val):
+        raise ParameterValueError(f"{name}={value} must be finite")
+    return val
+
+
+def _asym_hann(Nx: int, skew: float, power: float = 1.0, *, fftbins: bool = True) -> NDArray[np.float64]:
+    """Construct a peak-centered asymmetric Hann (or raised-cosine power) window."""
+    skew_f = _check_real_scalar(skew, "skew")
+    if skew_f < 0.0 or skew_f > 1.0:
+        raise ParameterValueError(f"skew={skew} must be in [0.0, 1.0]")
+
+    power_f = _check_real_scalar(power, "power")
+    if power_f <= 0.0:
+        raise ParameterValueError(f"power={power} must be strictly positive")
+
+    nx = _validate_window_args(Nx, fftbins=fftbins)
+    if nx == 1:
+        return np.ones(1, dtype=np.float64)
+
+    m = nx + 1 if fftbins else nx
+    c = (m - 1) / 2.0
+    n = np.arange(nx, dtype=np.float64)
+    w = np.zeros(nx, dtype=np.float64)
+
+    if skew_f <= 0.5:
+        left_width = c * skew_f / (1.0 - skew_f)
+        right_width = c
     else:
-        key = window
+        left_width = c
+        right_width = c * (1.0 - skew_f) / skew_f
 
-    if key not in WINDOW_BANDWIDTHS:
-        win = get_window(window, n)
-        WINDOW_BANDWIDTHS[key] = n * np.sum(win**2) / (np.sum(win) ** 2 + util.tiny(win))
+    if left_width > 0.0:
+        left_mask = (n > c - left_width) & (n <= c)
+        w[left_mask] = np.clip(np.cos(0.5 * np.pi * (n[left_mask] - c) / left_width), 0.0, None) ** (2.0 * power_f)
 
-    return WINDOW_BANDWIDTHS[key]
+    if right_width > 0.0:
+        right_mask = (n >= c) & (n < c + right_width)
+        w[right_mask] = np.clip(np.cos(0.5 * np.pi * (n[right_mask] - c) / right_width), 0.0, None) ** (2.0 * power_f)
+
+    w[n == c] = 1.0
+    return w
+
+
+def _gamma_window(
+    Nx: int, order: float, decay: float, reverse: bool = False, *, fftbins: bool = True
+) -> NDArray[np.float64]:
+    """Construct a peak-centered gamma / gammatone envelope window."""
+    order_f = _check_real_scalar(order, "order")
+    if order_f < 1.0:
+        raise ParameterValueError(f"order={order} must be >= 1.0")
+
+    decay_f = _check_real_scalar(decay, "decay")
+    if decay_f <= order_f - 1.0:
+        raise ParameterValueError(f"decay={decay} must be strictly greater than order - 1 ({order_f - 1.0})")
+
+    if not isinstance(reverse, (bool, np.bool_)):
+        raise ParameterTypeError(f"reverse={reverse!r} must be a boolean")
+
+    nx = _validate_window_args(Nx, fftbins=fftbins)
+    if nx == 1:
+        return np.ones(1, dtype=np.float64)
+
+    m = nx + 1 if fftbins else nx
+    c = (m - 1) / 2.0
+    n = np.arange(nx, dtype=np.float64)
+    tau = c / decay_f
+    t = (c - n) if reverse else (n - c)
+    w = np.zeros(nx, dtype=np.float64)
+
+    if order_f == 1.0:
+        mask = t >= 0.0
+        w[mask] = np.exp(-t[mask] / tau)
+    else:
+        u0 = (order_f - 1.0) * tau
+        u = t + u0
+        mask = u > 0.0
+        r = u[mask] / u0
+        w[mask] = np.exp((order_f - 1.0) * (np.log(r) - (r - 1.0)))
+
+    return w
 
 
 @cache(level=10)
@@ -1754,21 +1873,39 @@ def get_window(window: _WindowSpec, Nx: int, *, fftbins: bool = True) -> np.ndar
     """Compute a window function.
 
     This is a wrapper for `scipy.signal.get_window` that additionally
-    supports callable or pre-computed windows.
+    supports peak-centered asymmetric windows, callable windows, and
+    pre-computed window arrays.
 
     Parameters
     ----------
     window : str, tuple, number, callable, or list-like
         The window specification:
 
-        - If string, it's the name of the window function (e.g., `'hann'`)
+        - If string, it's the name of the window function (e.g., ``'hann'``).
         - If tuple, it's the name of the window function and any parameters
-          (e.g., `('kaiser', 4.0)`)
-        - If numeric, it is treated as the beta parameter of the `'kaiser'`
+          (e.g., ``('kaiser', 4.0)``). In addition to all `scipy.signal.get_window`
+          tuples, librosa supports two dimensionless, peak-centered asymmetric
+          window families normalized to a peak of ``1.0`` at the window center:
+
+          - ``('asym_hann', skew)`` or ``('asym_hann', skew, power)``:
+            Asymmetric raised-cosine window [#]_ [#]_ with ``skew`` in
+            ``[0.0, 1.0]`` controlling the relative left-lobe width (``0.5``
+            recovers the symmetric Hann window; ``0.0`` and ``1.0`` produce
+            one-sided half-Hann lobes) and ``power > 0.0`` (default ``1.0``;
+            ``0.5`` recovers the square-root Hann window when ``skew=0.5``).
+          - ``('gamma', order, decay)`` or ``('gamma', order, decay, reverse)``:
+            Center-peaked gamma / gammatone envelope [#]_ [#]_ with
+            ``order >= 1.0``, ``decay > order - 1.0`` (setting the decay
+            constant ``tau = c / decay`` relative to the half-width ``c`` so
+            the pre-peak rise fits without left-edge truncation), and boolean
+            ``reverse`` (default ``False``). When ``order=1.0``, this reduces
+            to a one-sided exponential decay.
+
+        - If numeric, it is treated as the beta parameter of the ``'kaiser'``
           window, as in `scipy.signal.get_window`.
         - If callable, it's a function that accepts one integer argument
-          (the window length)
-        - If list-like, it's a pre-computed window of the correct length `Nx`
+          (the window length).
+        - If list-like, it's a pre-computed window of the correct length ``Nx``.
 
     Nx : int > 0
         The length of the window
@@ -1780,13 +1917,14 @@ def get_window(window: _WindowSpec, Nx: int, *, fftbins: bool = True) -> np.ndar
     Returns
     -------
     get_window : np.ndarray
-        A window of length `Nx` and type `window`
+        A window of length ``Nx`` and type ``window``
 
     Raises
     ------
     ParameterError
-        If `window` is supplied as a vector of length != `n_fft`,
-        or is otherwise mis-specified.
+        If ``window`` is supplied as a vector of length != ``Nx``,
+        if asymmetric window parameters are out of range, or if ``window``
+        is otherwise mis-specified.
 
     See Also
     --------
@@ -1794,14 +1932,83 @@ def get_window(window: _WindowSpec, Nx: int, *, fftbins: bool = True) -> np.ndar
 
     Notes
     -----
+    For strongly skewed or one-sided asymmetric windows (such as small/large
+    ``skew`` in ``'asym_hann'`` or causal ``'gamma'`` windows), the effective
+    time-domain support shrinks by up to 2x relative to a symmetric window of
+    the same nominal length ``Nx``. This increases the equivalent noise
+    bandwidth (ENBW) and may require a larger ``filter_scale`` or smaller
+    ``hop_length`` in `librosa.vqt` / `librosa.ivqt` to preserve frequency
+    resolution and well-conditioned canonical Gabor dual synthesis windows.
+
+    Note also that `librosa.pseudo_cqt` discards filter phase (and thus
+    time-domain window asymmetry).
+
     This function caches at level 10.
+
+    References
+    ----------
+    .. [#] Mauler, Dirk, and Rainer Martin.
+        "A low delay, variable resolution, perfect reconstruction spectral
+        analysis-synthesis system for speech enhancement."
+        In 15th European Signal Processing Conference (EUSIPCO),
+        pp. 222-226, 2007.
+    .. [#] Wang, Zhong-Qiu, Gordon Wichern, Shinji Watanabe, and Jonathan Le Roux.
+        "STFT-Domain Neural Speech Enhancement with Very Low Algorithmic Latency."
+        IEEE/ACM Transactions on Audio, Speech, and Language Processing,
+        vol. 31, pp. 397-410, 2023.
+    .. [#] Patterson, Roy D., Kerry Robinson, John Holdsworth, Duncan McKeown,
+        C. Zhang, and Michael Allerhand.
+        "Complex sounds and auditory images."
+        In Auditory Physiology and Perception, pp. 429-446. Pergamon, 1992.
+    .. [#] Slaney, Malcolm.
+        "An Efficient Implementation of the Patterson-Holdsworth Auditory
+        Filter Bank."
+        Apple Computer Technical Report #35, 1993.
+
+    Examples
+    --------
+    Construct a standard periodic Hann window:
+
+    >>> w = librosa.filters.get_window("hann", 8)
+    >>> w
+    array([0.   , 0.146, 0.5  , 0.854, 1.   , 0.854, 0.5  , 0.146])
+
+    Construct a peak-centered asymmetric Hann window and a gamma envelope:
+
+    >>> w_asym = librosa.filters.get_window(("asym_hann", 0.25), 8)
+    >>> w_gamma = librosa.filters.get_window(("gamma", 4.0, 15.0), 8)
+    >>> int(np.argmax(w_asym)), int(np.argmax(w_gamma))
+    (4, 4)
     """
     if callable(window):
         return window(Nx)
 
-    elif isinstance(window, (str, tuple)) or np.isscalar(window):
-        # TODO: if we add custom window functions in librosa, call them here
+    elif (
+        isinstance(window, tuple)
+        and len(window) > 0
+        and isinstance(window[0], str)
+        and window[0] in ("asym_hann", "gamma")
+    ):
+        if window[0] == "asym_hann":
+            if len(window) == 2:
+                return _asym_hann(Nx, window[1], fftbins=fftbins)
+            if len(window) == 3:
+                return _asym_hann(Nx, window[1], window[2], fftbins=fftbins)
+            raise ParameterValueError(
+                f"'asym_hann' window expects ('asym_hann', skew) or ('asym_hann', skew, power), got {window!r}"
+            )
+        if len(window) == 3:
+            return _gamma_window(Nx, window[1], window[2], fftbins=fftbins)
+        if len(window) == 4:
+            return _gamma_window(Nx, window[1], window[2], window[3], fftbins=fftbins)
+        raise ParameterValueError(
+            f"'gamma' window expects ('gamma', order, decay) or ('gamma', order, decay, reverse), got {window!r}"
+        )
 
+    elif isinstance(window, str) and window in ("asym_hann", "gamma"):
+        raise ParameterValueError(f"Window {window!r} requires parameters as a tuple")
+
+    elif isinstance(window, (str, tuple)) or np.isscalar(window):
         import scipy.signal
 
         win: np.ndarray = scipy.signal.get_window(window, Nx, fftbins=fftbins)  # type: ignore

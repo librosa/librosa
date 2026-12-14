@@ -1942,3 +1942,262 @@ def test_cqt_gamma_zero_bit_identity(window, filter_scale):
             res_type="polyphase",
         )
         assert np.array_equal(yc, yv)
+
+
+@pytest.mark.parametrize(
+    "window,expect_pre_larger",
+    [
+        (("asym_hann", 0.2), True),
+        (("asym_hann", 0.8), False),
+        (("gamma", 4.0, 15.0, False), True),
+        (("gamma", 4.0, 15.0, True), False),
+    ],
+)
+def test_vqt_stft_asymmetric_orientation_parity(window, expect_pre_larger):
+    sr = 22050
+    hop_length = 64
+    t0 = 8192
+    y = np.zeros(16384, dtype=np.float64)
+    y[t0] = 1.0
+    frame0 = t0 // hop_length
+
+    S = np.abs(librosa.stft(y, n_fft=512, hop_length=hop_length, window=window))
+    V = np.abs(
+        librosa.vqt(
+            y,
+            sr=sr,
+            hop_length=hop_length,
+            fmin=220.0,
+            n_bins=36,
+            bins_per_octave=12,
+            window=window,
+            res_type="polyphase",
+        )
+    )
+
+    stft_pre = float(S[:, :frame0].sum())
+    stft_post = float(S[:, frame0 + 1 :].sum())
+    vqt_pre = float(V[:, :frame0].sum())
+    vqt_post = float(V[:, frame0 + 1 :].sum())
+
+    if expect_pre_larger:
+        assert stft_pre > stft_post
+        assert vqt_pre > vqt_post
+    else:
+        assert stft_post > stft_pre
+        assert vqt_post > vqt_pre
+
+
+@pytest.mark.parametrize("window", [("asym_hann", 0.25), ("gamma", 4.0, 15.0)])
+@pytest.mark.parametrize("gamma", [0, None])
+def test_ivqt_asymmetric_roundtrip_and_complex128(window, gamma):
+    sr = 22050
+    hop_length = 128
+    bpo = 36
+    n_bins = 5 * bpo
+    t = np.arange(sr, dtype=np.float64) / sr
+    y = (
+        0.5 * np.sin(2 * np.pi * 440.0 * t)
+        + 0.3 * np.sin(2 * np.pi * 880.0 * t)
+        + 0.2 * np.sin(2 * np.pi * 1760.0 * t)
+    )
+
+    V = librosa.vqt(
+        y,
+        sr=sr,
+        hop_length=hop_length,
+        fmin=110.0,
+        n_bins=n_bins,
+        bins_per_octave=bpo,
+        gamma=gamma,
+        window=window,
+        res_type="polyphase",
+        dtype=np.complex128,
+    )
+    assert V.dtype == np.complex128
+
+    y_hat = librosa.ivqt(
+        V,
+        sr=sr,
+        hop_length=hop_length,
+        fmin=110.0,
+        bins_per_octave=bpo,
+        gamma=gamma,
+        window=window,
+        length=len(y),
+        res_type="polyphase",
+        dtype=np.float64,
+    )
+    assert y_hat.dtype == np.float64
+
+    sl = slice(4096, len(y) - 4096)
+    snr_db = 10.0 * np.log10(np.sum(y[sl] ** 2) / (np.sum((y[sl] - y_hat[sl]) ** 2) + 1e-30))
+    assert snr_db > 20.0
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        ("asym_hann", 0.25),
+        ("asym_hann", 0.75),
+        ("gamma", 4.0, 15.0, False),
+        ("gamma", 4.0, 15.0, True),
+    ],
+)
+def test_ivqt_asymmetric_impulse_peak_alignment(window):
+    sr = 22050
+    hop_length = 128
+    bpo = 36
+    t0 = 8192
+    y_imp = np.zeros(16384, dtype=np.float64)
+    y_imp[t0] = 1.0
+
+    V = librosa.vqt(
+        y_imp,
+        sr=sr,
+        hop_length=hop_length,
+        fmin=110.0,
+        n_bins=5 * bpo,
+        bins_per_octave=bpo,
+        gamma=None,
+        window=window,
+        res_type="polyphase",
+        dtype=np.complex128,
+    )
+    y_hat = librosa.ivqt(
+        V,
+        sr=sr,
+        hop_length=hop_length,
+        fmin=110.0,
+        bins_per_octave=bpo,
+        gamma=None,
+        window=window,
+        length=len(y_imp),
+        res_type="polyphase",
+        dtype=np.float64,
+    )
+    assert int(np.argmax(np.abs(y_hat))) == t0
+
+
+@pytest.mark.parametrize("window", [("asym_hann", 0.25), ("gamma", 4.0, 15.0)])
+def test_griffinlim_vqt_asymmetric(window):
+    sr = 22050
+    hop_length = 128
+    bpo = 36
+    n_bins = 4 * bpo
+    t = np.arange(sr // 2, dtype=np.float64) / sr
+    y = 0.6 * np.sin(2 * np.pi * 440.0 * t) + 0.4 * np.sin(2 * np.pi * 880.0 * t)
+
+    V = librosa.vqt(
+        y,
+        sr=sr,
+        hop_length=hop_length,
+        fmin=110.0,
+        n_bins=n_bins,
+        bins_per_octave=bpo,
+        gamma=None,
+        window=window,
+        res_type="polyphase",
+        dtype=np.complex128,
+    )
+    V_mag = np.abs(V)
+    y_gl = librosa.griffinlim_vqt(
+        V_mag,
+        n_iter=12,
+        sr=sr,
+        hop_length=hop_length,
+        fmin=110.0,
+        bins_per_octave=bpo,
+        gamma=None,
+        window=window,
+        length=len(y),
+        res_type="polyphase",
+        dtype=np.float64,
+        rng=0,
+    )
+    assert y_gl.dtype == np.float64
+    assert np.all(np.isfinite(y_gl))
+
+    V_gl = np.abs(
+        librosa.vqt(
+            y_gl,
+            sr=sr,
+            hop_length=hop_length,
+            fmin=110.0,
+            n_bins=n_bins,
+            bins_per_octave=bpo,
+            gamma=None,
+            window=window,
+            res_type="polyphase",
+            dtype=np.complex128,
+        )
+    )
+    # Interior spectral convergence check
+    margin = 16
+    rel_err = np.linalg.norm(V_mag[:, margin:-margin] - V_gl[:, margin:-margin]) / np.linalg.norm(
+        V_mag[:, margin:-margin]
+    )
+    assert rel_err < 0.25
+
+
+@pytest.mark.parametrize("window", ["hann", "hamming", "blackmanharris"])
+def test_symmetric_windows_unchanged_wavelet_vqt_ivqt(window):
+    sr = 22050
+    freqs = librosa.cqt_frequencies(24, fmin=110.0, bins_per_octave=12)
+    basis, lengths = librosa.filters.wavelet(freqs=freqs, sr=sr, window=window, dtype=np.complex128)
+
+    # Verify each wavelet filter envelope is unchanged relative to unreversed periodic window
+    max_len = basis.shape[1]
+    for i, (ilen, freq) in enumerate(zip(lengths, freqs, strict=True)):
+        sig = np.asarray(librosa.util.phasor(np.arange(-ilen // 2, ilen // 2, dtype=float) * 2 * np.pi * freq / sr))
+        sig *= librosa.filters.get_window(window, len(sig))
+        sig = librosa.util.normalize(sig, norm=1)
+        expected = librosa.util.pad_center(sig, size=max_len)
+        assert np.allclose(basis[i], expected, atol=1e-14, rtol=1e-14)
+
+    t = np.arange(sr // 2, dtype=np.float64) / sr
+    y = np.sin(2 * np.pi * 440.0 * t)
+    V = librosa.vqt(
+        y, sr=sr, hop_length=128, fmin=110.0, n_bins=3 * 36, bins_per_octave=36, window=window, res_type="polyphase"
+    )
+    y_rec = librosa.ivqt(
+        V,
+        sr=sr,
+        hop_length=128,
+        fmin=110.0,
+        bins_per_octave=36,
+        window=window,
+        length=len(y),
+        res_type="polyphase",
+    )
+    sl = slice(2048, len(y) - 2048)
+    snr_db = 10.0 * np.log10(np.sum(y[sl] ** 2) / (np.sum((y[sl] - y_rec[sl]) ** 2) + 1e-30))
+    assert snr_db > 35.0
+
+
+@pytest.mark.parametrize("window", [("asym_hann", 0.25), ("gamma", 4.0, 15.0)])
+def test_asymmetric_vqt_ivqt_cache_mmap_readonly(tmp_path, monkeypatch, window):
+    sr = 22050
+    y = librosa.tone(440.0, sr=sr, duration=0.5)
+    cm = librosa._cache.CacheManager(str(tmp_path), mmap_mode="r", verbose=0, level=10)
+
+    monkeypatch.setattr(librosa.filters, "get_window", cm(level=10)(librosa.filters.get_window))
+    monkeypatch.setattr(librosa.filters, "wavelet", cm(level=10)(librosa.filters.wavelet))
+    monkeypatch.setattr(
+        librosa.core.constantq,
+        "__vqt_filter_fft",
+        cm(level=10)(librosa.core.constantq.__vqt_filter_fft),  # type: ignore[attr-defined]
+    )
+    monkeypatch.setattr(
+        librosa.core.constantq,
+        "__vqt_inv_filter_fft",
+        cm(level=10)(librosa.core.constantq.__vqt_inv_filter_fft),  # type: ignore[attr-defined]
+    )
+
+    V1 = librosa.vqt(y, sr=sr, hop_length=256, n_bins=48, window=window, res_type="polyphase")
+    V2 = librosa.vqt(y, sr=sr, hop_length=256, n_bins=48, window=window, res_type="polyphase")
+    assert np.allclose(V1, V2)
+
+    y1 = librosa.ivqt(V1, sr=sr, hop_length=256, window=window, length=len(y), res_type="polyphase")
+    y2 = librosa.ivqt(V2, sr=sr, hop_length=256, window=window, length=len(y), res_type="polyphase")
+    assert np.allclose(y1, y2)

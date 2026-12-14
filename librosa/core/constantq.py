@@ -1566,7 +1566,10 @@ def __vqt_filter_fft(
         n_fft = int(2.0 ** (1 + np.ceil(np.log2(hop_length))))
         basis = util.pad_center(basis, size=n_fft, axis=-1)
 
-    # re-normalize bases with respect to the FFT window length
+    # re-normalize bases with respect to the FFT window length without mutating
+    # a potentially read-only memmapped array returned by filters.wavelet
+    if not basis.flags.writeable:
+        basis = basis.copy()
     basis *= lengths[:, np.newaxis] / float(n_fft)
 
     # FFT and retain only the non-negative frequencies
@@ -1626,7 +1629,9 @@ def __vqt_inv_filter_fft(
         n_sig = len(t)
         phasor = np.asarray(util.phasor(t * 2 * np.pi * freq / sr))
 
-        win = np.asarray(filters.get_window(window, n_sig), dtype=np.float64)
+        # Match filters.wavelet's pre-padding periodic reversal so synthesis atoms
+        # under irfft share the forward analysis window's orientation and dual support
+        win = filters._reverse_periodic_window(np.asarray(filters.get_window(window, n_sig), dtype=np.float64))
         w_norm = util.normalize(win, norm=norm)
 
         # Canonical Gabor time-dual window with smooth quadrature regularization:
