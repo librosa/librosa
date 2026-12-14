@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
     from .._typing import ArrayLike
 
-    type _EnvelopeKind = Literal["minmax", "max", "min", "max_abs", "median", "percentile"]
+    type _EnvelopeKind = Literal["minmax", "max_abs"]
 
 # Module imports for waveform formatting and adaptive plotting
 from .formatting import (
@@ -402,8 +402,7 @@ if _WaveplotDecoy not in Legend.get_default_handler_map():
     Legend.update_default_handler_map({_WaveplotDecoy: _AdaptiveWaveplotHandler()})
 
 
-_SINGLE_ENVELOPE_KINDS: frozenset[str] = frozenset({"max", "min", "max_abs", "median", "percentile"})
-_RESERVED_ENVELOPE_KW: frozenset[str] = frozenset({"hop_length", "axis", "kind"})
+_RESERVED_ENVELOPE_KW: frozenset[str] = frozenset({"hop_length", "axis", "kind", "percentile"})
 
 
 def _compute_envelope(
@@ -421,7 +420,7 @@ def _compute_envelope(
         Monophonic audio time series.
     hop_length : int > 0
         Hop length (in samples) between consecutive envelope frames.
-    envelope : str or tuple of (float, float)
+    envelope : {'minmax', 'max_abs'} or tuple of (float, float)
         Envelope mode specification.
     envelope_kw : dict or None
         Additional keyword arguments forwarded to `librosa.core.envelope`.
@@ -447,13 +446,14 @@ def _compute_envelope(
     kw.setdefault("frame_length", hop_length)
     kw.setdefault("center", False)
 
-    if "percentile" in kw and envelope != "percentile":
-        raise ParameterValueError("envelope_kw['percentile'] is only supported when envelope='percentile'.")
-
     if envelope == "minmax":
         y_bottom = core.envelope(y, hop_length=hop_length, kind="min", **kw)
         y_top = core.envelope(y, hop_length=hop_length, kind="max", **kw)
         return y_bottom, y_top
+
+    if envelope == "max_abs":
+        y_env = core.envelope(y, hop_length=hop_length, kind="max_abs", **kw)
+        return -y_env, y_env
 
     if isinstance(envelope, tuple):
         if len(envelope) != 2:
@@ -472,14 +472,8 @@ def _compute_envelope(
         y_top = core.envelope(y, hop_length=hop_length, kind="percentile", percentile=p_high_f, **kw)
         return y_bottom, y_top
 
-    if isinstance(envelope, str) and envelope in _SINGLE_ENVELOPE_KINDS:
-        y_env = core.envelope(y, hop_length=hop_length, kind=envelope, **kw)
-        y_abs = np.abs(y_env)
-        return -y_abs, y_abs
-
     raise ParameterValueError(
-        f"Unsupported envelope={envelope!r}. Expected 'minmax', one of {sorted(_SINGLE_ENVELOPE_KINDS)}, "
-        "or a (p_low, p_high) percentile tuple."
+        f"Unsupported envelope={envelope!r}. Expected 'minmax', 'max_abs', or a (p_low, p_high) percentile tuple."
     )
 
 
@@ -602,25 +596,23 @@ def waveshow(
         The hop length is chosen so that the resulting plot cannot produce more
         than `max_points` frames.
 
-    envelope : {'minmax', 'max_abs', 'max', 'min', 'median', 'percentile'} or tuple of (float, float)
+    envelope : {'minmax', 'max_abs'} or tuple of (float, float)
         Envelope calculation mode passed to `librosa.envelope`:
 
         - ``'minmax'`` : compute separate lower (``kind='min'``) and upper (``kind='max'``)
           envelopes.
+        - ``'max_abs'`` : compute a peak-magnitude envelope (``kind='max_abs'``) and reflect
+          it symmetrically across zero.
         - ``(p_low, p_high)`` : 2-tuple of percentiles in ``[0, 100]`` with ``p_low <= p_high``
           used to compute separate lower and upper envelopes via ``kind='percentile'``.
-        - ``'max_abs'``, ``'max'``, ``'min'``, ``'median'``, ``'percentile'`` : compute a
-          single envelope via `librosa.envelope` and reflect its magnitude symmetrically
-          across zero.  Note that ``'median'`` and ``'percentile'`` operate on the signed
-          signal ``y`` (with ``percentile=100.0`` by default unless set in ``envelope_kw``).
 
         Default: ``'minmax'``.
 
     envelope_kw : dict or None
         Additional keyword arguments forwarded to `librosa.envelope` (for example,
-        ``percentile``, ``mode``, ``center``, or ``frame_length``).
+        ``mode``, ``center``, or ``frame_length``).
         By default, ``frame_length`` is set to the computed hop length and ``center=False``.
-        ``hop_length``, ``axis``, and ``kind`` cannot be overridden here.
+        ``hop_length``, ``axis``, ``kind``, and ``percentile`` cannot be overridden here.
 
     axis : str or None
         Display style of the axis ticks and tick markers. Accepted values are:
@@ -793,22 +785,13 @@ def waveshow(
 
     Comparing different envelope modes on an asymmetric signal
 
-    >>> fig, ax = plt.subplots(nrows=4, sharex=True, sharey=True)
+    >>> fig, ax = plt.subplots(nrows=3, sharex=True, sharey=True)
     >>> librosa.display.waveshow(y, sr=sr, envelope="minmax", ax=ax[0], label="minmax")
     >>> librosa.display.waveshow(
     ...     y, sr=sr, envelope="max_abs", color="C1", ax=ax[1], label="max_abs"
     ... )
     >>> librosa.display.waveshow(
     ...     y, sr=sr, envelope=(10, 90), color="C2", ax=ax[2], label="(10, 90)"
-    ... )
-    >>> librosa.display.waveshow(
-    ...     y,
-    ...     sr=sr,
-    ...     envelope="percentile",
-    ...     envelope_kw={"percentile": 90},
-    ...     color="C3",
-    ...     ax=ax[3],
-    ...     label="percentile (90)",
     ... )
     >>> for axi in ax:
     ...     axi.legend(loc="upper right")
@@ -832,7 +815,7 @@ def waveshow(
 
     # Reduce by envelope calculation before touching pyplot axes state;
     # this choice of hop ensures that the envelope has at most max_points values
-    hop_length = max(1, (y.shape[-1] + max_points - 1) // max_points)
+    hop_length = (y.shape[-1] + max_points - 1) // max_points
     y_bottom, y_top = _compute_envelope(
         y,
         hop_length,
@@ -979,24 +962,22 @@ def wavebars(
         Maximum number of bars to display in the waveform plot.
         The total time extent of the plot will be divided into at most `n_bars` segments,
         and the amplitude envelope of each segment will be represented as a bar.
-    envelope : {'minmax', 'max_abs', 'max', 'min', 'median', 'percentile'} or tuple of (float, float)
+    envelope : {'minmax', 'max_abs'} or tuple of (float, float)
         Envelope calculation mode passed to `librosa.envelope`:
 
         - ``'minmax'`` : compute separate lower (``kind='min'``) and upper (``kind='max'``)
           envelopes.
+        - ``'max_abs'`` : compute a peak-magnitude envelope (``kind='max_abs'``) and reflect
+          it symmetrically across zero.
         - ``(p_low, p_high)`` : 2-tuple of percentiles in ``[0, 100]`` with ``p_low <= p_high``
           used to compute separate lower and upper envelopes via ``kind='percentile'``.
-        - ``'max_abs'``, ``'max'``, ``'min'``, ``'median'``, ``'percentile'`` : compute a
-          single envelope via `librosa.envelope` and reflect its magnitude symmetrically
-          across zero.  Note that ``'median'`` and ``'percentile'`` operate on the signed
-          signal ``y`` (with ``percentile=100.0`` by default unless set in ``envelope_kw``).
 
         Default: ``'minmax'``.
     envelope_kw : dict or None
         Additional keyword arguments forwarded to `librosa.envelope` (for example,
-        ``percentile``, ``mode``, ``center``, or ``frame_length``).
+        ``mode``, ``center``, or ``frame_length``).
         By default, ``frame_length`` is set to the computed hop length and ``center=False``.
-        ``hop_length``, ``axis``, and ``kind`` cannot be overridden here.
+        ``hop_length``, ``axis``, ``kind``, and ``percentile`` cannot be overridden here.
     gap_ratio : float in [0, 1]
         The fraction of the bar width that will be left as a gap between adjacent bars.
     rounding_ratio : float in [0, 1]
@@ -1145,7 +1126,7 @@ def wavebars(
         raise ParameterValueError(f"n_bars={n_bars} must be a positive integer")
     n_bars = int(n_bars)
 
-    hop = max(1, (y.shape[-1] + n_bars - 1) // n_bars)
+    hop = (y.shape[-1] + n_bars - 1) // n_bars
     y_bottom, y_top = _compute_envelope(
         y,
         hop,

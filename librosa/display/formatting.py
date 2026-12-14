@@ -13,6 +13,7 @@ frequencies (linear and log), musical notes, chords, and chromatic scales.
 from __future__ import annotations
 
 import functools
+import numbers
 import warnings
 
 # Third-party imports for plotting and numerical operations
@@ -220,7 +221,9 @@ def _axis_index(axis: Any) -> int:
 
 def _is_finite_real(value: Any) -> bool:
     """Return True if value is a finite real scalar and not a bool."""
-    return not isinstance(value, bool) and bool(np.isfinite(value))
+    return (
+        isinstance(value, numbers.Real) and not isinstance(value, (bool, np.bool_)) and bool(np.isfinite(float(value)))
+    )
 
 
 def _transform_1d(transform: mtransforms.Transform, values: np.ndarray, axis_idx: int) -> np.ndarray:

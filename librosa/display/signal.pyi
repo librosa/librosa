@@ -16,7 +16,7 @@ from matplotlib.markers import MarkerStyle
 from matplotlib.path import Path as MplPath
 from numpy.typing import ArrayLike
 
-type _EnvelopeKind = Literal["minmax", "max", "min", "max_abs", "median", "percentile"]
+type _EnvelopeKind = Literal["minmax", "max_abs"]
 
 class AdaptiveWaveplot:
     _steps_ref: weakref.ref[mlines.Line2D]
