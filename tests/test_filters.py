@@ -378,7 +378,10 @@ def test_wavelet_lengths_noalpha():
 
 @pytest.mark.parametrize("gamma", [0, 20.0, 200.0, None])
 @pytest.mark.parametrize("filter_scale", [0.5, 1.0, 2.0])
-@pytest.mark.parametrize("window", ["boxcar", "hann", "flattop", ("gaussian", 100)])
+@pytest.mark.parametrize(
+    "window",
+    ["boxcar", "hann", "flattop", ("gaussian", 100), ("asym_hann", 0.25), ("gamma", 4.0, 15.0)],
+)
 def test_wavelet_lengths_f_cutoff_identity(gamma, filter_scale, window):
     sr = 22050
     freqs = librosa.cqt_frequencies(n_bins=84, fmin=librosa.note_to_hz("C1"), bins_per_octave=12)
@@ -1507,3 +1510,44 @@ def test_float_window_fractional_and_readonly():
     ro.flags.writeable = False
     w_ro = librosa.filters.__float_window(lambda _n: ro)(16)
     assert np.array_equal(w_ro, ro)
+
+
+@pytest.mark.parametrize("bpo", [12, 24])
+@pytest.mark.parametrize("window", ["hann", ("asym_hann", 0.25), ("gamma", 4.0, 15.0), ("gamma", 4.0, 15.0, True)])
+def test_wavelet_lengths_erb_calibration_invariant(bpo, window):
+    sr = 22050
+    freqs = librosa.cqt_frequencies(n_bins=5 * bpo, fmin=110.0, bins_per_octave=bpo)
+    alpha = librosa.filters._relative_bandwidth(freqs=freqs)  # type: ignore[attr-defined]
+    filter_scale = (float(alpha[0]) / 0.108) * librosa.filters.window_bandwidth(window)
+    _, f_cutoff = librosa.filters.wavelet_lengths(
+        freqs=freqs,
+        sr=sr,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=None,
+    )
+    expected = np.max(freqs + 0.5 * (0.108 * freqs + 24.7))
+    assert np.isclose(f_cutoff, expected)
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        ("asym_hann", 0.0),
+        ("asym_hann", 1.0),
+        ("gamma", 1.0, 15.0),
+        ("gamma", 4.0, 25.0),
+    ],
+)
+def test_window_bandwidth_and_wavelet_lengths_extreme_asymmetric(window):
+    bw = librosa.filters.window_bandwidth(window)
+    assert np.isfinite(bw)
+    assert bw > 0.0
+
+    freqs = librosa.cqt_frequencies(n_bins=60, fmin=110.0, bins_per_octave=12)
+    for gamma in (0, None):
+        lengths, f_cutoff = librosa.filters.wavelet_lengths(freqs=freqs, sr=22050, window=window, gamma=gamma)
+        assert np.all(np.isfinite(lengths))
+        assert np.all(lengths > 0.0)
+        assert np.isfinite(f_cutoff)
+        assert np.isclose(f_cutoff, np.max(freqs + 0.5 * bw * 22050 / lengths))

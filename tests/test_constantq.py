@@ -1988,9 +1988,18 @@ def test_vqt_stft_asymmetric_orientation_parity(window, expect_pre_larger):
         assert vqt_post > vqt_pre
 
 
-@pytest.mark.parametrize("window", [("asym_hann", 0.25), ("gamma", 4.0, 15.0)])
-@pytest.mark.parametrize("gamma", [0, None])
-def test_ivqt_asymmetric_roundtrip_and_complex128(window, gamma):
+@pytest.mark.parametrize(
+    "window,gamma,min_snr_db",
+    [
+        (("asym_hann", 0.25), 0, 35.0),
+        (("asym_hann", 0.25), 20.0, 32.0),
+        (("asym_hann", 0.25), None, 35.0),
+        (("gamma", 4.0, 15.0), 0, 22.0),
+        (("gamma", 4.0, 15.0), 20.0, 14.0),
+        (("gamma", 4.0, 15.0), None, 22.0),
+    ],
+)
+def test_ivqt_asymmetric_roundtrip_and_complex128(window, gamma, min_snr_db):
     sr = 22050
     hop_length = 128
     bpo = 36
@@ -2032,7 +2041,7 @@ def test_ivqt_asymmetric_roundtrip_and_complex128(window, gamma):
 
     sl = slice(4096, len(y) - 4096)
     snr_db = 10.0 * np.log10(np.sum(y[sl] ** 2) / (np.sum((y[sl] - y_hat[sl]) ** 2) + 1e-30))
-    assert snr_db > 20.0
+    assert snr_db > min_snr_db
 
 
 @pytest.mark.parametrize(
@@ -2137,7 +2146,7 @@ def test_griffinlim_vqt_asymmetric(window):
     rel_err = np.linalg.norm(V_mag[:, margin:-margin] - V_gl[:, margin:-margin]) / np.linalg.norm(
         V_mag[:, margin:-margin]
     )
-    assert rel_err < 0.25
+    assert rel_err < 0.18
 
 
 @pytest.mark.parametrize("window", ["hann", "hamming", "blackmanharris"])

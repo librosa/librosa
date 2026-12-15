@@ -1874,6 +1874,11 @@ def asym_hann(
     `librosa.ivqt` to preserve frequency resolution and well-conditioned
     canonical Gabor dual synthesis windows.
 
+    When using `librosa.vqt` with ``gamma=None`` on geometric frequencies,
+    setting ``filter_scale = (alpha / 0.108) * window_bandwidth(window)``
+    (where ``alpha`` is the constant relative bandwidth) calibrates every
+    filter's physical ENBW to ``1.0 * ERB(f) = 0.108 * f + 24.7``.
+
     Note also that `librosa.pseudo_cqt` discards filter phase (and thus
     time-domain window asymmetry).
 
@@ -2001,8 +2006,14 @@ def gamma(
         right-edge truncation leakage at the cost of shorter effective support
         (higher ENBW).
     reverse : bool, default=False
+        If ``False`` (default), the window has a sharp left onset and a
+        decaying right tail (a forward-skewed analysis window matched to
+        decaying envelopes, which exhibits pre-echo before impulses in
+        `librosa.stft` and `librosa.vqt`).
         If ``True``, mirror the envelope around the center ``c`` (putting the
-        exponential tail on the left and the sharp onset on the right).
+        exponential tail on the left and the sharp onset on the right); in
+        `librosa.vqt`, this produces a peak-aligned causal gammatone impulse
+        response with minimal pre-echo and exponential ringing after impulses.
     fftbins : bool, default=True
         If ``True``, create a periodic window for FFT / STFT / VQT analysis
         (evaluated on length ``Nx + 1`` and truncated to ``Nx``).
@@ -2036,6 +2047,11 @@ def gamma(
     ``filter_scale`` or smaller ``hop_length`` in `librosa.vqt` /
     `librosa.ivqt` to preserve frequency resolution and well-conditioned
     canonical Gabor dual synthesis windows.
+
+    When using `librosa.vqt` with ``gamma=None`` on geometric frequencies,
+    setting ``filter_scale = (alpha / 0.108) * window_bandwidth(window)``
+    (where ``alpha`` is the constant relative bandwidth) calibrates every
+    filter's physical ENBW to ``1.0 * ERB(f) = 0.108 * f + 24.7``.
 
     Note also that `librosa.pseudo_cqt` discards filter phase (and thus
     time-domain window asymmetry).
@@ -2141,7 +2157,9 @@ def get_window(window: _WindowSpec, Nx: int, *, fftbins: bool = True) -> np.ndar
           - ``('asym_hann', skew)`` or ``('asym_hann', skew, power)``:
             Peak-centered asymmetric Hann window; see `asym_hann` for details.
           - ``('gamma', order, decay)`` or ``('gamma', order, decay, reverse)``:
-            Peak-centered gamma / gammatone envelope; see `gamma` for details.
+            Peak-centered gamma / gammatone envelope (use ``reverse=True`` for
+            a causal gammatone impulse response in `librosa.vqt`); see `gamma`
+            for details.
 
         - If numeric, it is treated as the beta parameter of the ``'kaiser'``
           window, as in `scipy.signal.get_window`.
