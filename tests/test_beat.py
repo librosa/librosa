@@ -150,6 +150,28 @@ def test_beat(ysr, hop, oenv, with_audio, start_bpm, bpm, trim, tightness, prior
         assert beats.max() <= len(oenv)
 
 
+@pytest.mark.parametrize("trim", [False, True])
+@pytest.mark.parametrize("sparse", [False, True])
+@pytest.mark.parametrize("oenv", [-np.ones(200), -np.linspace(1, 2, 200)])
+def test_beat_nonpositive_onsets(oenv, trim, sparse):
+    # Every frame of the local score here lands at or below the trim threshold,
+    # so the leading and trailing trim scans have no in-range frame to stop on.
+    _tempo, beats = librosa.beat.beat_track(
+        onset_envelope=oenv.astype(np.float32),
+        sr=22050,
+        hop_length=512,
+        bpm=120.0,
+        trim=trim,
+        sparse=sparse,
+    )
+
+    if sparse:
+        assert len(beats) == 0
+    else:
+        assert beats.shape == oenv.shape
+        assert not np.any(beats)
+
+
 @pytest.mark.parametrize("tightness", [-1, -0.5, 0])
 def test_beat_bad_tightness(ysr, tightness):
     y, sr = ysr
