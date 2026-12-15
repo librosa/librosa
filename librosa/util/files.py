@@ -8,6 +8,7 @@ import glob
 import html as html_lib
 import json
 import os
+import tempfile
 import tomllib
 from importlib import resources
 from typing import Any
@@ -45,7 +46,8 @@ def _resource_file(package: str, resource: str):
 
 with _resource_file("librosa.util.example_data", "registry.txt") as reg:
     __GOODBOY.load_registry(str(reg))
-    # We want to bypass version checks here to allow asynchronous updates for new releases
+    # We want to bypass hash checks here to allow asynchronous updates for new releases;
+    # cache staleness for these indices is handled lazily in cite() via _fetch_index().
     __GOODBOY.registry["version_index.msgpack"] = None
     __GOODBOY.registry["bib_index.msgpack"] = None
 
@@ -369,8 +371,88 @@ def __get_files(dir_name: str | os.PathLike[Any], extensions: set[str]):
     return myfiles
 
 
+def _record_fetch_action(fname: str, action: str, _pooch: pooch.Pooch) -> tuple[str, str]:
+    """Return both the cached file path and the action taken by Pooch."""
+    return fname, action
+
+
+def _load_msgpack_dict(path: str, fname: str) -> dict[str, str]:
+    """Load and validate a msgpack file expected to contain a dictionary."""
+    with open(path, "rb") as fdesc:
+        data: dict[str, str] = msgpack.load(fdesc)
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected mapping in '{fname}', got {type(data).__name__}.")
+    return data
+
+
+def _refresh_index(fname: str, *, required_key: str | None = None) -> dict[str, str]:
+    """Download a fresh copy of a msgpack index file and atomically update the cache.
+
+    When ``required_key`` is provided, the cached file on disk is only replaced if
+    the downloaded index actually contains ``required_key`` (avoiding needless
+    rewrites or clobbering local edits on bogus version lookups).
+    """
+    url = __GOODBOY.get_url(fname)
+    target = __GOODBOY.abspath / fname
+    downloader = pooch.HTTPDownloader()
+
+    pooch.get_logger().info(
+        "Updating file '%s' from '%s' to '%s'.",
+        fname,
+        url,
+        str(__GOODBOY.abspath),
+    )
+
+    writable_cache = True
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=f".{fname}.", delete=False) as tmp:
+            tmp_path = tmp.name
+    except OSError:
+        # Cache directory is read-only (e.g., read-only LIBROSA_DATA_DIR);
+        # download to the system temp directory so lookup can still succeed.
+        writable_cache = False
+        with tempfile.NamedTemporaryFile(prefix=f".{fname}.", delete=False) as tmp:
+            tmp_path = tmp.name
+
+    try:
+        downloader(url, tmp_path, __GOODBOY)
+        data = _load_msgpack_dict(tmp_path, fname)
+        should_replace = writable_cache and (required_key is None or required_key in data)
+        if should_replace:
+            with contextlib.suppress(OSError):
+                os.replace(tmp_path, target)
+                tmp_path = ""
+        return data
+    finally:
+        if tmp_path:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
+
+
+def _fetch_index(fname: str, version: str) -> dict[str, str]:
+    """Load a citation msgpack index from the Pooch cache, refreshing on miss."""
+    data_path, action = __GOODBOY.fetch(fname, processor=_record_fetch_action)
+    try:
+        index = _load_msgpack_dict(data_path, fname)
+    except (msgpack.UnpackException, ValueError):
+        if action == "fetch":
+            return _refresh_index(fname)
+        with contextlib.suppress(OSError):
+            os.unlink(data_path)
+        raise
+
+    if version not in index and action == "fetch":
+        return _refresh_index(fname, required_key=version)
+
+    return index
+
+
 def cite(version: str | None = None, *, bib: bool = False) -> str:
     r"""Print the citation information for librosa.
+
+    Citation indices are cached locally and automatically refreshed from the
+    remote repository if a requested version is not found in the local cache.
 
     Parameters
     ----------
@@ -406,22 +488,18 @@ def cite(version: str | None = None, *, bib: bool = False) -> str:
     if version is None:
         version = librosa_version
 
-    version_data = __GOODBOY.fetch("version_index.msgpack")
-    with open(version_data, "rb") as fdesc:
-        version_index: dict[str, str] = msgpack.load(fdesc)
+    if "dev" in version:
+        raise ParameterValueError(
+            f"Version {version} is not yet released and therefore does not yet have a citable DOI."
+        )
+
+    version_index = _fetch_index("version_index.msgpack", version)
 
     if version not in version_index:
-        if "dev" in version:
-            raise ParameterValueError(
-                f"Version {version} is not yet released and therefore does not yet have a citable DOI."
-            )
-        else:
-            raise ParameterValueError(f"Version {version} not found in the citation index")
+        raise ParameterValueError(f"Version {version} not found in the citation index")
 
     if bib:
-        bib_data = __GOODBOY.fetch("bib_index.msgpack")
-        with open(bib_data, "rb") as fdesc:
-            bib_index: dict[str, str] = msgpack.load(fdesc)
+        bib_index = _fetch_index("bib_index.msgpack", version)
 
         try:
             return bib_index[version]
