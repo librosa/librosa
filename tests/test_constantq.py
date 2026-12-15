@@ -2089,7 +2089,7 @@ def test_ivqt_asymmetric_impulse_peak_alignment(window):
 
 
 @pytest.mark.parametrize("window", [("asym_hann", 0.25), ("gamma", 4.0, 15.0)])
-def test_griffinlim_vqt_asymmetric(window):
+def test_griffinlim_vqt_asymmetric(window, rng):
     sr = 22050
     hop_length = 128
     bpo = 36
@@ -2122,7 +2122,7 @@ def test_griffinlim_vqt_asymmetric(window):
         length=len(y),
         res_type="polyphase",
         dtype=np.float64,
-        rng=0,
+        rng=rng,
     )
     assert y_gl.dtype == np.float64
     assert np.all(np.isfinite(y_gl))

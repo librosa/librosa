@@ -1444,13 +1444,12 @@ def test_get_window_asymmetric_edge_validation():
         )
 
 
-def test_asym_hann_window_sumsquare_and_stft_roundtrip():
+def test_asym_hann_window_sumsquare_and_stft_roundtrip(rng):
     n_fft = 256
     hop = n_fft // 2
     wss = librosa.filters.window_sumsquare(window=("asym_hann", 0.5, 0.5), n_frames=16, hop_length=hop, n_fft=n_fft)
     assert np.allclose(wss[n_fft:-n_fft], 1.0, atol=1e-6)
 
-    rng = np.random.default_rng(0)
     y = rng.standard_normal(4096).astype(np.float64)
     for skew in [0.25, 0.75]:
         win = ("asym_hann", skew, 0.5)
