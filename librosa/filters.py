@@ -2062,10 +2062,10 @@ def gamma(
 
     References
     ----------
-    .. [#] Johannesma, Peter I. M.
-        "The pre-response stimulus ensemble of neurons in the cochlear nucleus."
-        In Proceedings of the IPO Symposium on Hearing Theory, Eindhoven,
-        pp. 58-69, 1972.
+    .. [#] Aertsen, Ad M. H. J., and Peter I. M. Johannesma.
+        "Spectro-temporal receptive fields of auditory neurons in the
+        grassfrog. I. Characterization of tonal and natural stimuli."
+        Biological Cybernetics, vol. 38, no. 4, pp. 223-234, 1980.
     .. [#] Patterson, Roy D., Ken Robinson, John Holdsworth, David McKeown,
         C. Zhang, and Michael Allerhand.
         "Complex sounds and auditory images."
