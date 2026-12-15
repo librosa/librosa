@@ -2379,7 +2379,9 @@ def __clip_freqs(
     # Assuming non-monotonicity here: find the
     # maximum cutoff frequency such that all frequencies
     # below it land below the Nyquist frequency.
-    f_cutoff = np.maximum.accumulate(freqs * (1 + 0.5 * window_bw / Q) + 0.5 * gamma_)
+    f_cutoff = np.maximum.accumulate(
+        freqs * (1 + 0.5 * window_bw / Q) + 0.5 * window_bw * gamma_ / float(filter_scale)
+    )
 
     idx = np.searchsorted(f_cutoff, sr / 2.0, side="left")
 
