@@ -1823,8 +1823,9 @@ def asym_hann(
     and is zero outside. Limiting cases include the standard symmetric Hann
     window (``skew=0.5, power=1.0``), the square-root Hann window
     (``skew=0.5, power=0.5``), and one-sided half-Hann lobes (``skew=0.0``
-    or ``skew=1.0``). Asymmetric raised-cosine windows are commonly used to
-    trade pre-onset ringing against latency and spectral selectivity [#]_ [#]_.
+    or ``skew=1.0``). Asymmetric raised-cosine windows are used in low-delay
+    STFT analysis-synthesis and to trade pre-echo against spectral selectivity
+    [#]_ [#]_.
 
     Parameters
     ----------
@@ -1969,8 +1970,9 @@ def gamma(
 ) -> NDArray[np.float64]:
     """Construct a peak-centered gamma / gammatone envelope window.
 
-    Gammatone envelopes model the impulse response of human auditory filters
-    [#]_ [#]_. Because the gamma function has infinite exponential support,
+    Gammatone envelopes model the impulse response of auditory filters
+    [#]_ [#]_ and are used for complex-valued auditory frequency analysis and
+    synthesis [#]_. Because the gamma function has infinite exponential support,
     the dimensionless ``decay`` parameter fixes the time constant
     ``tau = c / decay`` relative to the half-width ``c`` (``c = Nx / 2`` for
     ``fftbins=True``, ``c = (Nx - 1) / 2`` for ``fftbins=False``), ensuring
@@ -2060,14 +2062,17 @@ def gamma(
 
     References
     ----------
-    .. [#] Patterson, Roy D., Kerry Robinson, John Holdsworth, Duncan McKeown,
+    .. [#] Johannesma, Peter I. M.
+        "The pre-response stimulus ensemble of neurons in the cochlear nucleus."
+        In Proceedings of the IPO Symposium on Hearing Theory, Eindhoven,
+        pp. 58-69, 1972.
+    .. [#] Patterson, Roy D., Ken Robinson, John Holdsworth, David McKeown,
         C. Zhang, and Michael Allerhand.
         "Complex sounds and auditory images."
         In Auditory Physiology and Perception, pp. 429-446. Pergamon, 1992.
-    .. [#] Slaney, Malcolm.
-        "An Efficient Implementation of the Patterson-Holdsworth Auditory
-        Filter Bank."
-        Apple Computer Technical Report #35, 1993.
+    .. [#] Hohmann, Volker.
+        "Frequency analysis and synthesis using a gammatone filterbank."
+        Acta Acustica united with Acustica, vol. 88, no. 3, pp. 433-442, 2002.
 
     Examples
     --------
