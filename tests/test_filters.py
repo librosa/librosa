@@ -376,6 +376,24 @@ def test_wavelet_lengths_noalpha():
         librosa.filters.wavelet_lengths(freqs=[64], alpha=None)
 
 
+@pytest.mark.parametrize("gamma", [0, 20.0, 200.0, None])
+@pytest.mark.parametrize("filter_scale", [0.5, 1.0, 2.0])
+@pytest.mark.parametrize("window", ["boxcar", "hann", "flattop", ("gaussian", 100)])
+def test_wavelet_lengths_f_cutoff_identity(gamma, filter_scale, window):
+    sr = 22050
+    freqs = librosa.cqt_frequencies(n_bins=84, fmin=librosa.note_to_hz("C1"), bins_per_octave=12)
+    lengths, f_cutoff = librosa.filters.wavelet_lengths(
+        freqs=freqs,
+        sr=sr,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=gamma,
+    )
+    bw = librosa.filters.window_bandwidth(window)
+    expected = np.max(freqs + 0.5 * bw * sr / lengths)
+    assert np.isclose(f_cutoff, expected)
+
+
 def test_window_bandwidth():
 
     hann_bw = librosa.filters.window_bandwidth("hann")

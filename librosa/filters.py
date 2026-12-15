@@ -1230,6 +1230,9 @@ def wavelet_lengths(
 
             B[k] = alpha[k] * freqs[k] + gamma
 
+        The physical equivalent noise bandwidth (ENBW) of the k'th filter is
+        ``(window_bandwidth(window) / filter_scale) * B[k]``.
+
         ``alpha[k]`` is twice the relative difference between ``freqs[k+1]`` and ``freqs[k-1]``::
 
             alpha[k] = (freqs[k + 1] - freqs[k - 1]) / (freqs[k + 1] + freqs[k - 1])
@@ -1268,8 +1271,9 @@ def wavelet_lengths(
     lengths : np.ndarray
         The length of each filter.
     f_cutoff : float
-        The lowest frequency at which all filters' main lobes have decayed by
-        at least 3dB.
+        The maximum upper half-ENBW cutoff frequency across all filters,
+        computed via `window_bandwidth` as
+        ``max(freqs + 0.5 * window_bandwidth(window) * sr / lengths)``.
 
         This second output serves in cqt and vqt to ensure that all wavelet
         bands remain below the Nyquist frequency.
@@ -1317,7 +1321,8 @@ def wavelet_lengths(
     Q = float(filter_scale) / alpha
 
     # How far up does our highest frequency reach?
-    f_cutoff = max(freqs * (1 + 0.5 * window_bandwidth(window) / Q) + 0.5 * gamma_)
+    bw = window_bandwidth(window)
+    f_cutoff = max(freqs * (1 + 0.5 * bw / Q) + 0.5 * bw * gamma_ / float(filter_scale))
 
     # Convert frequencies to filter lengths
     lengths = Q * sr / (freqs + gamma_ / alpha)

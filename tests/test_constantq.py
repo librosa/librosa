@@ -1739,3 +1739,206 @@ def test_griffinlim_vqt_zero_iter_and_empty(y_chirp):
     )
     assert np.all(np.isfinite(y_1bin))
     assert y_1bin.dtype == np.float32
+
+
+@pytest.mark.parametrize(
+    "fmin,n_bins,window,filter_scale,gamma",
+    [
+        (32.0, 88, "flattop", 1.0, 200.0),
+        (32.0, 88, "hann", 0.5, 200.0),
+        (33.0, 87, "flattop", 0.5, None),
+    ],
+)
+def test_vqt_scaled_gamma_nyquist_guard(y_cqt, sr_cqt, fmin, n_bins, window, filter_scale, gamma):
+    # Cases where the unscaled cutoff falls below sr/2 while the true upper half-ENBW
+    # cutoff exceeds sr/2 must raise ParameterError.
+    freqs = librosa.cqt_frequencies(n_bins=n_bins, fmin=fmin, bins_per_octave=12)
+    alpha = librosa.filters._relative_bandwidth(freqs=freqs)  # type: ignore[attr-defined]
+    gamma_ = alpha * 24.7 / 0.108 if gamma is None else gamma
+    bw = librosa.filters.window_bandwidth(window)
+    Q = float(filter_scale) / alpha
+    unscaled_cutoff = max(freqs * (1 + 0.5 * bw / Q) + 0.5 * gamma_)
+    assert unscaled_cutoff < sr_cqt / 2.0
+
+    _, f_cutoff = librosa.filters.wavelet_lengths(
+        freqs=freqs,
+        sr=sr_cqt,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=gamma,
+        alpha=alpha,
+    )
+    assert f_cutoff > sr_cqt / 2.0
+
+    with pytest.raises(librosa.ParameterError):
+        librosa.vqt(
+            y=y_cqt,
+            sr=sr_cqt,
+            fmin=fmin,
+            n_bins=n_bins,
+            bins_per_octave=12,
+            window=window,
+            filter_scale=filter_scale,
+            gamma=gamma,
+        )
+
+    # Auto-clipping (n_bins=None) must agree with wavelet_lengths' scaled cutoff
+    V = librosa.vqt(
+        y=y_cqt,
+        sr=sr_cqt,
+        fmin=fmin,
+        n_bins=None,
+        bins_per_octave=12,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=gamma,
+    )
+    assert V.shape[-2] < n_bins
+    with pytest.raises(librosa.ParameterError):
+        librosa.vqt(
+            y=y_cqt,
+            sr=sr_cqt,
+            fmin=fmin,
+            n_bins=V.shape[-2] + 1,
+            bins_per_octave=12,
+            window=window,
+            filter_scale=filter_scale,
+            gamma=gamma,
+        )
+
+
+@pytest.mark.parametrize(
+    "window,filter_scale,gamma,hop_length",
+    [
+        ("hann", 1.0, 500.0, 256),
+        ("flattop", 0.5, 50.0, 32),
+        ("flattop", 1.5, 20.0, 128),
+        ("flattop", 0.5, None, 64),
+        ("flattop", 1.5, None, 128),
+    ],
+)
+def test_vqt_scaled_gamma_octave_schedule_and_roundtrip(window, filter_scale, gamma, hop_length):
+    sr = 22050
+    fmin = float(librosa.note_to_hz("C1"))
+    n_bins = 84
+    freqs = librosa.cqt_frequencies(n_bins=n_bins, fmin=fmin, bins_per_octave=12)
+    alpha = librosa.filters._relative_bandwidth(freqs=freqs)  # type: ignore[attr-defined]
+    _, f_cutoff = librosa.filters.wavelet_lengths(
+        freqs=freqs,
+        sr=sr,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=gamma,
+        alpha=alpha,
+    )
+
+    octaves = librosa.core.constantq.__vqt_octave_schedule(  # type: ignore[attr-defined]
+        sr=sr,
+        freqs=freqs,
+        alpha=alpha,
+        hop_length=hop_length,
+        bins_per_octave=12,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=gamma,
+        filter_cutoff=f_cutoff,
+    )
+
+    # Every scheduled octave must keep its true scaled cutoff within my_sr / 2
+    for sl, my_sr, _, _ in octaves:
+        _, fc_oct = librosa.filters.wavelet_lengths(
+            freqs=freqs[sl],
+            sr=my_sr,
+            window=window,
+            filter_scale=filter_scale,
+            gamma=gamma,
+            alpha=alpha[sl],
+        )
+        assert fc_oct <= my_sr / 2.0
+
+    # Verify downsampling is delayed when scaled gamma pushes fc_next > my_sr / 4
+    if gamma == 500.0 and window == "hann" and filter_scale == 1.0:
+        assert [ds for _, _, _, ds in octaves] == [1, 2, 4, 8, 16, 16, 16]
+
+    y = make_signal(sr, 1.5, fmin="C2", fmax="C4")
+    V = librosa.vqt(
+        y,
+        sr=sr,
+        hop_length=hop_length,
+        fmin=fmin,
+        n_bins=n_bins,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=gamma,
+        res_type="polyphase",
+    )
+    y_rec = librosa.ivqt(
+        V,
+        sr=sr,
+        hop_length=hop_length,
+        fmin=fmin,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=gamma,
+        length=len(y),
+        res_type="polyphase",
+    )
+    assert len(y_rec) == len(y)
+    assert np.all(np.isfinite(y_rec))
+    if gamma != 500.0:
+        sl_mid = slice(sr // 2, -sr // 2)
+        rel_err = np.linalg.norm(y[sl_mid] - y_rec[sl_mid]) / np.linalg.norm(y[sl_mid])
+        assert rel_err < 0.25, rel_err
+
+
+@pytest.mark.parametrize("window", ["hann", "flattop"])
+@pytest.mark.parametrize("filter_scale", [0.5, 1.0, 2.0])
+def test_cqt_gamma_zero_bit_identity(window, filter_scale):
+    sr = 22050
+    freqs = librosa.cqt_frequencies(n_bins=84, fmin=librosa.note_to_hz("C1"), bins_per_octave=12)
+    alpha = librosa.filters._relative_bandwidth(freqs=freqs)  # type: ignore[attr-defined]
+    bw = librosa.filters.window_bandwidth(window)
+    Q = float(filter_scale) / alpha
+
+    expected_cutoff = max(freqs * (1 + 0.5 * bw / Q) + 0.5 * 0)
+    _, f_cutoff = librosa.filters.wavelet_lengths(
+        freqs=freqs,
+        sr=sr,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=0,
+        alpha=alpha,
+    )
+    assert f_cutoff == expected_cutoff
+    assert type(f_cutoff) is type(expected_cutoff)
+
+    if filter_scale == 1.0:
+        y = make_signal(sr, 1.0, fmin="C2", fmax="C4")
+        C = librosa.cqt(y, sr=sr, hop_length=256, window=window, filter_scale=filter_scale, res_type="polyphase")
+        V = librosa.vqt(
+            y,
+            sr=sr,
+            hop_length=256,
+            window=window,
+            filter_scale=filter_scale,
+            gamma=0,
+            intervals="equal",
+            res_type="polyphase",
+        )
+        assert np.array_equal(C, V)
+
+        yc = librosa.icqt(
+            C, sr=sr, hop_length=256, window=window, filter_scale=filter_scale, length=len(y), res_type="polyphase"
+        )
+        yv = librosa.ivqt(
+            V,
+            sr=sr,
+            hop_length=256,
+            window=window,
+            filter_scale=filter_scale,
+            gamma=0,
+            intervals="equal",
+            length=len(y),
+            res_type="polyphase",
+        )
+        assert np.array_equal(yc, yv)
