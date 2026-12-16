@@ -227,6 +227,8 @@ def test_resample_stereo(resample_audio, sr_out, res_type, fix):
         "soxr_mq",
         "soxr_hq",
         "soxr_vhq",
+        "kaiser2x",
+        "kaiser2x_zero",
     ],
 )
 @pytest.mark.parametrize("sr_out", [11025, 22050, 44100])

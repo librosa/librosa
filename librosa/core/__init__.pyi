@@ -90,6 +90,7 @@ from .pitch import piptrack as piptrack
 from .pitch import pitch_tuning as pitch_tuning
 from .pitch import pyin as pyin
 from .pitch import yin as yin
+from .resampling import resample_2x as resample_2x
 from .spectrum import amplitude_to_db as amplitude_to_db
 from .spectrum import db_to_amplitude as db_to_amplitude
 from .spectrum import db_to_power as db_to_power

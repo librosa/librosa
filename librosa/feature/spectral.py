@@ -1458,6 +1458,8 @@ def chroma_cqt(
                 n_bins=n_octaves * bins_per_octave,
                 bins_per_octave=bins_per_octave,
                 tuning=tuning,
+                # DEPRECATED: switch to res_type="kaiser2x" in 2.0.0.
+                res_type="soxr_hq",
             )
         )
 
@@ -1761,6 +1763,8 @@ def chroma_vqt(
                 n_bins=n_octaves * bins_per_octave,
                 bins_per_octave=bins_per_octave,
                 gamma=gamma,
+                # DEPRECATED: switch to res_type="kaiser2x" in 2.0.0.
+                res_type="soxr_hq",
             )
         )
 

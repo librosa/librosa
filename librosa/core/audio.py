@@ -21,6 +21,7 @@ from ..exceptions import (
     ParameterValueError,
 )
 from ..util.files import example
+from . import resampling
 from .convert import frames_to_samples, frequency_weighting, time_to_samples
 
 if TYPE_CHECKING:
@@ -713,6 +714,13 @@ def resample[FloatT: np.floating](
             `samplerate` repeat the last value between samples. (very fast, but not bandlimited)
         'sinc_best', 'sinc_medium' or 'sinc_fastest'
             `samplerate` high-, medium-, and low-quality bandlimited sinc interpolation.
+        'kaiser2x'
+            Zero-phase 447-tap Kaiser-windowed anti-aliasing polyphase FIR resampler
+            for power-of-2 sample-rate ratios, using reflection padding at signal
+            boundaries. See `resample_2x`.
+        'kaiser2x_zero'
+            Same as ``'kaiser2x'``, but using zero-padding at signal boundaries for
+            compatibility with ``soxr`` boundary conventions.
 
         .. note::
             Not all options yield a bandlimited interpolator. If you use `soxr_qq`, `polyphase`,
@@ -727,7 +735,8 @@ def resample[FloatT: np.floating](
 
         .. note::
             When using ``res_type='polyphase'``, only integer sampling rates are
-            supported.
+            supported. When using ``res_type='kaiser2x'`` or ``res_type='kaiser2x_zero'``,
+            only power-of-2 sample-rate ratios are supported.
 
     fix : bool
         adjust the length of the resampled signal to be of size exactly
@@ -753,10 +762,12 @@ def resample[FloatT: np.floating](
     ------
     ParameterValueError
         If ``res_type='polyphase'`` and ``orig_sr`` or ``target_sr`` are not both
-        integer-valued.
+        integer-valued, or if ``res_type`` is ``'kaiser2x'`` or ``'kaiser2x_zero'``
+        and the sample-rate ratio is not a power of 2.
 
     See Also
     --------
+    resample_2x
     librosa.util.fix_length
     scipy.signal.resample
     resampy
@@ -786,7 +797,27 @@ def resample[FloatT: np.floating](
 
     n_samples = int(np.ceil(y.shape[axis] * ratio))
 
-    if res_type in ("scipy", "fft"):
+    if res_type == "kaiser2x":
+        y_hat = resampling._resample_2x_validated(
+            y,
+            orig_sr=orig_sr,
+            target_sr=target_sr,
+            fix=False,
+            scale=False,
+            axis=axis,
+            pad_mode="reflect",
+        )
+    elif res_type == "kaiser2x_zero":
+        y_hat = resampling._resample_2x_validated(
+            y,
+            orig_sr=orig_sr,
+            target_sr=target_sr,
+            fix=False,
+            scale=False,
+            axis=axis,
+            pad_mode="constant",
+        )
+    elif res_type in ("scipy", "fft"):
         import scipy.signal
 
         y_hat = scipy.signal.resample(y, n_samples, axis=axis)
