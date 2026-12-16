@@ -512,9 +512,6 @@ def _fused_downsample_into(
     pad_mode : {'reflect', 'constant'}
         Boundary extension mode applied to ``source``.
     """
-    if n_out <= 0:
-        return
-
     total_in_needed = 2 * (n_out - 1) + _FILTER_LEN
     fft_in = _choose_fft_size(total_in_needed, min_fft=512, max_fft=2 * _MIN_FFT_SIZE)
     fft_size_out = fft_in // 2
@@ -602,9 +599,6 @@ def _fused_upsample_into(
     pad_mode : {'reflect', 'constant'}
         Logical boundary extension mode applied to ``source``.
     """
-    if n_out_per_branch <= 0:
-        return
-
     kernel_length = 2 * _HALF_TAPS
     total_padded_length = n_out_per_branch + kernel_length - 1
     fft_size = _choose_fft_size(total_padded_length, min_fft=256, max_fft=_MIN_FFT_SIZE)
@@ -824,8 +818,7 @@ def _resample_2x_validated[FloatT: np.floating](
     ratio = float(target_sr) / float(orig_sr)
     if fix:
         expected_length = int(np.ceil(y.shape[axis_norm] * ratio))
-        if out.shape[axis_norm] != expected_length:
-            out = util.fix_length(out, size=expected_length, axis=axis_norm)
+        out = util.fix_length(out, size=expected_length, axis=axis_norm)
 
     if scale:
         # out is always freshly allocated when direction != 0, so in-place scaling avoids an extra copy

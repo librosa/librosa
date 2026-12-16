@@ -283,6 +283,9 @@ def test_validation_errors(rng):
         librosa.resample_2x(x, orig_sr=2**1100, target_sr=1)
 
     with pytest.raises(librosa.ParameterValueError, match="power-of-2"):
+        librosa.resample_2x(x, orig_sr=1e308, target_sr=1e-308)
+
+    with pytest.raises(librosa.ParameterValueError, match="power-of-2"):
         librosa.resample_2x(x, orig_sr=44100, target_sr=16000)
 
     with pytest.raises(librosa.ParameterValueError, match="power-of-2"):

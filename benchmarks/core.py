@@ -37,6 +37,8 @@ class Resample:
 
     def setup(self, res_type: str, duration: float) -> None:
         """Generate a 44.1 kHz synthetic signal and warm up resampling."""
+        if res_type == "kaiser2x" and not hasattr(librosa, "resample_2x"):
+            raise NotImplementedError("kaiser2x resampling is not available on this revision")
         self.orig_sr = 44100
         self.target_sr = SR
         self.y = make_signal(duration=duration, sr=self.orig_sr)
