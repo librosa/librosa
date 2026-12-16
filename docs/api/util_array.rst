@@ -6,6 +6,7 @@ Array shape manipulation
     :nosignatures:
 
     frame
+    frame_inverse
     pad_center
     expand_to
     fix_length

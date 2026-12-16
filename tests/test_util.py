@@ -74,6 +74,74 @@ def test_frame_0stride():
     assert np.allclose(xf, xfpad2)
 
 
+@pytest.mark.parametrize("frame_length", [4, 8])
+@pytest.mark.parametrize("hop_length", [2, 4])
+@pytest.mark.parametrize("axis", [0, -1])
+def test_frame_inverse_roundtrip(frame_length, hop_length, axis, rng):
+    # this is a regression test for
+    # https://github.com/librosa/librosa/issues/1197
+    x = rng.standard_normal(size=64)
+    frames = librosa.util.frame(x, frame_length=frame_length, hop_length=hop_length, axis=axis)
+    y = librosa.util.frame_inverse(frames, hop_length=hop_length, axis=axis)
+
+    assert y.ndim == 1
+    assert y.shape[0] == (frames.shape[axis] - 1) * hop_length + frame_length
+    assert np.allclose(y, x[: y.shape[0]])
+
+
+def test_frame_inverse_multichannel(rng):
+    y = rng.standard_normal(size=(2, 64))
+    frames = librosa.util.frame(y, frame_length=8, hop_length=2)
+
+    assert np.allclose(librosa.util.frame_inverse(frames, hop_length=2), y)
+
+
+def test_frame_inverse_window(rng):
+    x = rng.standard_normal(size=64)
+    window = np.hanning(8)
+    frames = librosa.util.frame(x, frame_length=8, hop_length=2) * window[:, np.newaxis]
+
+    y = librosa.util.frame_inverse(frames, hop_length=2, window=window)
+
+    # the window tapers to zero, so the tapered edges are not recovered
+    assert np.allclose(y[4:-4], x[4:-4])
+    assert np.allclose(y[:1], 0)
+    assert np.allclose(y[-1:], 0)
+
+
+def test_frame_inverse_length(rng):
+    x = rng.standard_normal(size=64)
+    frames = librosa.util.frame(x, frame_length=8, hop_length=2)
+
+    y_short = librosa.util.frame_inverse(frames, hop_length=2, length=10)
+    assert np.allclose(y_short, x[:10])
+
+    y_long = librosa.util.frame_inverse(frames, hop_length=2, length=80)
+    assert y_long.shape[0] == 80
+    assert np.allclose(y_long[:64], x)
+    assert np.allclose(y_long[64:], 0)
+
+
+def test_frame_inverse_dtype(rng):
+    x = rng.standard_normal(size=64).astype(np.float32)
+    frames = librosa.util.frame(x, frame_length=8, hop_length=2)
+
+    assert librosa.util.frame_inverse(frames, hop_length=2).dtype == np.float32
+
+
+def test_frame_inverse_errors():
+    frames = librosa.util.frame(np.arange(16), frame_length=4, hop_length=2)
+
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.util.frame_inverse(frames, hop_length=0)
+
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.util.frame_inverse(frames, hop_length=2, length=0)
+
+    with pytest.raises(librosa.ParameterShapeError):
+        librosa.util.frame_inverse(frames, hop_length=2, window=np.ones(3))
+
+
 @pytest.mark.parametrize("frame_length", [5, 10])
 @pytest.mark.parametrize("hop_length", [1, 2])
 @pytest.mark.parametrize("ndim", [2, 3, 4, 5])
