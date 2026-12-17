@@ -82,3 +82,4 @@ Usage Guidance
     StreamBufferError
     StreamTimeoutError
     LibrosaNotImplementedError
+    ArrayAPIFallbackWarning
