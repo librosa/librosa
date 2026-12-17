@@ -326,7 +326,28 @@ def _is_cpu_device(dev: Any) -> bool:
     return _device_key(dev)[0] == "cpu"
 
 
-def _devices_match(src_dev: Any, dst_dev: Any) -> bool:
+def _default_device_index(kind: str, *, ns: CanonicalNamespace | None = None) -> int:
+    """Return the active default device index for ``kind`` (preferring ``ns`` when given)."""
+    if kind == "cuda":
+        order = ("cupy", "torch") if ns == "cupy" else ("torch", "cupy")
+        for backend in order:
+            if backend == "torch":
+                torch_mod = sys.modules.get("torch")
+                if torch_mod is not None:
+                    cuda = getattr(torch_mod, "cuda", None)
+                    if cuda is not None and cuda.is_available():
+                        return int(cuda.current_device())
+            elif backend == "cupy":
+                cupy_mod = sys.modules.get("cupy")
+                if cupy_mod is not None:
+                    try:
+                        return int(cupy_mod.cuda.Device().id)
+                    except (AttributeError, RuntimeError):
+                        continue
+    return 0
+
+
+def _devices_match(src_dev: Any, dst_dev: Any, *, ns: CanonicalNamespace | None = None) -> bool:
     """Return ``True`` if ``src_dev`` satisfies ``dst_dev`` (``None`` matches any device)."""
     if dst_dev is None or src_dev == dst_dev:
         return True
@@ -337,7 +358,38 @@ def _devices_match(src_dev: Any, dst_dev: Any) -> bool:
         return False
     if src_kind == "cpu":
         return True
-    return (0 if src_idx is None else src_idx) == (0 if dst_idx is None else dst_idx)
+    resolved_src_idx = _default_device_index(src_kind, ns=ns) if src_idx is None else src_idx
+    resolved_dst_idx = _default_device_index(dst_kind, ns=ns) if dst_idx is None else dst_idx
+    return resolved_src_idx == resolved_dst_idx
+
+
+def _namespace_supports_device(
+    ns: CanonicalNamespace,
+    target_device: Any,
+    *,
+    xp: ModuleType | None = None,
+) -> bool:
+    """Return ``True`` if canonical namespace ``ns`` can reside on ``target_device``."""
+    if target_device is None:
+        return True
+    kind, _ = _device_key(target_device)
+    if ns == "numpy":
+        return kind == "cpu"
+    if ns == "cupy":
+        return kind == "cuda"
+    if ns == "torch":
+        return kind in {"cpu", "cuda", "rocm", "mps", "xpu", "meta", "hpu", "mtia"}
+    if ns == "jax":
+        return kind in {"cpu", "cuda", "rocm", "gpu", "tpu"}
+    if xp is not None:
+        if kind == "cpu":
+            return True
+        info_fn = getattr(xp, "__array_namespace_info__", None)
+        if callable(info_fn):
+            devices_fn = getattr(info_fn(), "devices", None)
+            if callable(devices_fn):
+                return any(_devices_match(dev, target_device) for dev in devices_fn())
+    return True
 
 
 def _resolve_device_for_xp(xp: ModuleType, target_device: Any) -> Any:
@@ -359,7 +411,8 @@ def _resolve_device_for_xp(xp: ModuleType, target_device: Any) -> Any:
         if isinstance(target_device, str):
             return torch_mod.device(target_device)
         kind, idx = _device_key(target_device)
-        return torch_mod.device(kind) if idx is None else torch_mod.device(kind, idx)
+        torch_kind = "cuda" if kind == "rocm" else kind
+        return torch_mod.device(torch_kind) if idx is None else torch_mod.device(torch_kind, idx)
 
     if ns == "cupy":
         cupy_mod = importlib.import_module("cupy")
@@ -370,7 +423,7 @@ def _resolve_device_for_xp(xp: ModuleType, target_device: Any) -> Any:
             raise ParameterValueError(
                 f"Target namespace 'cupy' only supports CUDA devices, got target_device={target_device!r}."
             )
-        return cupy_mod.cuda.Device(0 if idx is None else idx)
+        return cupy_mod.cuda.Device(_default_device_index("cuda", ns="cupy") if idx is None else idx)
 
     if ns == "jax" and isinstance(target_device, str):
         jax_mod = importlib.import_module("jax")
@@ -491,13 +544,11 @@ def _select_target_namespace(
             "Cannot materialize a concrete array for generic target namespace 'array_api' "
             "from a different source namespace."
         )
-    if target_device is None or _is_cpu_device(target_device):
-        return concrete[0]
     for candidate in concrete:
-        if candidate != "numpy":
+        if _namespace_supports_device(candidate, target_device):
             return candidate
     raise ParameterValueError(
-        f"Target namespace(s) {target_namespaces!r} only support CPU devices, got target_device={target_device!r}."
+        f"None of target namespace(s) {target_namespaces!r} support target_device={target_device!r}."
     )
 
 
@@ -566,6 +617,46 @@ def _finalize_dtype_and_contiguity(
         else:
             out = xp.asarray(out, copy=True)
     return out
+
+
+def _filter_target_dtypes(
+    target_xp: ModuleType,
+    target_dtypes: tuple[Any, ...] | None,
+) -> tuple[Any, ...] | None:
+    """Filter ``target_dtypes`` to entries supported by ``target_xp``."""
+    if target_dtypes is None:
+        return None
+    supported: list[Any] = []
+    for dt in target_dtypes:
+        try:
+            _resolve_dtype(target_xp, dt)
+        except ParameterValueError:
+            continue
+        supported.append(dt)
+    if not supported:
+        raise ParameterValueError(
+            f"None of target_dtypes={target_dtypes!r} are supported by namespace {canonical_namespace(target_xp)!r}."
+        )
+    return tuple(supported)
+
+
+def _try_precast_in_source(
+    x: Any,
+    src_xp: ModuleType,
+    target_dtypes: tuple[Any, ...] | None,
+    *,
+    requires_contiguous: bool = False,
+) -> Any:
+    """Cast ``x`` to the preferred target dtype in ``src_xp`` when supported."""
+    if target_dtypes is None or _dtype_matches(x, target_dtypes):
+        return x
+    try:
+        src_dt = _resolve_dtype(src_xp, target_dtypes[0])
+    except ParameterValueError:
+        return x
+    if requires_contiguous and array_api_compat.is_numpy_namespace(src_xp):
+        return np.ascontiguousarray(x, dtype=src_dt)
+    return src_xp.astype(x, src_dt, copy=False)
 
 
 def _ensure_torch_safe_numpy(arr: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
@@ -651,7 +742,7 @@ def _from_numpy(
     else:
         out = target_xp.asarray(arr)
 
-    if target_device is not None and not _devices_match(array_device(out), target_device):
+    if target_device is not None and not _devices_match(array_device(out), target_device, ns=target_ns):
         out = to_device(out, _resolve_device_for_xp(target_xp, target_device))
     return out
 
@@ -769,9 +860,10 @@ def coerce_array(
     src_xp, _ = get_namespace(x)
     src_ns = canonical_namespace(src_xp)
     src_dev = array_device(x)
+    effective_device = src_dev if target_device is None else target_device
 
-    ns_ok = src_ns in target_ns_tuple
-    dev_ok = _devices_match(src_dev, target_device)
+    ns_ok = src_ns in target_ns_tuple and _namespace_supports_device(src_ns, effective_device, xp=src_xp)
+    dev_ok = _devices_match(src_dev, effective_device, ns=src_ns)
     dtype_ok = _dtype_matches(x, target_dtypes_tuple)
     contig_ok = (not requires_contiguous) or _is_contiguous(x)
 
@@ -782,13 +874,13 @@ def coerce_array(
         elif not ns_ok:
             grad_detail = f"cross-framework target_namespaces={target_ns_tuple!r}"
         else:
-            grad_detail = f"cross-device {src_dev!r} -> {target_device!r}"
+            grad_detail = f"cross-device {src_dev!r} -> {effective_device!r}"
         _check_safety_guards(
             x,
             src_ns=src_ns,
             allow_jax_tracer=ns_ok and (target_device is None or dev_ok),
             allow_torch_grad=allow_grad and ns_ok and dev_ok,
-            action=f"coerce array to namespace(s) {target_ns_tuple!r} on device {target_device!r}",
+            action=f"coerce array to namespace(s) {target_ns_tuple!r} on device {effective_device!r}",
             grad_detail=grad_detail,
         )
 
@@ -798,45 +890,50 @@ def coerce_array(
 
     # 3. Same-namespace path.
     if ns_ok:
+        same_ns_dtypes = _filter_target_dtypes(src_xp, target_dtypes_tuple)
         out = x
         if not dev_ok:
-            resolved_dev = _resolve_device_for_xp(src_xp, target_device)
+            resolved_dev = _resolve_device_for_xp(src_xp, effective_device)
             _warn_or_raise_fallback(
-                f"Moving array in namespace {src_ns!r} across devices ({src_dev!r} -> {target_device!r}).",
+                f"Moving array in namespace {src_ns!r} across devices ({src_dev!r} -> {effective_device!r}).",
                 stacklevel=3,
             )
             out = to_device(out, resolved_dev)
-        return _finalize_dtype_and_contiguity(out, src_xp, target_dtypes_tuple, requires_contiguous)
+        return _finalize_dtype_and_contiguity(out, src_xp, same_ns_dtypes, requires_contiguous)
 
     # 4. Cross-framework path.
-    target_ns = _select_target_namespace(target_ns_tuple, target_device)
+    target_ns = _select_target_namespace(target_ns_tuple, effective_device)
     target_xp = _get_namespace_module(target_ns)
+    effective_dtypes = _filter_target_dtypes(target_xp, target_dtypes_tuple)
+    target_dev_ok = _devices_match(src_dev, effective_device, ns=target_ns)
 
     # 4a. Same-device zero-copy DLPack bridge (no warning).
     bridged = False
-    if dev_ok:
+    if target_dev_ok:
+        x_dlpack = _try_precast_in_source(x, src_xp, effective_dtypes, requires_contiguous=requires_contiguous)
         try:
-            out = _bridge_dlpack(x, src_xp, target_ns, target_xp)
+            out = _bridge_dlpack(x_dlpack, src_xp, target_ns, target_xp)
             bridged = True
         except (BufferError, TypeError, ValueError, RuntimeError):
             bridged = False
 
     if bridged:
-        return _finalize_dtype_and_contiguity(out, target_xp, target_dtypes_tuple, requires_contiguous)
+        return _finalize_dtype_and_contiguity(out, target_xp, effective_dtypes, requires_contiguous)
 
     # 4b. Host<->device bounce (or non-DLPack fallback): warn or raise in strict mode.
     reason = (
         "DLPack zero-copy bridge is unavailable; falling back to host conversion"
-        if dev_ok
+        if target_dev_ok
         else "requires a host transfer"
     )
     _warn_or_raise_fallback(
         f"Coercing array from namespace {src_ns!r} (device={src_dev!r}) to "
-        f"{target_ns!r} (device={target_device!r}) {reason}.",
+        f"{target_ns!r} (device={effective_device!r}) {reason}.",
         stacklevel=3,
     )
-    out = _from_numpy(_to_numpy(x), target_ns, target_xp, target_device)
-    return _finalize_dtype_and_contiguity(out, target_xp, target_dtypes_tuple, requires_contiguous)
+    x_host_src = _try_precast_in_source(x, src_xp, effective_dtypes, requires_contiguous=requires_contiguous)
+    out = _from_numpy(_to_numpy(x_host_src), target_ns, target_xp, effective_device)
+    return _finalize_dtype_and_contiguity(out, target_xp, effective_dtypes, requires_contiguous)
 
 
 def _fallback_to_numpy(

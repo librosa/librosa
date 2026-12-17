@@ -244,8 +244,8 @@ jobs:
           shell: bash -el {0}
           run: |
             uv pip install --prefix "$CONDA_PREFIX" \
-              --index-url https://download.pytorch.org/whl/cpu \
-              --extra-index-url https://pypi.org/simple \
+              --index https://download.pytorch.org/whl/cpu \
+              --default-index https://pypi.org/simple \
               torch
             uv pip install --prefix "$CONDA_PREFIX" -e ".[tests]" jax "dask[array]"
 
@@ -261,6 +261,7 @@ jobs:
             print('dask:', dask.__version__)
             print('jax:', jax.__version__, jax.devices())
             print('torch:', torch.__version__)
+            assert torch.version.cuda is None, f'Expected CPU-only PyTorch, got cuda={torch.version.cuda}'
             "
 
         - name: Run Array API test suite

@@ -82,6 +82,9 @@ class _FakeNamespaceInfo:
     def default_device(self) -> _FakeDevice:
         return _FAKE_CPU
 
+    def devices(self) -> list[_FakeDevice]:
+        return [_FAKE_CPU, _FAKE_DEV1]
+
 
 class _FakeArray:
     """Minimal Array API array (no __array__, supports __dlpack__ on CPU only)."""
@@ -775,6 +778,36 @@ def test_torch_namespace_and_dlpack_bridges(rng: np.random.Generator):
         assert not caught
     assert np.array_equal(np_conj, expected_conj)
 
+    # Unsupported NumPy source dtype (torch.bfloat16) pre-casts before DLPack/host conversion
+    t_bf16 = torch.tensor([1.0, -2.5, 3.0], dtype=torch.bfloat16)
+    with config_context(strict_array_api=True):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            np_from_bf16 = coerce_array(
+                t_bf16,
+                target_namespaces=("numpy",),
+                target_device="cpu",
+                target_dtypes=(np.float32,),
+            )
+        assert not caught
+    assert isinstance(np_from_bf16, np.ndarray)
+    assert np_from_bf16.dtype == np.float32
+    assert np.allclose(np_from_bf16, [1.0, -2.5, 3.0])
+
+    # Reverse direction: target_dtypes only supported by destination (bfloat16 on Torch)
+    with config_context(strict_array_api=True):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            t_to_bf16 = coerce_array(
+                np.array([1.0, 2.0], dtype=np.float32),
+                target_namespaces=("torch",),
+                target_device="cpu",
+                target_dtypes=(torch.bfloat16,),
+            )
+        assert not caught
+    assert isinstance(t_to_bf16, torch.Tensor)
+    assert t_to_bf16.dtype == torch.bfloat16
+
     # Invalid target_dtypes on a valid same-device DLPack bridge must raise ParameterValueError
     # directly (not fall through into a strict_array_api fallback error or warning)
     with (
@@ -1240,6 +1273,10 @@ def test_dtype_contiguity_and_to_numpy_edge_cases(rng: np.random.Generator):
     with pytest.raises(ParameterValueError):
         _select_target_namespace(("array_api",), "cpu")
     assert _select_target_namespace(("numpy", "torch"), "cuda:0") == "torch"
+    assert _select_target_namespace(("cupy", "torch"), "cpu") == "torch"
+    assert _select_target_namespace(("cupy", "torch"), "mps") == "torch"
+    with pytest.raises(ParameterValueError):
+        _select_target_namespace(("cupy",), "cpu")
     with pytest.raises(ParameterValueError):
         _select_target_namespace(("numpy",), "cuda:0")
     with pytest.raises(ParameterValueError):
@@ -1394,3 +1431,142 @@ def test_synthetic_cupy_and_jax_helper_paths(monkeypatch: pytest.MonkeyPatch):
     assert _bridge_dlpack(arr, np, "jax", fake_jnp)[0] == "jax_dlpack"
     fake_jnp.from_dlpack = lambda x: ("jnp_dlpack", np.asarray(x))  # type: ignore[attr-defined]
     assert _bridge_dlpack(arr, np, "jax", fake_jnp)[0] == "jnp_dlpack"
+
+
+def test_review_regressions_device_selection_and_precast(monkeypatch: pytest.MonkeyPatch):
+    """Cover active CUDA index matching, device-incompatible source routing, target_device=None, and bf16 fallback."""
+    torch = pytest.importorskip("torch")
+
+    # 1. Unindexed "cuda" resolves to torch.cuda.current_device(), not hardcoded 0
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 1)
+    assert _devices_match(torch.device("cuda", 0), "cuda") is False
+    assert _devices_match(torch.device("cuda", 1), "cuda") is True
+    assert _devices_match(torch.device("cuda", 1), torch.device("cuda")) is True
+    monkeypatch.undo()
+
+    # 2. NumPy input with target_namespaces=("numpy", "torch") and target_device="cuda:0"
+    # must route to "torch" (cross-framework bounce) instead of failing in NumPy same-namespace path
+    arr = np.array([1.0, 2.0], dtype=np.float32)
+    with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError, match="to 'torch'"):
+        coerce_array(arr, target_namespaces=("numpy", "torch"), target_device="cuda:0")
+
+    # 3. target_device=None preserves src_dev: rejects NumPy for non-CPU source, and passes src_dev on fallback
+    fake_xp = _make_fake_array_api_module()
+    dev1_arr = _FakeArray(arr, device=_FAKE_DEV1, namespace=fake_xp)
+    with pytest.raises(ParameterValueError):
+        coerce_array(dev1_arr, target_namespaces=("numpy",), target_device=None)
+
+    class _FakeCudaDevice:
+        type = "cuda"
+        index = 1
+
+    class _FakeCudaNoDlpack:
+        dtype = np.dtype("float32")
+        shape = (2,)
+        device = _FakeCudaDevice()
+
+        def __array_namespace__(self, api_version: str | None = None) -> types.ModuleType:
+            return fake_xp
+
+        def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray[Any, Any]:
+            return np.asarray(arr, dtype=dtype)
+
+    moved_devices: list[Any] = []
+
+    def _record_to_device(x: Any, dev: Any) -> Any:
+        moved_devices.append(dev)
+        return x
+
+    monkeypatch.setattr(librosa._array_api, "to_device", _record_to_device)
+    with pytest.warns(ArrayAPIFallbackWarning):
+        out_preserved = coerce_array(_FakeCudaNoDlpack(), target_namespaces=("torch",), target_device=None)
+    assert isinstance(out_preserved, torch.Tensor)
+    assert moved_devices == [torch.device("cuda", 1)]
+    monkeypatch.undo()
+
+    # 4. torch.bfloat16 -> NumPy when DLPack fails still succeeds via pre-cast before _to_numpy
+    t_bf16 = torch.tensor([1.0, -2.5], dtype=torch.bfloat16)
+
+    def _fail_dlpack(_x: Any) -> Any:
+        raise BufferError("simulated dlpack failure")
+
+    monkeypatch.setattr(np, "from_dlpack", _fail_dlpack)
+    with pytest.warns(ArrayAPIFallbackWarning):
+        out_np = coerce_array(t_bf16, target_namespaces=("numpy",), target_device="cpu", target_dtypes=(np.float32,))
+    assert isinstance(out_np, np.ndarray)
+    assert out_np.dtype == np.float32
+    assert np.allclose(out_np, [1.0, -2.5])
+    monkeypatch.undo()
+
+    # 5. Mixed multi-backend target_dtypes=(torch.bfloat16, np.float32) filters to target-supported dtypes:
+    # torch.bfloat16 -> ("numpy",) still pre-casts to np.float32 and succeeds zero-warning
+    with config_context(strict_array_api=True):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            out_filtered = coerce_array(
+                t_bf16,
+                target_namespaces=("numpy",),
+                target_device="cpu",
+                target_dtypes=(torch.bfloat16, np.float32),
+            )
+        assert not caught
+    assert out_filtered.dtype == np.float32
+    assert np.allclose(out_filtered, [1.0, -2.5])
+
+    # Same-namespace path also filters multi-backend target_dtypes to supported entries
+    np_int = np.array([1, 2], dtype=np.int32)
+    out_np_filtered = coerce_array(
+        np_int,
+        target_namespaces=("numpy", "torch"),
+        target_device="cpu",
+        target_dtypes=(torch.bfloat16, np.float32),
+    )
+    assert out_np_filtered.dtype == np.float32
+    assert np.array_equal(out_np_filtered, [1.0, 2.0])
+
+    # 6. Generic "array_api" source checks __array_namespace_info__().devices() so an unsupported
+    # device like "cuda:0" routes to "torch" instead of trapping in the same-namespace path
+    with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError, match="to 'torch'"):
+        coerce_array(dev1_arr, target_namespaces=("array_api", "torch"), target_device="cuda:0")
+
+    # 7. ROCm JAX GPU device resolves to PyTorch "cuda" device type
+    class _RocmJaxDev:
+        platform = "gpu"
+        device_kind = "AMD Instinct"
+        id = 1
+
+    torch_xp, _ = get_namespace(torch.zeros(2))
+    assert _resolve_device_for_xp(torch_xp, _RocmJaxDev()) == torch.device("cuda", 1)
+
+    # 8. Transposed NumPy float64 -> Torch float32 pre-casts contiguously in one pass
+    arr_t = np.arange(6, dtype=np.float64).reshape(2, 3).T
+    with config_context(strict_array_api=True):
+        t_cast_contig = coerce_array(
+            arr_t,
+            target_namespaces=("torch",),
+            target_device="cpu",
+            target_dtypes=(np.float32,),
+            requires_contiguous=True,
+        )
+    assert t_cast_contig.dtype == torch.float32
+    assert t_cast_contig.is_contiguous()
+    assert np.allclose(t_cast_contig.numpy(), arr_t)
+
+    # 9. CuPy active device takes precedence over Torch active device when ns="cupy"
+    fake_cupy = types.ModuleType("cupy")
+    fake_cupy_cuda = types.ModuleType("cupy.cuda")
+
+    class _ActiveCupyDev:
+        def __init__(self, dev_id: int = 2) -> None:
+            self.id = dev_id
+
+    _ActiveCupyDev.__module__ = "cupy.cuda.device"
+    fake_cupy_cuda.Device = _ActiveCupyDev  # type: ignore[attr-defined]
+    fake_cupy.cuda = fake_cupy_cuda  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "cupy", fake_cupy)
+    monkeypatch.setitem(sys.modules, "cupy.cuda", fake_cupy_cuda)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    assert _devices_match(_ActiveCupyDev(2), "cuda", ns="cupy") is True
+    assert _devices_match(_ActiveCupyDev(0), "cuda", ns="cupy") is False
