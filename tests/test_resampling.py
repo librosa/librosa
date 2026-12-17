@@ -351,47 +351,19 @@ def test_cqt_vqt_roundtrip_with_kaiser2x(res_type):
 
 
 @pytest.mark.filterwarnings("ignore:n_fft=.*is too large")
-def test_constantq_future_default_warnings(rng):
+def test_constantq_default_res_type_emits_no_future_warning(rng):
     sr = 22050
     y = rng.standard_normal(sr).astype(np.float32)
-    pattern = r"default value of 'res_type' will change from 'soxr_hq' to 'kaiser2x' in librosa version 2\.0\.0"
 
-    # Each constantq/vqt entrypoint should emit exactly one FutureWarning when res_type is omitted
-    with pytest.warns(FutureWarning, match=pattern) as rec:
-        C = librosa.cqt(y, sr=sr, hop_length=512, n_bins=48)
-    assert len(rec) == 1
-
-    with pytest.warns(FutureWarning, match=pattern) as rec:
-        V = librosa.vqt(y, sr=sr, hop_length=512, n_bins=48, gamma=20.0)
-    assert len(rec) == 1
-
-    with pytest.warns(FutureWarning, match=pattern) as rec:
-        librosa.icqt(C, sr=sr, hop_length=512, length=len(y))
-    assert len(rec) == 1
-
-    with pytest.warns(FutureWarning, match=pattern) as rec:
-        librosa.ivqt(V, sr=sr, hop_length=512, gamma=20.0, length=len(y))
-    assert len(rec) == 1
-
-    with pytest.warns(FutureWarning, match=pattern) as rec:
-        librosa.griffinlim_cqt(np.abs(C), sr=sr, hop_length=512, n_iter=2, rng=rng)
-    assert len(rec) == 1
-
-    with pytest.warns(FutureWarning, match=pattern) as rec:
-        librosa.griffinlim_vqt(np.abs(V), sr=sr, hop_length=512, gamma=20.0, n_iter=2, rng=rng)
-    assert len(rec) == 1
-
-    # Passing res_type explicitly suppresses FutureWarning completely
+    # Default res_type calls must not emit FutureWarning (the 2.0.0 change is documented-only)
     with warnings.catch_warnings():
         warnings.simplefilter("error", FutureWarning)
-        C2 = librosa.cqt(y, sr=sr, hop_length=512, n_bins=48, res_type="soxr_hq")
-        V2 = librosa.vqt(y, sr=sr, hop_length=512, n_bins=48, gamma=20.0, res_type="kaiser2x")
-        librosa.icqt(C2, sr=sr, hop_length=512, length=len(y), res_type="soxr_hq")
-        librosa.ivqt(V2, sr=sr, hop_length=512, gamma=20.0, length=len(y), res_type="kaiser2x")
-        librosa.griffinlim_cqt(np.abs(C2), sr=sr, hop_length=512, n_iter=2, res_type="kaiser2x", rng=rng)
-        librosa.griffinlim_vqt(np.abs(V2), sr=sr, hop_length=512, gamma=20.0, n_iter=2, res_type="kaiser2x", rng=rng)
-
-        # Chroma wrappers that do not expose res_type must not leak FutureWarning
+        C = librosa.cqt(y, sr=sr, hop_length=512, n_bins=48)
+        V = librosa.vqt(y, sr=sr, hop_length=512, n_bins=48, gamma=20.0)
+        librosa.icqt(C, sr=sr, hop_length=512, length=len(y))
+        librosa.ivqt(V, sr=sr, hop_length=512, gamma=20.0, length=len(y))
+        librosa.griffinlim_cqt(np.abs(C), sr=sr, hop_length=512, n_iter=2, rng=rng)
+        librosa.griffinlim_vqt(np.abs(V), sr=sr, hop_length=512, gamma=20.0, n_iter=2, rng=rng)
         librosa.feature.chroma_cqt(y=y, sr=sr)
         librosa.feature.chroma_vqt(y=y, sr=sr, intervals="equal")
         librosa.feature.chroma_cens(y=y, sr=sr)

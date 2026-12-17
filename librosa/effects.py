@@ -853,7 +853,7 @@ def trim[FloatT: np.floating](
         start, end = 0, 0
 
     # Slice the buffer and return the corresponding interval
-    return y[..., start:end], np.asarray([start, end])
+    return y[..., start:end], np.asarray([start, end], dtype=int)
 
 
 def split(

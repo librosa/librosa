@@ -24,6 +24,7 @@ import numpy as np
 import pytest
 from matplotlib import colormaps as mcm
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from matplotlib.projections.polar import PolarAxes
 from matplotlib.testing.conftest import text_placeholders  # noqa: F401
 
@@ -2928,10 +2929,10 @@ def test_mp_setup_axes_create(shape, orient, output_shape, axes_shape):
         sharey=True,
     )
 
-    assert fig is not None
+    assert isinstance(fig, Figure)
     assert axes.shape == axes_shape
     assert out_shape == output_shape
-    plt.close(fig)  # type: ignore
+    plt.close(fig)
 
 
 def test_mp_setup_axes_with_fig():
@@ -2979,9 +2980,10 @@ def test_mp_setup_axes_array_input(orient, axes_in_shape, axes_out_shape, output
     )
 
     assert fig_out is fig
+    assert isinstance(fig, Figure)
     assert axes_out.shape == axes_out_shape
     assert out_shape == output_shape
-    plt.close(fig)  # type: ignore
+    plt.close(fig)
 
 
 def test_mp_setup_axes_scalar_input():

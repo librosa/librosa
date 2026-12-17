@@ -115,7 +115,8 @@ def frames_to_samples(
     if n_fft is not None:
         offset = int(n_fft // 2)
 
-    return (np.asanyarray(frames) * hop_length + offset).astype(int)[()]
+    samples: np.int_ | npt.NDArray[np.int_] = (np.asanyarray(frames) * hop_length + offset).astype(int)[()]
+    return samples
 
 
 def samples_to_frames(
@@ -295,7 +296,8 @@ def time_to_samples(times: _ScalarOrSequence[_FloatLike_co], *, sr: float = 2205
     array([    0,  2205,  4410,  6615,  8820, 11025, 13230, 15435,
            17640, 19845])
     """
-    return (np.asanyarray(times) * sr).astype(int)[()]
+    samples: np.int_ | npt.NDArray[np.int_] = (np.asanyarray(times) * sr).astype(int)[()]
+    return samples
 
 
 def samples_to_time(
@@ -333,7 +335,8 @@ def samples_to_time(
             0.813,  0.836,  0.859,  0.882,  0.906,  0.929,  0.952,
             0.975,  0.998])
     """
-    return np.asanyarray(samples)[()] / float(sr)
+    times: np.float64 | npt.NDArray[np.float64] = np.asanyarray(samples)[()] / float(sr)
+    return times
 
 
 def blocks_to_frames(blocks: _ScalarOrSequence[int | np.integer], *, block_length: int) -> np.integer | np.ndarray:
@@ -369,7 +372,8 @@ def blocks_to_frames(blocks: _ScalarOrSequence[int | np.integer], *, block_lengt
     >>> for n, y in enumerate(stream):
     ...     n_frame = librosa.blocks_to_frames(n, block_length=16)
     """
-    return block_length * np.asanyarray(blocks)[()]
+    frames: np.integer | np.ndarray = block_length * np.asanyarray(blocks)[()]
+    return frames
 
 
 def blocks_to_samples(
@@ -757,7 +761,8 @@ def midi_to_hz(notes: _ScalarOrSequence[_Real]) -> np.floating | np.ndarray:
              87.307,   92.499,   97.999,  103.826,  110.   ,
             116.541,  123.471])
     """
-    return 440.0 * (2.0 ** ((np.asanyarray(notes)[()] - 69.0) / 12.0))
+    freqs: np.floating | np.ndarray = 440.0 * (2.0 ** ((np.asanyarray(notes)[()] - 69.0) / 12.0))
+    return freqs
 
 
 def hz_to_midi(frequencies: _ScalarOrSequence[_FloatLike_co]) -> np.floating | np.ndarray:
@@ -1016,7 +1021,8 @@ def octs_to_hz(
     """
     A440 = 440.0 * 2.0 ** (tuning / bins_per_octave)
 
-    return (float(A440) / 16) * (2.0 ** np.asanyarray(octs)[()])
+    freqs: np.floating | np.ndarray = (float(A440) / 16) * (2.0 ** np.asanyarray(octs)[()])
+    return freqs
 
 
 def A4_to_tuning(A4: _ScalarOrSequence[_FloatLike_co], *, bins_per_octave: int = 12) -> np.floating | np.ndarray:
@@ -1113,7 +1119,8 @@ def tuning_to_A4(tuning: _ScalarOrSequence[_Real], *, bins_per_octave: int = 12)
     >>> librosa.tuning_to_A4([0.1, 0.2, -0.1], bins_per_octave=36)
     array([   440.848,    441.698   439.154])
     """
-    return 440.0 * 2.0 ** (np.asanyarray(tuning)[()] / bins_per_octave)
+    a4: np.floating | np.ndarray = 440.0 * 2.0 ** (np.asanyarray(tuning)[()] / bins_per_octave)
+    return a4
 
 
 def fft_frequencies(*, sr: float = 22050, n_fft: int = 2048, dtype: npt.DTypeLike = np.float64) -> np.ndarray:
@@ -1194,7 +1201,8 @@ def cqt_frequencies(
     correction: float = 2.0 ** (float(tuning) / bins_per_octave)
     frequencies: np.ndarray = 2.0 ** (np.arange(0, n_bins, dtype=dtype) / bins_per_octave)
 
-    return correction * fmin * frequencies
+    result: np.ndarray = correction * fmin * frequencies
+    return result
 
 
 def mel_frequencies(
@@ -1419,11 +1427,10 @@ def A_weighting(
     f_sq = np.asanyarray(frequencies)[()] ** 2.0
 
     const = np.array([12194.217, 20.598997, 107.65265, 737.86223]) ** 2.0
-    weights: np.ndarray
     with np.errstate(divide="ignore"):
         # Temporarily ignore div-by-zero warnings since min_db might clean
         # them up later
-        weights = 2.0 + 20.0 * (
+        weights: np.floating | np.ndarray = 2.0 + 20.0 * (
             np.log10(const[0])
             + 2 * np.log10(f_sq)
             - np.log10(f_sq + const[0])
@@ -1442,8 +1449,8 @@ def A_weighting(
             )
         return weights
     else:
-        weights = np.maximum(min_db, weights)
-        return weights
+        clamped: np.floating | np.ndarray = np.maximum(min_db, weights)
+        return clamped
 
 
 def B_weighting(
@@ -1491,11 +1498,10 @@ def B_weighting(
     f_sq = np.asanyarray(frequencies)[()] ** 2.0
 
     const = np.array([12194.217, 20.598997, 158.48932]) ** 2.0
-    weights: np.ndarray
     with np.errstate(divide="ignore"):
         # Temporarily ignore div-by-zero warnings since min_db might clean
         # them up later
-        weights = 0.17 + 20.0 * (
+        weights: np.floating | np.ndarray = 0.17 + 20.0 * (
             np.log10(const[0])
             + 1.5 * np.log10(f_sq)
             - np.log10(f_sq + const[0])
@@ -1513,8 +1519,8 @@ def B_weighting(
             )
         return weights
     else:
-        weights = np.maximum(min_db, weights)
-        return weights
+        clamped: np.floating | np.ndarray = np.maximum(min_db, weights)
+        return clamped
 
 
 def C_weighting(
@@ -1562,9 +1568,8 @@ def C_weighting(
     f_sq = np.asanyarray(frequencies)[()] ** 2.0
 
     const = np.array([12194.217, 20.598997]) ** 2.0
-    weights: np.ndarray
     with np.errstate(divide="ignore"):
-        weights = 0.062 + 20.0 * (
+        weights: np.floating | np.ndarray = 0.062 + 20.0 * (
             np.log10(const[0]) + np.log10(f_sq) - np.log10(f_sq + const[0]) - np.log10(f_sq + const[1])
         )
 
@@ -1578,8 +1583,8 @@ def C_weighting(
             )
         return weights
     else:
-        weights = np.maximum(min_db, weights)
-        return weights
+        clamped: np.floating | np.ndarray = np.maximum(min_db, weights)
+        return clamped
 
 
 def D_weighting(
@@ -1627,9 +1632,8 @@ def D_weighting(
     f_sq = np.asanyarray(frequencies)[()] ** 2.0
 
     const = np.array([8.3046305e-3, 1018.7, 1039.6, 3136.5, 3424, 282.7, 1160]) ** 2.0
-    weights: np.ndarray
     with np.errstate(divide="ignore"):
-        weights = 20.0 * (
+        weights: np.floating | np.ndarray = 20.0 * (
             0.5 * np.log10(f_sq)
             - np.log10(const[0])
             + 0.5
@@ -1651,8 +1655,8 @@ def D_weighting(
             )
         return weights
     else:
-        weights = np.maximum(min_db, weights)
-        return weights
+        clamped: np.floating | np.ndarray = np.maximum(min_db, weights)
+        return clamped
 
 
 def Z_weighting(

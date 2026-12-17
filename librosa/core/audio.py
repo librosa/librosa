@@ -1178,7 +1178,10 @@ def lpc[FloatT: np.floating](y: NDArray[FloatT], *, order: int, axis: int = -1) 
     epsilon = util.tiny(den)
 
     # Call the helper, and swap the results back to the target axis position
-    return np.swapaxes(__lpc(y, order, ar_coeffs, ar_coeffs_prev, reflect_coeff, den, float(epsilon)), 0, axis)
+    out: NDArray[FloatT] = np.swapaxes(
+        __lpc(y, order, ar_coeffs, ar_coeffs_prev, reflect_coeff, den, float(epsilon)), 0, axis
+    )
+    return out
 
 
 @jit(nopython=True, cache=True)

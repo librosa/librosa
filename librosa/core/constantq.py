@@ -15,7 +15,7 @@ from ..exceptions import (
     ParameterShapeError,
     ParameterValueError,
 )
-from ..util.decorators import deprecated, future_default
+from ..util.decorators import deprecated
 from . import audio
 from .convert import cqt_frequencies, note_to_hz
 from .intervals import interval_frequencies
@@ -48,7 +48,6 @@ __all__ = [
 ]
 
 
-@future_default(param_name="res_type", old_default="soxr_hq", new_default="kaiser2x", version="2.0.0")
 @cache(level=20)
 def cqt(
     y: np.ndarray,
@@ -141,7 +140,7 @@ def cqt(
     res_type : str
         The resampling mode for recursive downsampling.
 
-        .. warning::
+        .. note::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
@@ -625,7 +624,6 @@ def pseudo_cqt(
     return C
 
 
-@future_default(param_name="res_type", old_default="soxr_hq", new_default="kaiser2x", version="2.0.0")
 @cache(level=20)
 def icqt(
     C: np.ndarray,
@@ -706,7 +704,7 @@ def icqt(
         Resampling mode.
         See `librosa.resample` for supported modes.
 
-        .. warning::
+        .. note::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
@@ -778,7 +776,6 @@ def icqt(
     )
 
 
-@future_default(param_name="res_type", old_default="soxr_hq", new_default="kaiser2x", version="2.0.0")
 @cache(level=20)
 def vqt(
     y: np.ndarray,
@@ -903,7 +900,7 @@ def vqt(
     res_type : str
         The resampling mode for recursive downsampling.
 
-        .. warning::
+        .. note::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
@@ -1069,7 +1066,6 @@ def vqt(
     )
 
 
-@future_default(param_name="res_type", old_default="soxr_hq", new_default="kaiser2x", version="2.0.0")
 @cache(level=20)
 def ivqt(
     V: np.ndarray,
@@ -1166,7 +1162,7 @@ def ivqt(
         Resampling mode.
         See `librosa.resample` for supported modes.
 
-        .. warning::
+        .. note::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
@@ -1765,7 +1761,6 @@ def __num_two_factors(x: int) -> int:
     return (x_int & -x_int).bit_length() - 1
 
 
-@future_default(param_name="res_type", old_default="soxr_hq", new_default="kaiser2x", version="2.0.0")
 def griffinlim_cqt(
     C: np.ndarray,
     *,
@@ -1865,7 +1860,7 @@ def griffinlim_cqt(
 
         See ``librosa.resample`` for a list of available options.
 
-        .. warning::
+        .. note::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
@@ -1964,7 +1959,6 @@ def griffinlim_cqt(
     )
 
 
-@future_default(param_name="res_type", old_default="soxr_hq", new_default="kaiser2x", version="2.0.0")
 def griffinlim_vqt(
     V: np.ndarray,
     *,
@@ -2077,7 +2071,7 @@ def griffinlim_vqt(
 
         See `librosa.resample` for a list of available options.
 
-        .. warning::
+        .. note::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
