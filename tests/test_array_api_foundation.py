@@ -624,15 +624,15 @@ def test_generic_array_api_dlpack_and_device_bounce(rng: np.random.Generator):
 
 def test_array_api_strict_integration(rng: np.random.Generator):
     """Run full boundary checks against the reference array_api_strict library."""
-    aas = pytest.importorskip("array_api_strict")
+    strict_xp = pytest.importorskip("array_api_strict")
     raw = rng.standard_normal(16).astype(np.float32)
 
-    cpu_arr = aas.asarray(raw)
+    cpu_arr = strict_xp.asarray(raw)
     xp, is_np = get_namespace(cpu_arr)
     assert is_np is False
     assert canonical_namespace(xp) == "array_api"
 
-    info = aas.__array_namespace_info__()
+    info = strict_xp.__array_namespace_info__()
     cpu_dev = info.default_device()
     assert array_device(cpu_arr) == cpu_dev
 
