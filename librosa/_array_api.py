@@ -466,9 +466,12 @@ def _resolve_dtype(xp: ModuleType, dtype: Any) -> Any:
     name = _canonical_dtype_name(dtype)
     if array_api_compat.is_numpy_namespace(xp):
         try:
-            return np.dtype(name)
+            resolved_np = np.dtype(name)
         except TypeError as exc:
             raise ParameterValueError(f"Unsupported NumPy dtype {dtype!r}.") from exc
+        if resolved_np.type.__module__ != "numpy":
+            raise ParameterValueError(f"Unsupported native NumPy dtype {dtype!r}.")
+        return resolved_np
 
     resolved = getattr(xp, name, None)
     if resolved is not None:
