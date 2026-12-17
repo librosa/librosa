@@ -141,7 +141,7 @@ def cqt(
     res_type : str
         The resampling mode for recursive downsampling.
 
-        .. deprecated:: 1.2.0
+        .. warning::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
@@ -706,7 +706,7 @@ def icqt(
         Resampling mode.
         See `librosa.resample` for supported modes.
 
-        .. deprecated:: 1.2.0
+        .. warning::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
@@ -903,7 +903,7 @@ def vqt(
     res_type : str
         The resampling mode for recursive downsampling.
 
-        .. deprecated:: 1.2.0
+        .. warning::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
@@ -1166,7 +1166,7 @@ def ivqt(
         Resampling mode.
         See `librosa.resample` for supported modes.
 
-        .. deprecated:: 1.2.0
+        .. warning::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
@@ -1865,7 +1865,7 @@ def griffinlim_cqt(
 
         See ``librosa.resample`` for a list of available options.
 
-        .. deprecated:: 1.2.0
+        .. warning::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 
@@ -2077,7 +2077,7 @@ def griffinlim_vqt(
 
         See `librosa.resample` for a list of available options.
 
-        .. deprecated:: 1.2.0
+        .. warning::
             The default value of ``res_type`` will change from ``'soxr_hq'``
             to ``'kaiser2x'`` in librosa version 2.0.0.
 

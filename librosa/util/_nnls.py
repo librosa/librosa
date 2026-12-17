@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
@@ -175,4 +175,4 @@ def nnls[ScalarT: np.floating | np.integer](A: NDArray[ScalarT], B: np.ndarray, 
     for bl_s in range(0, x.shape[-1], n_columns):
         bl_t = min(bl_s + n_columns, B.shape[-1])
         x[..., bl_s:bl_t] = _nnls_lbfgs_block(A, B[..., bl_s:bl_t], x_init=x[..., bl_s:bl_t].copy(), **kwargs)
-    return x.astype(A.dtype)
+    return cast("NDArray[ScalarT]", x.astype(A.dtype))

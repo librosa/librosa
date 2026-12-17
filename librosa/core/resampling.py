@@ -842,8 +842,19 @@ def resample_2x[FloatT: np.floating](
 
     Applies ``k`` chained factor-2 stages (for ``orig_sr / target_sr == 2**k``
     or ``target_sr / orig_sr == 2**k``), each using a 447-tap symmetric Type-I
-    Kaiser-windowed anti-aliasing low-pass FIR (``fc = 0.95 * target_nyquist``,
-    ``beta = 16.0``) evaluated via streaming overlap-save FFT.
+    Kaiser-windowed anti-aliasing low-pass FIR [#]_ [#]_
+    (``fc = 0.95 * target_nyquist``, ``beta = 16.0``) evaluated via streaming
+    overlap-save FFT [#]_.
+
+    .. [#] Kaiser, J. F. "Nonrecursive digital filter design using the
+        I_0-sinh window function." In Proc. IEEE International Symposium on
+        Circuits and Systems (ISCAS), pp. 20-23, 1974.
+    .. [#] Smith, J. O. "Digital Audio Resampling Home Page."
+        Center for Computer Research in Music and Acoustics (CCRMA),
+        Stanford University, 2020.
+        https://ccrma.stanford.edu/~jos/resample/
+    .. [#] Oppenheim, A. V., and Schafer, R. W. *Discrete-Time Signal
+        Processing*, 3rd ed. Prentice Hall, 2009.
 
     Parameters
     ----------
