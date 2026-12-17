@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import importlib
 import subprocess
 import sys
 import threading
@@ -924,7 +925,7 @@ def test_torch_requires_grad_guards_and_fallback(rng: np.random.Generator):
 
 def _available_torch_accelerators() -> list[str]:
     try:
-        import torch
+        torch: Any = importlib.import_module("torch")
     except ImportError:
         return []
     devices: list[str] = []
