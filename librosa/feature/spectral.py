@@ -1109,7 +1109,8 @@ def poly_features(
 
     # Cast back to the spectrogram dtype so a float32 pipeline is
     # preserved, consistent with the other spectral features.
-    return coefficients.astype(S.dtype, copy=False)
+    result: np.ndarray = coefficients.astype(S.dtype, copy=False)
+    return result
 
 
 def zero_crossing_rate(
@@ -1458,8 +1459,6 @@ def chroma_cqt(
                 n_bins=n_octaves * bins_per_octave,
                 bins_per_octave=bins_per_octave,
                 tuning=tuning,
-                # DEPRECATED: switch to res_type="kaiser2x" in 2.0.0.
-                res_type="soxr_hq",
             )
         )
 
@@ -1763,8 +1762,6 @@ def chroma_vqt(
                 n_bins=n_octaves * bins_per_octave,
                 bins_per_octave=bins_per_octave,
                 gamma=gamma,
-                # DEPRECATED: switch to res_type="kaiser2x" in 2.0.0.
-                res_type="soxr_hq",
             )
         )
 

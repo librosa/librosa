@@ -1359,7 +1359,7 @@ def _relative_bandwidth(*, freqs: np.ndarray) -> np.ndarray:
     bpo[1:-1] = 2 / (logf[2:] - logf[:-2])
 
     # Compute relative bandwidths
-    alpha = (2.0 ** (2 / bpo) - 1) / (2.0 ** (2 / bpo) + 1)
+    alpha: np.ndarray = (2.0 ** (2 / bpo) - 1) / (2.0 ** (2 / bpo) + 1)
     return alpha
 
 

@@ -1857,7 +1857,8 @@ def db_to_power(S_db: _Real | np.ndarray, *, ref: float = 1.0) -> np.floating | 
     S : np.ndarray
         Power values
     """
-    return ref * np.power(10.0, S_db * 0.1)
+    S: np.floating | np.ndarray = ref * np.power(10.0, S_db * 0.1)
+    return S
 
 
 def amplitude_to_db(
@@ -1971,7 +1972,8 @@ def db_to_amplitude(S_db: _Real | np.ndarray, *, ref: float = 1.0) -> np.floatin
     S : np.ndarray
         Linear magnitude values
     """
-    return db_to_power(S_db, ref=ref**2) ** 0.5
+    S: np.floating | np.ndarray = db_to_power(S_db, ref=ref**2) ** 0.5
+    return S
 
 
 @cache(level=30)
@@ -2519,7 +2521,7 @@ def pcen(
     smooth = np.exp(-gain * (float(np.log(eps)) + np.log1p(S_smooth / eps)))
 
     # Dynamic range compression
-    S_out: np.ndarray
+    S_out: NDArray[np.floating]
     if power == 0:
         S_out = np.log1p(S * smooth)
     elif bias == 0:
@@ -2530,7 +2532,8 @@ def pcen(
     if return_zf:
         return S_out, zf
     else:
-        return S_out
+        res: NDArray[np.floating] = S_out
+        return res
 
 
 def griffinlim(

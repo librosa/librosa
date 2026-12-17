@@ -918,7 +918,8 @@ def key_to_degrees(key: str) -> _Array1D[np.int_]:
 
     scale = match.group("scale")[:3].lower()
 
-    return (notes[scale] + pitch_map[tonic] + offset) % 12
+    degrees: _Array1D[np.int_] = (notes[scale] + pitch_map[tonic] + offset) % 12
+    return degrees
 
 
 def fifths_to_note(*, unison: str, fifths: int, unicode: bool = True) -> str:

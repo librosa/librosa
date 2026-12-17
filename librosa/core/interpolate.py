@@ -287,7 +287,8 @@ def _interp_axis(
     # NumPy-only; replace with a 1-D-coords batched gather path or _fallback_to_numpy in v2.0 (Milestone M3).
     vfunc = np.vectorize(_curried_slice, signature="(n),(n),(m)->(m)")
     res_s = vfunc(c_s, x_s, t_s)
-    return np.swapaxes(res_s, norm_ax, -1)
+    result: np.ndarray = np.swapaxes(res_s, norm_ax, -1)
+    return result
 
 
 def interp_time(
