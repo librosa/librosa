@@ -2,6 +2,7 @@
 """Exception classes for librosa (backward-compatibility alias for librosa.exceptions)"""
 
 from ..exceptions import (
+    ArrayAPIFallbackWarning,
     LibrosaError,
     LibrosaNotImplementedError,
     ParameterError,
@@ -27,4 +28,5 @@ __all__ = [
     "StreamBufferError",
     "StreamTimeoutError",
     "LibrosaNotImplementedError",
+    "ArrayAPIFallbackWarning",
 ]

@@ -60,3 +60,4 @@ def pytest_collection_modifyitems(config, items):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "network: mark tests that require network access.")
+    config.addinivalue_line("markers", "array_api: mark tests for Array API backend interoperability.")

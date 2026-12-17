@@ -34,6 +34,7 @@ def __get_mod_version(modname: str) -> str | None:
 def show_versions() -> None:
     """Return the version information for all librosa dependencies."""
     core_deps = [
+        "array-api-compat",
         "numpy",
         "scipy",
         "scikit-learn",
@@ -48,6 +49,7 @@ def show_versions() -> None:
     ]
 
     extra_deps = [
+        "array-api-strict",
         "numpydoc",
         "sphinx",
         "pydata-sphinx-theme",

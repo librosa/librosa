@@ -1,4 +1,5 @@
 from ..exceptions import (
+    ArrayAPIFallbackWarning,
     LibrosaError,
     LibrosaNotImplementedError,
     ParameterError,
@@ -24,4 +25,5 @@ __all__ = [
     "StreamBufferError",
     "StreamTimeoutError",
     "LibrosaNotImplementedError",
+    "ArrayAPIFallbackWarning",
 ]
