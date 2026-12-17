@@ -1184,7 +1184,9 @@ def test_trim_multichannel(y_multi):
     assert ival[1] == min(ival0[1], ival1[1])
 
 
-@pytest.mark.parametrize("res_type", ("scipy", "polyphase", "sinc_fastest", "kaiser_fast", "soxr_qq"))
+@pytest.mark.parametrize(
+    "res_type", ("scipy", "polyphase", "sinc_fastest", "kaiser_fast", "soxr_qq", "kaiser2x", "kaiser2x_zero")
+)
 def test_resample_multichannel(y_multi, res_type):
     if res_type in ("linear", "zero_order_hold", "sinc_best", "sinc_fastest", "sinc_medium"):
         pytest.importorskip("samplerate")
@@ -1200,7 +1202,9 @@ def test_resample_multichannel(y_multi, res_type):
     assert y_res[0].shape == y0_res.shape
 
 
-@pytest.mark.parametrize("res_type", ("scipy", "polyphase", "sinc_fastest", "kaiser_fast", "soxr_qq"))
+@pytest.mark.parametrize(
+    "res_type", ("scipy", "polyphase", "sinc_fastest", "kaiser_fast", "soxr_qq", "kaiser2x", "kaiser2x_zero")
+)
 @pytest.mark.parametrize("x", [np.zeros((2, 2, 2, 22050))])
 def test_resample_highdim(x, res_type):
     if res_type in ("linear", "zero_order_hold", "sinc_best", "sinc_fastest", "sinc_medium"):
@@ -1209,7 +1213,9 @@ def test_resample_highdim(x, res_type):
     librosa.resample(x, orig_sr=22050, target_sr=11025, res_type=res_type)
 
 
-@pytest.mark.parametrize("res_type", ("scipy", "polyphase", "sinc_fastest", "kaiser_fast", "soxr_qq"))
+@pytest.mark.parametrize(
+    "res_type", ("scipy", "polyphase", "sinc_fastest", "kaiser_fast", "soxr_qq", "kaiser2x", "kaiser2x_zero")
+)
 @pytest.mark.parametrize("x, axis", [(np.zeros((2, 2, 2, 22050)), -1), (np.zeros((22050, 2, 3)), 0)])
 def test_resample_highdim_axis(x, axis, res_type):
     if res_type in ("linear", "zero_order_hold", "sinc_best", "sinc_fastest", "sinc_medium"):

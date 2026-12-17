@@ -49,36 +49,40 @@ class ISTFT:
 class CQT:
     """Benchmark Constant-Q Transform (time and peak memory)."""
 
-    params = ([12, 24],)
-    param_names = ("bins_per_octave",)
+    params = ([12, 24], ["soxr_hq", "kaiser2x"])
+    param_names = ("bins_per_octave", "res_type")
 
-    def setup(self, bins_per_octave: int) -> None:
+    def setup(self, bins_per_octave: int, res_type: str) -> None:
         """Generate a 30 s synthetic signal and warm up ``librosa.cqt``."""
+        if res_type == "kaiser2x" and not hasattr(librosa, "resample_2x"):
+            raise NotImplementedError("kaiser2x resampling is not available on this revision")
         self.sr = SR
         self.y = make_signal(duration=30.0, sr=self.sr)
-        warmup(librosa.cqt, self.y, sr=self.sr, bins_per_octave=bins_per_octave)
+        warmup(librosa.cqt, self.y, sr=self.sr, bins_per_octave=bins_per_octave, res_type=res_type)
 
-    def time_cqt(self, bins_per_octave: int) -> None:
+    def time_cqt(self, bins_per_octave: int, res_type: str) -> None:
         """Time ``librosa.cqt``."""
-        librosa.cqt(self.y, sr=self.sr, bins_per_octave=bins_per_octave)
+        librosa.cqt(self.y, sr=self.sr, bins_per_octave=bins_per_octave, res_type=res_type)
 
-    def peakmem_cqt(self, bins_per_octave: int) -> None:
+    def peakmem_cqt(self, bins_per_octave: int, res_type: str) -> None:
         """Measure peak memory of ``librosa.cqt``."""
-        librosa.cqt(self.y, sr=self.sr, bins_per_octave=bins_per_octave)
+        librosa.cqt(self.y, sr=self.sr, bins_per_octave=bins_per_octave, res_type=res_type)
 
 
 class VQT:
     """Benchmark Variable-Q Transform."""
 
-    params = ([12, 24],)
-    param_names = ("bins_per_octave",)
+    params = ([12, 24], ["soxr_hq", "kaiser2x"])
+    param_names = ("bins_per_octave", "res_type")
 
-    def setup(self, bins_per_octave: int) -> None:
+    def setup(self, bins_per_octave: int, res_type: str) -> None:
         """Generate a 30 s synthetic signal and warm up ``librosa.vqt``."""
+        if res_type == "kaiser2x" and not hasattr(librosa, "resample_2x"):
+            raise NotImplementedError("kaiser2x resampling is not available on this revision")
         self.sr = SR
         self.y = make_signal(duration=30.0, sr=self.sr)
-        warmup(librosa.vqt, self.y, sr=self.sr, bins_per_octave=bins_per_octave)
+        warmup(librosa.vqt, self.y, sr=self.sr, bins_per_octave=bins_per_octave, res_type=res_type)
 
-    def time_vqt(self, bins_per_octave: int) -> None:
+    def time_vqt(self, bins_per_octave: int, res_type: str) -> None:
         """Time ``librosa.vqt``."""
-        librosa.vqt(self.y, sr=self.sr, bins_per_octave=bins_per_octave)
+        librosa.vqt(self.y, sr=self.sr, bins_per_octave=bins_per_octave, res_type=res_type)

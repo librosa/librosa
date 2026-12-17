@@ -86,6 +86,7 @@ from .core import pyin as pyin
 from .core import pythagorean_intervals as pythagorean_intervals
 from .core import reassigned_spectrogram as reassigned_spectrogram
 from .core import resample as resample
+from .core import resample_2x as resample_2x
 from .core import salience as salience
 from .core import samples_like as samples_like
 from .core import samples_to_frames as samples_to_frames
