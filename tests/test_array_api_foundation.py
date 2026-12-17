@@ -1570,3 +1570,122 @@ def test_review_regressions_device_selection_and_precast(monkeypatch: pytest.Mon
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
     assert _devices_match(_ActiveCupyDev(2), "cuda", ns="cupy") is True
     assert _devices_match(_ActiveCupyDev(0), "cuda", ns="cupy") is False
+
+
+def test_review_round2_regressions(monkeypatch: pytest.MonkeyPatch):
+    """Cover scalar shape, negative-stride copy, positional fallback, truncation, and device/dtype routing."""
+    torch = pytest.importorskip("torch")
+
+    # 1. Length-1 reversed NumPy array gets positive stride after requires_contiguous=True
+    a1_neg = np.arange(1, dtype=np.float32)[::-1]
+    assert not _is_contiguous(a1_neg)
+    a1_fixed = coerce_array(a1_neg, target_namespaces=("numpy",), target_device="cpu", requires_contiguous=True)
+    assert _is_contiguous(a1_fixed)
+    assert all(stride >= 0 for stride in a1_fixed.strides)
+    assert np.array_equal(a1_fixed, a1_neg)
+
+    # 2. 0-D NumPy scalar coerced to Torch with dtype cast preserves 0-D shape
+    t_scalar_f64 = coerce_array(
+        np.float32(2.5),
+        target_namespaces=("torch",),
+        target_device="cpu",
+        target_dtypes=(np.float64,),
+    )
+    assert t_scalar_f64.shape == ()
+    assert t_scalar_f64.dtype == torch.float64
+    assert float(t_scalar_f64) == 2.5
+
+    # 3. _fallback_to_numpy filters non-array positional arguments (strings, tuples)
+    np_padded = _fallback_to_numpy(np.pad, np.array([1.0, 2.0]), (1, 1), "reflect")
+    assert np.array_equal(np_padded, [2.0, 1.0, 2.0, 1.0])
+
+    with pytest.warns(ArrayAPIFallbackWarning):
+        t_padded = _fallback_to_numpy(np.pad, torch.tensor([1.0, 2.0]), (1, 1), "reflect")
+    assert isinstance(t_padded, torch.Tensor)
+    assert np.array_equal(t_padded.numpy(), [2.0, 1.0, 2.0, 1.0])
+
+    # 4. Silent backend dtype truncation (e.g. JAX with x64 disabled) raises ParameterValueError
+    trunc_xp = _make_fake_array_api_module()
+
+    def _truncating_astype(x: _FakeArray, _dtype: Any, *, copy: bool = True) -> _FakeArray:
+        return _FakeArray(x._data.astype(np.float32, copy=copy), device=x._device, namespace=trunc_xp)
+
+    trunc_xp.astype = _truncating_astype  # type: ignore[attr-defined]
+    trunc_arr = _FakeArray(np.array([1.0, 2.0], dtype=np.float32), device=_FAKE_CPU, namespace=trunc_xp)
+    with pytest.raises(ParameterValueError, match="could not cast"):
+        coerce_array(trunc_arr, target_namespaces=("array_api",), target_device="cpu", target_dtypes=(np.float64,))
+
+    # 5. Namespace selection considers dtype feasibility (NumPy -> Torch for torch.bfloat16)
+    np_f32 = np.array([1.0, 2.0], dtype=np.float32)
+    with config_context(strict_array_api=True):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            routed_bf16 = coerce_array(
+                np_f32,
+                target_namespaces=("numpy", "torch"),
+                target_device="cpu",
+                target_dtypes=(torch.bfloat16,),
+            )
+        assert not caught
+    assert isinstance(routed_bf16, torch.Tensor)
+    assert routed_bf16.dtype == torch.bfloat16
+
+    # 6. Torch ROCm string resolves to "cuda", and ROCm alias matches only on HIP PyTorch builds
+    torch_xp, _ = get_namespace(torch.zeros(2))
+    assert _resolve_device_for_xp(torch_xp, "rocm:0") == torch.device("cuda", 0)
+
+    class _RocmDev:
+        platform = "gpu"
+        device_kind = "AMD Instinct"
+        id = 0
+
+    monkeypatch.setattr(torch.version, "hip", None, raising=False)
+    assert _devices_match(torch.device("cuda", 0), _RocmDev()) is False
+    monkeypatch.setattr(torch.version, "hip", "6.2.0", raising=False)
+    assert _devices_match(torch.device("cuda", 0), _RocmDev()) is True
+    monkeypatch.undo()
+
+    # 7. JAX _resolve_device_for_xp translates foreign device objects (e.g. torch.device)
+    fake_jax = types.ModuleType("jax")
+    fake_jnp = types.ModuleType("jax.numpy")
+
+    class _JaxDev:
+        def __init__(self, platform: str, dev_id: int) -> None:
+            self.platform = platform
+            self.id = dev_id
+
+    jax_cpu = [_JaxDev("cpu", 0)]
+    jax_gpu = [_JaxDev("gpu", 0)]
+    fake_jax.devices = lambda backend: jax_cpu if backend == "cpu" else jax_gpu  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "jax", fake_jax)
+    monkeypatch.setitem(sys.modules, "jax.numpy", fake_jnp)
+    orig_is_jax_ns = array_api_compat.is_jax_namespace
+    monkeypatch.setattr(array_api_compat, "is_jax_namespace", lambda xp: xp is fake_jnp or orig_is_jax_ns(xp))
+
+    assert _resolve_device_for_xp(fake_jnp, torch.device("cpu")) is jax_cpu[0]
+    assert _resolve_device_for_xp(fake_jnp, torch.device("cuda", 0)) is jax_gpu[0]
+    assert _resolve_device_for_xp(fake_jnp, jax_gpu[0]) is jax_gpu[0]
+
+    # 8. Generic "array_api" CPU resolution picks an actual CPU device even if default_device() is non-CPU
+    gpu_default_xp = _make_fake_array_api_module()
+
+    class _GpuDefaultInfo:
+        def default_device(self) -> _FakeDevice:
+            return _FAKE_DEV1
+
+        def devices(self) -> list[_FakeDevice]:
+            return [_FAKE_DEV1, _FAKE_CPU]
+
+    gpu_default_xp.__array_namespace_info__ = lambda: _GpuDefaultInfo()  # type: ignore[attr-defined]
+    assert _resolve_device_for_xp(gpu_default_xp, "cpu") == _FAKE_CPU
+
+    class _GpuOnlyInfo:
+        def default_device(self) -> _FakeDevice:
+            return _FAKE_DEV1
+
+        def devices(self) -> list[_FakeDevice]:
+            return [_FAKE_DEV1]
+
+    gpu_default_xp.__array_namespace_info__ = lambda: _GpuOnlyInfo()  # type: ignore[attr-defined]
+    with pytest.raises(ParameterValueError, match="does not expose a CPU device"):
+        _resolve_device_for_xp(gpu_default_xp, "cpu")
