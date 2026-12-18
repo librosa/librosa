@@ -625,6 +625,23 @@ def test_generic_array_api_dlpack_device_bounce_and_fallback(rng: np.random.Gene
     with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError):
         _fallback_to_numpy(lambda a: a * 2.0, cpu_arr, reason="SciPy-only kernel")
 
+    # Source astype raising TypeError (e.g. MPS float32 -> NumPy float64) defers casting until after host transfer
+    no_f64_xp = _make_fake_array_api_module()
+
+    def _reject_f64_astype(a: _FakeArray, dt: Any, *, copy: bool = True) -> _FakeArray:
+        if np.dtype(dt) == np.float64:
+            raise TypeError("device does not support float64")
+        return _FakeArray(a._data.astype(dt, copy=copy), device=a._device, namespace=no_f64_xp)
+
+    no_f64_xp.astype = _reject_f64_astype  # type: ignore[attr-defined]
+    no_f64_arr = _FakeArray(raw, device=_FAKE_DEV1, namespace=no_f64_xp)
+    with pytest.warns(ArrayAPIFallbackWarning):
+        out_deferred_f64 = coerce_array(
+            no_f64_arr, target_namespaces=("numpy",), target_device="cpu", target_dtypes=(np.float64,)
+        )
+    assert isinstance(out_deferred_f64, np.ndarray) and out_deferred_f64.dtype == np.float64
+    assert np.allclose(out_deferred_f64, raw)
+
     # Silent dtype truncation (e.g. JAX with x64 disabled) raises ParameterValueError
     trunc_xp = _make_fake_array_api_module()
 

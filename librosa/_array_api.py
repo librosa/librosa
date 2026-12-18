@@ -709,7 +709,10 @@ def _try_precast_in_source(
         return x
     if requires_contiguous and array_api_compat.is_numpy_namespace(src_xp):
         return np.array(x, dtype=src_dt, order="C", copy=True)
-    return src_xp.astype(x, src_dt, copy=False)
+    try:
+        return src_xp.astype(x, src_dt, copy=False)
+    except (TypeError, RuntimeError):
+        return x
 
 
 def _ensure_safe_numpy(
