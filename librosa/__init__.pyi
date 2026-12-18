@@ -109,6 +109,7 @@ from .core import tuning_to_A4 as tuning_to_A4
 from .core import vqt as vqt
 from .core import yin as yin
 from .core import zero_crossings as zero_crossings
+from .exceptions import ArrayAPIFallbackWarning as ArrayAPIFallbackWarning
 from .exceptions import LibrosaError as LibrosaError
 from .exceptions import LibrosaNotImplementedError as LibrosaNotImplementedError
 from .exceptions import ParameterError as ParameterError

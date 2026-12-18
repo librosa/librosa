@@ -214,3 +214,73 @@ jobs:
           env:
             OS: ${{ runner.os }}
             PYTHON: ${{ matrix.python-version }}
+
+    array-api:
+        name: "Array API backends (Python 3.13 on ubuntu-latest)"
+        runs-on: ubuntu-latest
+        steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+        - name: Setup Micromamba
+          uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
+          with:
+            environment-name: array-api
+            condarc: |
+              channels:
+                - conda-forge
+            create-args: >-
+              python=3.13
+              ffmpeg
+              libsndfile
+            cache-downloads: true
+
+        - name: Setup uv
+          uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+          with:
+            enable-cache: true
+            cache-dependency-glob: "pyproject.toml"
+
+        - name: Install librosa and Array API backends
+          shell: bash -el {0}
+          run: |
+            uv pip install --prefix "$CONDA_PREFIX" \
+              --index https://download.pytorch.org/whl/cpu \
+              --default-index https://pypi.org/simple \
+              torch
+            uv pip install --prefix "$CONDA_PREFIX" -e ".[tests]" jax "dask[array]"
+
+        - name: Environment info
+          shell: bash -el {0}
+          run: |
+            micromamba info
+            uv pip list --prefix "$CONDA_PREFIX"
+            python -c "
+            import array_api_compat, array_api_strict, dask, jax, torch
+            print('array-api-compat:', array_api_compat.__version__)
+            print('array-api-strict:', array_api_strict.__version__)
+            print('dask:', dask.__version__)
+            print('jax:', jax.__version__, jax.devices())
+            print('torch:', torch.__version__)
+            assert torch.version.cuda is None, f'Expected CPU-only PyTorch, got cuda={torch.version.cuda}'
+            "
+
+        - name: Run Array API test suite
+          shell: bash -el {0}
+          run: |
+            pytest -m array_api --cov=librosa --cov-report=term-missing --cov-report=xml
+
+        - name: Upload coverage to Codecov
+          uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+          with:
+            use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
+            token: ${{ secrets.CODECOV_TOKEN }}
+            files: ./coverage.xml
+            disable_search: true
+            flags: array-api
+            env_vars: OS,PYTHON
+            name: codecov-array-api
+            fail_ci_if_error: false
+            verbose: true
+          env:
+            OS: ${{ runner.os }}
+            PYTHON: "3.13"

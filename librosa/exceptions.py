@@ -17,6 +17,7 @@ __all__ = [
     "StreamBufferError",
     "StreamTimeoutError",
     "LibrosaNotImplementedError",
+    "ArrayAPIFallbackWarning",
 ]
 
 
@@ -62,3 +63,7 @@ class StreamTimeoutError(queue.Empty, TimeoutError, StreamError):
 
 class LibrosaNotImplementedError(NotImplementedError, LibrosaError):
     """Exception class for abstract or unimplemented interface methods"""
+
+
+class ArrayAPIFallbackWarning(UserWarning):
+    """Warning emitted when an Array API input falls back to NumPy or bounces across host/device."""
