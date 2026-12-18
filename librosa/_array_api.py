@@ -60,7 +60,9 @@ def get_namespace(*arrays: Any) -> tuple[ModuleType, bool]:
 
     Python and NumPy scalars (``bool``, ``int``, ``float``, ``complex``,
     ``np.generic``) and ``None`` are ignored when determining the namespace. Python sequences (``list``,
-    ``tuple``, ``memoryview``) are treated as NumPy array-likes without copying.
+    ``tuple``, ``memoryview``) are treated as NumPy array-likes without copying
+    (and therefore raise ``TypeError`` if mixed with non-NumPy arrays; callers
+    should not pass list-valued configuration arguments into ``get_namespace``).
     If no array inputs remain, the NumPy compatibility namespace is returned.
 
     Parameters
@@ -178,6 +180,13 @@ def _to_numpy(x: Any) -> np.ndarray[Any, Any]:
     JAX and Dask arrays via ``np.asarray(x)``, and generic Array API arrays via
     DLPack (moving to the backend's default CPU device first if needed).
 
+    .. note::
+        This is an internal, unguarded host-conversion primitive (it silently
+        detaches PyTorch autograd graphs). Display/serialization boundaries may
+        call it directly, whereas computational callers must enforce
+        :func:`is_jax_tracer` and :func:`torch_requires_grad` guards first
+        (via :func:`coerce_array` or :func:`_fallback_to_numpy`).
+
     Parameters
     ----------
     x : Any
@@ -263,13 +272,7 @@ def torch_requires_grad(x: Any) -> bool:
         ``True`` if ``x`` belongs to the PyTorch namespace and has
         ``requires_grad=True``.
     """
-    if isinstance(x, (np.ndarray, np.generic)) or "torch" not in sys.modules:
-        return False
-    if not array_api_compat.is_array_api_obj(x):
-        return False
-    if canonical_namespace(array_api_compat.array_namespace(x)) != "torch":
-        return False
-    return bool(getattr(x, "requires_grad", False))
+    return bool(array_api_compat.is_torch_array(x) and getattr(x, "requires_grad", False))
 
 
 # ---------------------------------------------------------------------------
@@ -308,8 +311,7 @@ def _device_key(dev: Any) -> tuple[str, int | None]:
         if plat == "cpu":
             return ("cpu", None)
         if plat == "gpu":
-            device_kind = str(getattr(dev, "device_kind", "")).lower()
-            plat = "rocm" if ("amd" in device_kind or "rocm" in device_kind) else "cuda"
+            plat = "cuda"
         dev_id = getattr(dev, "id", None)
         return (plat, int(dev_id) if isinstance(dev_id, int) else None)
 
@@ -327,23 +329,15 @@ def _is_cpu_device(dev: Any) -> bool:
     return _device_key(dev)[0] == "cpu"
 
 
-def _torch_is_rocm() -> bool:
-    """Return ``True`` if an imported PyTorch build targets ROCm/HIP."""
-    torch_mod = sys.modules.get("torch")
-    if torch_mod is None:
-        return False
-    return getattr(getattr(torch_mod, "version", None), "hip", None) is not None
-
-
 def _default_device_index(kind: str, *, ns: CanonicalNamespace | None = None) -> int:
     """Return the active default device index for ``kind`` (respecting ``ns``)."""
-    if kind == "cuda" or (kind == "rocm" and _torch_is_rocm()):
+    if kind == "cuda":
         if ns in (None, "torch"):
             torch_mod = sys.modules.get("torch")
             cuda = getattr(torch_mod, "cuda", None)
             if cuda is not None and cuda.is_available():
                 return int(cuda.current_device())
-        if ns in (None, "cupy") and kind == "cuda":
+        if ns in (None, "cupy"):
             cupy_mod = sys.modules.get("cupy")
             if cupy_mod is not None:
                 try:
@@ -353,18 +347,6 @@ def _default_device_index(kind: str, *, ns: CanonicalNamespace | None = None) ->
     return 0
 
 
-def _device_kinds_compatible(src_kind: str, dst_kind: str, *, ns: CanonicalNamespace | None) -> bool:
-    """Return ``True`` if two normalized device kinds refer to compatible hardware."""
-    if src_kind == dst_kind:
-        return True
-    pair = {src_kind, dst_kind}
-    if pair == {"cuda", "rocm"}:
-        return _torch_is_rocm()
-    if "gpu" in pair and pair <= {"gpu", "cuda", "rocm"}:
-        return ns in (None, "jax")
-    return False
-
-
 def _devices_match(src_dev: Any, dst_dev: Any, *, ns: CanonicalNamespace | None = None) -> bool:
     """Return ``True`` if ``src_dev`` satisfies ``dst_dev`` (``None`` matches any device)."""
     if dst_dev is None or src_dev == dst_dev:
@@ -372,7 +354,9 @@ def _devices_match(src_dev: Any, dst_dev: Any, *, ns: CanonicalNamespace | None 
 
     src_kind, src_idx = _device_key(src_dev)
     dst_kind, dst_idx = _device_key(dst_dev)
-    if src_kind == "unknown" or not _device_kinds_compatible(src_kind, dst_kind, ns=ns):
+    if src_kind == "unknown":
+        return False
+    if src_kind != dst_kind and not (ns in (None, "jax") and {src_kind, dst_kind} == {"cuda", "gpu"}):
         return False
     if src_kind == "cpu":
         return True
@@ -411,11 +395,9 @@ def _namespace_supports_device(
     if ns == "cupy":
         return kind == "cuda"
     if ns == "torch":
-        if kind == "rocm":
-            return ("torch" not in sys.modules) or _torch_is_rocm()
-        return kind in {"cpu", "cuda", "mps", "xpu", "meta", "hpu", "mtia"}
+        return kind not in {"tpu", "gpu"}
     if ns == "jax":
-        return kind in {"cpu", "cuda", "rocm", "gpu", "tpu"}
+        return kind in {"cpu", "cuda", "gpu", "tpu"}
     devices = _namespace_devices(xp) if xp is not None else None
     return True if devices is None else any(_devices_match(dev, target_device) for dev in devices)
 
@@ -437,13 +419,10 @@ def _resolve_device_for_xp(xp: ModuleType, target_device: Any) -> Any:
         if target_device is None or _is_cpu_device(target_device):
             return torch_mod.device("cpu")
         kind, idx = _device_key(target_device)
-        if kind == "rocm":
-            if not _torch_is_rocm():
-                raise ParameterValueError(
-                    f"Target namespace 'torch' is not a ROCm build; cannot resolve target_device={target_device!r}."
-                )
-            kind = "cuda"
-        return torch_mod.device(kind) if idx is None else torch_mod.device(kind, idx)
+        try:
+            return torch_mod.device(kind) if idx is None else torch_mod.device(kind, idx)
+        except RuntimeError as exc:
+            raise ParameterValueError(f"Unsupported PyTorch device {target_device!r}.") from exc
 
     if ns == "cupy":
         cupy_mod = importlib.import_module("cupy")
@@ -463,7 +442,7 @@ def _resolve_device_for_xp(xp: ModuleType, target_device: Any) -> Any:
             return target_device
         jax_mod = importlib.import_module("jax")
         kind, idx = _device_key(target_device)
-        backend = "gpu" if kind in {"cuda", "rocm"} else kind
+        backend = "gpu" if kind == "cuda" else kind
         try:
             devices = jax_mod.devices(backend)
         except RuntimeError as exc:
@@ -473,12 +452,7 @@ def _resolve_device_for_xp(xp: ModuleType, target_device: Any) -> Any:
             raise ParameterValueError(
                 f"Requested JAX device {target_device!r} is unavailable (found {len(devices)} {backend!r} devices)."
             )
-        candidate = devices[dev_idx]
-        if kind in {"cuda", "rocm"} and _device_key(candidate)[0] != kind:
-            raise ParameterValueError(
-                f"Requested JAX device {target_device!r} does not match available GPU platform {candidate!r}."
-            )
-        return candidate
+        return devices[dev_idx]
 
     if ns == "array_api" and target_device is not None:
         devices = _namespace_devices(xp)
@@ -519,6 +493,11 @@ def _resolve_dtype(xp: ModuleType, dtype: Any) -> Any:
         if resolved_np.type.__module__ != "numpy":
             raise ParameterValueError(f"Unsupported native NumPy dtype {dtype!r}.")
         return resolved_np
+
+    if array_api_compat.is_jax_namespace(xp) and name in {"float64", "complex128", "int64", "uint64"}:
+        jax_cfg = getattr(sys.modules.get("jax"), "config", None)
+        if jax_cfg is not None and not getattr(jax_cfg, "jax_enable_x64", True):
+            raise ParameterValueError(f"Target dtype {dtype!r} requires JAX x64 mode (jax_enable_x64=True).")
 
     resolved = getattr(xp, name, None)
     if resolved is not None:
@@ -745,7 +724,12 @@ def _bridge_dlpack(
     target_ns: CanonicalNamespace,
     target_xp: ModuleType,
 ) -> Any:
-    """Bridge ``x`` to ``target_ns`` on the same device via DLPack without host copies."""
+    """Bridge ``x`` to ``target_ns`` on the same device via DLPack without host copies.
+
+    Zero-copy when the source buffer is compatible and writable; performs a
+    same-device copy when required by the target (e.g., immutable sources such
+    as JAX bridged to PyTorch, or strided/non-native buffers bridged to JAX).
+    """
     if target_ns == "torch":
         needs_clone = False
         if isinstance(x, np.ndarray):
@@ -783,6 +767,12 @@ def _bridge_dlpack(
         return np.from_dlpack(x)
 
     if target_ns == "jax":
+        if isinstance(x, np.ndarray):
+            if (not _is_contiguous(x)) or (not x.dtype.isnative):
+                native_dt = x.dtype.newbyteorder("=") if not x.dtype.isnative else x.dtype
+                x = np.array(x, dtype=native_dt, order="C", copy=True)
+        elif not _is_contiguous(x):
+            x = x.contiguous() if array_api_compat.is_torch_array(x) else src_xp.asarray(x, copy=True)
         from_dlpack = getattr(target_xp, "from_dlpack", None)
         if callable(from_dlpack):
             return from_dlpack(x)
@@ -860,6 +850,8 @@ def _wrap_result(
         return type(result)(*wrapped) if hasattr(result, "_fields") else wrapped
     if isinstance(result, list):
         return [_wrap_result(item, target_ns, target_xp, target_device) for item in result]
+    if isinstance(result, dict):
+        return {key: _wrap_result(val, target_ns, target_xp, target_device) for key, val in result.items()}
     return result
 
 
@@ -876,6 +868,8 @@ def coerce_array(
     target_dtypes: Sequence[Any] | AbstractSet[Any] | Any | None = None,
     requires_contiguous: bool = True,
     allow_grad: bool = False,
+    warn_on_device_transfer: bool = True,
+    stacklevel: int = 2,
 ) -> Any:
     """Coerce an array to satisfy namespace, device, dtype, and contiguity constraints.
 
@@ -885,7 +879,8 @@ def coerce_array(
         Input array (Array API compatible array or NumPy array-like).
     target_namespaces : CanonicalNamespace or Sequence or Set of CanonicalNamespace
         Permitted canonical destination namespaces (e.g. ``("numpy",)`` or
-        ``("torch", "numpy")``).
+        ``("torch", "numpy")``). Including ``"array_api"`` acts as a wildcard
+        that accepts any Array API compatible source namespace in place.
     target_device : Any
         Required destination device (e.g. ``"cpu"``, ``"cuda:0"``, a backend
         device object, or ``None`` to preserve the source device).
@@ -899,6 +894,15 @@ def coerce_array(
         If ``False``, PyTorch tensors with ``requires_grad=True`` are rejected
         unconditionally. Even when ``allow_grad=True``, any cross-framework or
         host transfer raises :class:`~librosa.ParameterTypeError`.
+    warn_on_device_transfer : bool, default=True
+        If ``True``, cross-device moves and host/device transfers emit
+        :class:`~librosa.ArrayAPIFallbackWarning` (or raise under
+        ``strict_array_api=True``). Set to ``False`` for callers that perform
+        explicit, user-requested device placement (e.g. uploading CPU audio to
+        a GPU plugin); same-device DLPack fallbacks and safety guards remain
+        enforced regardless.
+    stacklevel : int, default=2
+        Stack level forwarded to :func:`warnings.warn`.
 
     Returns
     -------
@@ -930,12 +934,19 @@ def coerce_array(
 
     src_xp, _ = get_namespace(x)
     src_ns = canonical_namespace(src_xp)
-    src_dev = array_device(x)
+    is_tracer = is_jax_tracer(x)
+    if is_tracer:
+        try:
+            src_dev: Any = array_device(x)
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            src_dev = None
+    else:
+        src_dev = array_device(x)
     effective_device = src_dev if target_device is None else target_device
 
-    other_targets = tuple(ns for ns in target_ns_tuple if ns != src_ns)
+    other_targets = tuple(ns for ns in target_ns_tuple if ns != src_ns and ns != "array_api")
     same_ns_dtypes: tuple[Any, ...] | None = None
-    ns_ok = src_ns in target_ns_tuple
+    ns_ok = ("array_api" in target_ns_tuple) or (src_ns in target_ns_tuple)
     if ns_ok and not _namespace_supports_device(src_ns, effective_device, xp=src_xp):
         if not other_targets:
             raise ParameterValueError(
@@ -954,7 +965,7 @@ def coerce_array(
     contig_ok = (not requires_contiguous) or _is_contiguous(x)
 
     # 1. Unconditional safety guards (enforced even when strict_array_api=False).
-    if is_jax_tracer(x) or (src_ns == "torch" and torch_requires_grad(x)):
+    if is_tracer or (src_ns == "torch" and torch_requires_grad(x)):
         if not allow_grad:
             grad_detail = "allow_grad=False"
         elif not ns_ok:
@@ -979,10 +990,11 @@ def coerce_array(
         out = x
         if not dev_ok:
             resolved_dev = _resolve_device_for_xp(src_xp, effective_device)
-            _warn_or_raise_fallback(
-                f"Moving array in namespace {src_ns!r} across devices ({src_dev!r} -> {effective_device!r}).",
-                stacklevel=3,
-            )
+            if warn_on_device_transfer:
+                _warn_or_raise_fallback(
+                    f"Moving array in namespace {src_ns!r} across devices ({src_dev!r} -> {effective_device!r}).",
+                    stacklevel=stacklevel + 1,
+                )
             out = to_device(out, resolved_dev)
         return _finalize_dtype_and_contiguity(out, src_xp, same_ns_dtypes, requires_contiguous)
 
@@ -990,7 +1002,7 @@ def coerce_array(
     target_ns, target_xp, effective_dtypes = _select_target(target_ns_tuple, effective_device, target_dtypes_tuple)
     target_dev_ok = _devices_match(src_dev, effective_device, ns=target_ns)
 
-    # 4a. Same-device zero-copy DLPack bridge (no warning).
+    # 4a. Same-device DLPack bridge (zero-copy when writable; device-side clone for immutable sources).
     bridged = False
     x_precast: Any = x
     if target_dev_ok:
@@ -1005,16 +1017,17 @@ def coerce_array(
         return _finalize_dtype_and_contiguity(out, target_xp, effective_dtypes, requires_contiguous)
 
     # 4b. Host<->device bounce (or non-DLPack fallback): warn or raise in strict mode.
-    reason = (
-        "DLPack zero-copy bridge is unavailable; falling back to host conversion"
-        if target_dev_ok
-        else "requires a host transfer"
-    )
-    _warn_or_raise_fallback(
-        f"Coercing array from namespace {src_ns!r} (device={src_dev!r}) to "
-        f"{target_ns!r} (device={effective_device!r}) {reason}.",
-        stacklevel=3,
-    )
+    if target_dev_ok or warn_on_device_transfer:
+        reason = (
+            "DLPack zero-copy bridge is unavailable; falling back to host conversion"
+            if target_dev_ok
+            else "requires a host transfer"
+        )
+        _warn_or_raise_fallback(
+            f"Coercing array from namespace {src_ns!r} (device={src_dev!r}) to "
+            f"{target_ns!r} (device={effective_device!r}) {reason}.",
+            stacklevel=stacklevel + 1,
+        )
     if not target_dev_ok:
         x_precast = _try_precast_in_source(x, src_xp, effective_dtypes, requires_contiguous=requires_contiguous)
     out = _from_numpy(_to_numpy(x_precast), target_ns, target_xp, effective_device)
@@ -1052,13 +1065,14 @@ def _fallback_to_numpy(
         strict-mode error message.
     wrap_output : bool, default=True
         If ``True``, recursively wrap ``np.ndarray`` outputs (including inside
-        tuples, namedtuples, and lists) back onto the source namespace and device.
+        tuples, namedtuples, lists, and dicts) back onto the source namespace
+        and device.
     stacklevel : int, default=2
         Stack level forwarded to :func:`warnings.warn`.
     **kwargs : Any
         Additional keyword arguments forwarded to ``func``. Any Array API objects
-        in ``kwargs`` are checked by the same namespace/tracer/grad guards and
-        converted to NumPy on fallback.
+        in ``kwargs`` (including inside nested lists or tuples) are checked by
+        the same namespace/tracer/grad guards and converted to NumPy on fallback.
 
     Returns
     -------
@@ -1073,19 +1087,41 @@ def _fallback_to_numpy(
         while ``strict_array_api=True``.
     ParameterTypeError
         If any input is a PyTorch tensor with ``requires_grad=True``.
+    ParameterValueError
+        If input arrays reside on different devices.
     """
 
     def _is_array_obj(val: Any) -> bool:
         return not isinstance(val, np.generic) and array_api_compat.is_array_api_obj(val)
 
-    pos_array_objs = [arr for arr in arrays if _is_array_obj(arr)]
-    kw_array_objs = [val for val in kwargs.values() if _is_array_obj(val)]
-    xp, is_numpy = get_namespace(*pos_array_objs, *kw_array_objs)
+    def _collect_arrays(obj: Any, out: list[Any]) -> None:
+        if _is_array_obj(obj):
+            out.append(obj)
+        elif isinstance(obj, (list, tuple)):
+            for item in obj:
+                _collect_arrays(item, out)
+
+    def _convert_tree(obj: Any) -> Any:
+        if _is_array_obj(obj):
+            return _to_numpy(obj)
+        if isinstance(obj, tuple):
+            converted = tuple(_convert_tree(item) for item in obj)
+            return type(obj)(*converted) if hasattr(obj, "_fields") else converted
+        if isinstance(obj, list):
+            return [_convert_tree(item) for item in obj]
+        return obj
+
+    all_inputs: list[Any] = []
+    for arr in arrays:
+        _collect_arrays(arr, all_inputs)
+    for val in kwargs.values():
+        _collect_arrays(val, all_inputs)
+
+    xp, is_numpy = get_namespace(*all_inputs)
     if is_numpy:
         return func(*arrays, **kwargs)
 
     src_ns = canonical_namespace(xp)
-    all_inputs = [*pos_array_objs, *kw_array_objs]
     func_name = getattr(func, "__qualname__", repr(func))
 
     # 1. Unconditional safety guards (even when strict_array_api=False).
@@ -1099,6 +1135,12 @@ def _fallback_to_numpy(
         )
 
     src_dev = array_device(all_inputs[0])
+    for item in all_inputs[1:]:
+        other_dev = array_device(item)
+        if not _devices_match(other_dev, src_dev, ns=src_ns):
+            raise ParameterValueError(
+                f"Inputs to {func_name} reside on different devices ({src_dev!r} vs {other_dev!r})."
+            )
 
     # 2. Emit ArrayAPIFallbackWarning or raise under strict_array_api=True.
     detail = f": {reason}" if reason else ""
@@ -1108,8 +1150,8 @@ def _fallback_to_numpy(
     )
 
     # 3. Convert array inputs to host NumPy and invoke func.
-    np_arrays = tuple(_to_numpy(arr) if _is_array_obj(arr) else arr for arr in arrays)
-    np_kwargs = {key: (_to_numpy(val) if _is_array_obj(val) else val) for key, val in kwargs.items()}
+    np_arrays = tuple(_convert_tree(arr) for arr in arrays)
+    np_kwargs = {key: _convert_tree(val) for key, val in kwargs.items()}
     result = func(*np_arrays, **np_kwargs)
 
     if not wrap_output:

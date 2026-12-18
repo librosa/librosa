@@ -409,6 +409,11 @@ def test_numpy_coerce_array_dtypes_buffers_and_scalars(rng: np.random.Generator)
         assert out_cast.dtype == np.float64
         assert np.allclose(out_cast, arr)
 
+    # Wildcard "array_api" accepts NumPy in place; unsupported device raises ParameterValueError
+    assert coerce_array(arr, target_namespaces=("array_api",), target_device="cpu") is arr
+    with pytest.raises(ParameterValueError):
+        coerce_array(arr, target_namespaces=("array_api",), target_device="cuda:0")
+
     # Transposed non-contiguous array (with and without cast)
     transposed = arr.T
     assert not transposed.flags.c_contiguous
@@ -513,12 +518,34 @@ def test_generic_array_api_dlpack_device_bounce_and_fallback(rng: np.random.Gene
     with pytest.raises(ParameterValueError):
         coerce_array(dev1_arr, target_namespaces=("numpy",), target_device=None)
 
-    # Same-namespace device bounce (dev1 -> cpu staying in "array_api")
+    # Same-namespace device bounce (dev1 -> cpu in "array_api"), warn_on_device_transfer=False, and stacklevel
     with pytest.warns(ArrayAPIFallbackWarning):
         moved = coerce_array(dev1_arr, target_namespaces="array_api", target_device="cpu")
     assert isinstance(moved, _FakeArray) and array_device(moved) == _FAKE_CPU
     with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError):
         coerce_array(dev1_arr, target_namespaces="array_api", target_device="cpu")
+
+    with config_context(strict_array_api=True):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            moved_ok = coerce_array(
+                dev1_arr, target_namespaces="array_api", target_device="cpu", warn_on_device_transfer=False
+            )
+            bounced_ok = coerce_array(
+                dev1_arr, target_namespaces=("numpy",), target_device="cpu", warn_on_device_transfer=False
+            )
+        assert not caught
+    assert isinstance(moved_ok, _FakeArray) and array_device(moved_ok) == _FAKE_CPU
+    assert isinstance(bounced_ok, np.ndarray) and np.array_equal(bounced_ok, raw)
+
+    def _wrapper_coerce(arr_in: Any) -> Any:
+        return coerce_array(arr_in, target_namespaces=("numpy",), target_device="cpu", stacklevel=3)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        caller_line = _wrapper_coerce.__code__.co_firstlineno
+        _wrapper_coerce(dev1_arr)
+    assert len(caught) == 1 and caught[0].filename == __file__ and caught[0].lineno > caller_line + 1
 
     # GPU-only "array_api" backend routes "cpu" request to "numpy" instead of trapping in same-namespace path
     gpu_only_xp = _make_fake_array_api_module(default_device=_FAKE_DEV1, devices=[_FAKE_DEV1])
@@ -526,7 +553,10 @@ def test_generic_array_api_dlpack_device_bounce_and_fallback(rng: np.random.Gene
     with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError, match="to 'numpy'"):
         coerce_array(gpu_only_arr, target_namespaces=("array_api", "numpy"), target_device="cpu")
 
-    # _fallback_to_numpy wraps tuple, NamedTuple, and list outputs back onto dev1
+    # _fallback_to_numpy wraps tuple, NamedTuple, list, and dict outputs back onto dev1; rejects mixed devices
+    with pytest.raises(ParameterValueError, match="different devices"):
+        _fallback_to_numpy(lambda a, b: a + b, cpu_arr, dev1_arr)
+
     class _Pair(NamedTuple):
         values: Any
         total: float
@@ -551,6 +581,11 @@ def test_generic_array_api_dlpack_device_bounce_and_fallback(rng: np.random.Gene
     assert isinstance(list_out, list) and all(
         isinstance(i, _FakeArray) and array_device(i) == _FAKE_DEV1 for i in list_out
     )
+
+    with pytest.warns(ArrayAPIFallbackWarning):
+        dict_out = _fallback_to_numpy(lambda a: {"audio": a * 2.0, "n": len(a)}, dev1_arr)
+    assert isinstance(dict_out["audio"], _FakeArray) and array_device(dict_out["audio"]) == _FAKE_DEV1
+    assert dict_out["n"] == len(raw)
 
     with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError):
         _fallback_to_numpy(lambda a: a * 2.0, cpu_arr, reason="SciPy-only kernel")
@@ -621,8 +656,9 @@ def test_dask_to_numpy_and_fallback(rng: np.random.Generator):
         coerced = coerce_array(darr, target_namespaces=("numpy",), target_device="cpu")
     assert isinstance(coerced, np.ndarray) and np.array_equal(coerced, raw)
 
+    # Same-device DLPack unavailability still warns/raises even with warn_on_device_transfer=False
     with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError):
-        coerce_array(darr, target_namespaces=("numpy",), target_device="cpu")
+        coerce_array(darr, target_namespaces=("numpy",), target_device="cpu", warn_on_device_transfer=False)
 
 
 # ---------------------------------------------------------------------------
@@ -646,8 +682,10 @@ def test_torch_namespace_dlpack_and_dtypes(monkeypatch: pytest.MonkeyPatch, rng:
     xp_scalar, is_np_scalar = get_namespace(tensor, np.float32(1.0), np.int64(2))
     assert is_np_scalar is False and canonical_namespace(xp_scalar) == "torch"
 
-    # Fast-path & contiguity
+    # Fast-path & contiguity (including "array_api" wildcard)
     assert coerce_array(tensor, target_namespaces=("torch",), target_device="cpu") is tensor
+    assert coerce_array(tensor, target_namespaces=("array_api",), target_device="cpu") is tensor
+    assert coerce_array(tensor, target_namespaces={"array_api", "numpy"}, target_device="cpu") is tensor
     transposed = tensor.T
     assert not transposed.is_contiguous()
     assert (
@@ -663,7 +701,7 @@ def test_torch_namespace_dlpack_and_dtypes(monkeypatch: pytest.MonkeyPatch, rng:
             warnings.simplefilter("always")
             as_torch = coerce_array(raw, target_namespaces=("torch",), target_device="cpu")
             as_np = coerce_array(tensor, target_namespaces=("numpy",), target_device="cpu")
-            as_np_set = coerce_array(tensor, target_namespaces={"array_api", "numpy"}, target_device="cpu")
+            as_np_set = coerce_array(tensor, target_namespaces={"cupy", "numpy"}, target_device="cpu")
             t_py_float = coerce_array(tensor, target_namespaces="torch", target_device="cpu", target_dtypes=(float,))
             t_set_dt = coerce_array(
                 tensor, target_namespaces="torch", target_device="cpu", target_dtypes={np.float64, np.float32}
@@ -804,6 +842,8 @@ def test_torch_requires_grad_guards_and_fallback(rng: np.random.Generator):
             _fallback_to_numpy(lambda a: a + 1.0, t_grad)
         with pytest.raises(ParameterTypeError):
             _fallback_to_numpy(lambda a, b: a + b, t_no_grad, b=t_grad)
+        with pytest.raises(ParameterTypeError):
+            _fallback_to_numpy(np.concatenate, [t_no_grad, t_grad])
 
     # allow_grad=True preserves autograd on same ns/device; invalid single-ns targets raise ParameterValueError
     assert coerce_array(t_grad, target_namespaces=("torch",), target_device="cpu", allow_grad=True) is t_grad
@@ -830,6 +870,10 @@ def test_torch_requires_grad_guards_and_fallback(rng: np.random.Generator):
     with pytest.warns(ArrayAPIFallbackWarning):
         t_padded = _fallback_to_numpy(np.pad, torch.tensor([1.0, 2.0]), (1, 1), "reflect")
     assert isinstance(t_padded, torch.Tensor) and np.array_equal(t_padded.numpy(), [2.0, 1.0, 2.0, 1.0])
+
+    with pytest.warns(ArrayAPIFallbackWarning):
+        t_concat = _fallback_to_numpy(np.concatenate, [t_no_grad, t_no_grad])
+    assert isinstance(t_concat, torch.Tensor) and np.allclose(t_concat.numpy(), np.concatenate([raw, raw]))
 
     def _rev_ro(a: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
         view = a[::-1]
@@ -920,6 +964,11 @@ def test_jax_tracer_guard_synthetic(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setitem(sys.modules, "jax.core", fake_jax_core)
     monkeypatch.setitem(sys.modules, "jax.numpy", fake_jnp)
 
+    class _RaisingDeviceTracer(_FakeTracer):
+        @property
+        def device(self) -> Any:  # type: ignore[override]
+            raise TypeError("tracer has no concrete device")
+
     tracer = _FakeTracer()
     assert is_jax_tracer(tracer) is True
     assert is_jax_tracer(np.zeros(4)) is False
@@ -929,7 +978,11 @@ def test_jax_tracer_guard_synthetic(monkeypatch: pytest.MonkeyPatch):
             coerce_array(tracer, target_namespaces=("numpy",), target_device="cpu")
         assert isinstance(exc_info.value, LibrosaError)
         with pytest.raises(NotImplementedError):
+            coerce_array(_RaisingDeviceTracer(), target_namespaces=("numpy",), target_device="cpu")
+        with pytest.raises(NotImplementedError):
             _fallback_to_numpy(lambda a: a * 2, tracer)
+    # Wildcard "array_api" with target_device=None allows JAX tracer through without raising
+    assert coerce_array(_RaisingDeviceTracer(), target_namespaces=("array_api",), target_device=None) is not None
 
 
 def test_jax_jit_tracer_guard_and_eager_fallback(rng: np.random.Generator):
@@ -948,6 +1001,27 @@ def test_jax_jit_tracer_guard_and_eager_fallback(rng: np.random.Generator):
         out_eager = _fallback_to_numpy(lambda a: a + 1.0, j_arr)
     assert canonical_namespace(get_namespace(out_eager)[0]) == "jax"
     assert np.allclose(_to_numpy(out_eager), raw + 1.0)
+
+    with config_context(strict_array_api=True):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            j_from_strided = coerce_array(raw[::2], target_namespaces=("jax",), target_device="cpu")
+            j_wild = coerce_array(j_arr, target_namespaces=("array_api",), target_device="cpu")
+        assert not caught
+    assert canonical_namespace(get_namespace(j_from_strided)[0]) == "jax"
+    assert np.allclose(_to_numpy(j_from_strided), raw[::2])
+    assert j_wild is j_arr
+
+    # With default jax_enable_x64=False, float64 target routes cleanly to numpy fallback
+    if not jax.config.jax_enable_x64:
+        with config_context(strict_array_api=True):
+            np_f64 = coerce_array(
+                raw.astype(np.float64),
+                target_namespaces=("jax", "numpy"),
+                target_device="cpu",
+                target_dtypes=(np.float64,),
+            )
+        assert isinstance(np_f64, np.ndarray) and np_f64.dtype == np.float64
 
     with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError):
         _fallback_to_numpy(lambda a: a + 1.0, j_arr)
@@ -998,7 +1072,6 @@ def test_device_normalization_matching_and_resolution(monkeypatch: pytest.Monkey
     assert _device_key(_MockTypeDevice("mps", None)) == ("mps", None)
     assert _device_key(_MockJaxDevice("cpu", 0)) == ("cpu", None)
     assert _device_key(_MockJaxDevice("gpu", 1, "NVIDIA A100")) == ("cuda", 1)
-    assert _device_key(_MockJaxDevice("gpu", 0, "AMD Instinct MI250")) == ("rocm", 0)
     assert _device_key(_MockJaxDevice("tpu", 2)) == ("tpu", 2)
 
     class Device:
@@ -1015,28 +1088,16 @@ def test_device_normalization_matching_and_resolution(monkeypatch: pytest.Monkey
     assert _devices_match(_MockTypeDevice("cuda", 1), "cuda") is False
     assert _devices_match(_MockTypeDevice("cuda", 1), "cuda:1") is True
     assert _devices_match(None, "cpu") is False and _devices_match(None, None) is True
-    assert _devices_match(_MockJaxDevice("gpu", 0, "NVIDIA A100"), "gpu", ns="jax") is True
-    assert _devices_match(_MockJaxDevice("gpu", 0, "AMD Instinct"), "gpu", ns="jax") is True
+    assert _devices_match(_MockJaxDevice("gpu", 0), "gpu", ns="jax") is True
     assert _devices_match(_MockTypeDevice("cuda", 0), "gpu", ns="torch") is False
 
-    # Active CUDA device index resolution (isolated per namespace) & HIP-gated ROCm/CUDA matching
+    # Active CUDA device index resolution (isolated per namespace)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 1)
     assert _devices_match(torch.device("cuda", 0), "cuda") is False
     assert _devices_match(torch.device("cuda", 1), "cuda") is True
     assert _devices_match(torch.device("cuda", 1), torch.device("cuda")) is True
-    assert _devices_match(_MockJaxDevice("gpu", 0, "NVIDIA A100"), "cuda", ns="jax") is True
-
-    rocm_dev = _MockJaxDevice("gpu", 0, "AMD Instinct")
-    monkeypatch.setattr(torch.version, "hip", None, raising=False)
-    assert _devices_match(torch.device("cuda", 0), rocm_dev) is False
-    with pytest.raises(ParameterValueError, match="not a ROCm build"):
-        _resolve_device_for_xp(torch_xp, "rocm:0")
-
-    monkeypatch.setattr(torch.version, "hip", "6.2.0", raising=False)
-    assert _devices_match(torch.device("cuda", 0), rocm_dev) is True
-    assert _resolve_device_for_xp(torch_xp, "rocm:0") == torch.device("cuda", 0)
-    assert _resolve_device_for_xp(torch_xp, _MockJaxDevice("gpu", 1, "AMD Instinct")) == torch.device("cuda", 1)
+    assert _devices_match(_MockJaxDevice("gpu", 0), "cuda", ns="jax") is True
     monkeypatch.undo()
 
     # NumPy, Torch, and generic array_api resolution
@@ -1051,6 +1112,8 @@ def test_device_normalization_matching_and_resolution(monkeypatch: pytest.Monkey
     assert _resolve_device_for_xp(torch_xp, "cuda:0") == torch.device("cuda", 0)
     assert _resolve_device_for_xp(torch_xp, _MockTypeDevice("mps", None)) == torch.device("mps")
     assert _resolve_device_for_xp(torch_xp, _MockTypeDevice("cuda", 1)) == torch.device("cuda", 1)
+    with pytest.raises(ParameterValueError, match="Unsupported PyTorch device"):
+        _resolve_device_for_xp(torch_xp, "bogus:0")
 
     bare_mod = types.ModuleType("bare_array_api")
     assert _resolve_device_for_xp(bare_mod, "cpu") == "cpu"
@@ -1302,6 +1365,9 @@ def test_synthetic_cupy_and_jax_helper_paths(monkeypatch: pytest.MonkeyPatch):
         raise RuntimeError(f"Unknown backend: {backend!r}")
 
     fake_jax.devices = _fake_jax_devices  # type: ignore[attr-defined]
+    fake_jax.config = types.SimpleNamespace(jax_enable_x64=False)  # type: ignore[attr-defined]
+    fake_jnp.float32 = np.dtype("float32")  # type: ignore[attr-defined]
+    fake_jnp.float64 = np.dtype("float64")  # type: ignore[attr-defined]
     fake_jax_dlpack.from_dlpack = lambda x: ("jax_dlpack", np.asarray(x))  # type: ignore[attr-defined]
 
     monkeypatch.setitem(sys.modules, "jax", fake_jax)
@@ -1321,9 +1387,25 @@ def test_synthetic_cupy_and_jax_helper_paths(monkeypatch: pytest.MonkeyPatch):
         _resolve_device_for_xp(fake_jnp, "cuda:5")
     with pytest.raises(ParameterValueError, match="unavailable"):
         _resolve_device_for_xp(fake_jnp, "tpu:0")
-    with pytest.raises(ParameterValueError, match="does not match available GPU platform"):
-        _resolve_device_for_xp(fake_jnp, "rocm:0")
 
-    assert _bridge_dlpack(arr, np, "jax", fake_jnp)[0] == "jax_dlpack"
+    # jax_enable_x64=False rejects float64 and routes ("jax", "numpy") to "numpy"
+    with pytest.raises(ParameterValueError, match="jax_enable_x64"):
+        _resolve_dtype(fake_jnp, np.float64)
+    assert _select_target(("jax", "numpy"), "cpu", (np.float64,))[0] == "numpy"
+
+    # Non-contiguous/big-endian NumPy and non-contiguous Torch become contiguous before JAX DLPack
+    received_jax: list[Any] = []
+
+    def _capture_jax_dlpack(obj: Any) -> tuple[str, Any]:
+        received_jax.append(obj)
+        return ("jax_dlpack", obj)
+
+    fake_jax_dlpack.from_dlpack = _capture_jax_dlpack  # type: ignore[attr-defined]
+    assert _bridge_dlpack(arr.T, np, "jax", fake_jnp)[0] == "jax_dlpack"
+    assert received_jax[-1].flags.c_contiguous
+    assert _bridge_dlpack(arr.astype(">f4"), np, "jax", fake_jnp)[0] == "jax_dlpack"
+    assert received_jax[-1].dtype.isnative
+    assert _bridge_dlpack(torch.tensor(arr).T, torch, "jax", fake_jnp)[0] == "jax_dlpack"
+    assert received_jax[-1].is_contiguous()
     fake_jnp.from_dlpack = lambda x: ("jnp_dlpack", np.asarray(x))  # type: ignore[attr-defined]
     assert _bridge_dlpack(arr, np, "jax", fake_jnp)[0] == "jnp_dlpack"
