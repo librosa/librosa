@@ -215,10 +215,13 @@ def _to_numpy(x: Any) -> np.ndarray[Any, Any]:
         try:
             return np.from_dlpack(x)
         except (BufferError, TypeError, ValueError, RuntimeError):
-            if hasattr(x, "__array_namespace__") and not _is_cpu_device(array_device(x)):
+            if hasattr(x, "__array_namespace__"):
                 try:
                     xp = array_api_compat.array_namespace(x)
-                    x_cpu = to_device(x, _resolve_device_for_xp(xp, "cpu"))
+                    if not _is_cpu_device(array_device(x)):
+                        x_cpu = to_device(x, _resolve_device_for_xp(xp, "cpu"))
+                    else:
+                        x_cpu = xp.asarray(x, copy=True)
                     return np.from_dlpack(x_cpu)
                 except (BufferError, TypeError, ValueError, RuntimeError):
                     if not hasattr(x, "__array__"):
@@ -736,6 +739,11 @@ def _bridge_dlpack(
     """
 
     def _load_with_contig_retry(loader: Callable[[Any], Any], obj: Any, *, already_copied: bool = False) -> Any:
+        if not hasattr(obj, "__dlpack__"):
+            raise BufferError(
+                f"Cannot bridge {type(obj).__name__} to {target_ns!r} via DLPack: "
+                "object does not implement __dlpack__."
+            )
         try:
             return loader(obj)
         except (BufferError, TypeError, ValueError, RuntimeError):
@@ -757,10 +765,6 @@ def _bridge_dlpack(
                 x_ready = x
             needs_clone = not array_api_compat.is_writeable_array(x_ready)
 
-        if not hasattr(x_ready, "__dlpack__"):
-            raise BufferError(
-                f"Cannot bridge {type(x_ready).__name__} to PyTorch via DLPack: object does not implement __dlpack__."
-            )
         torch_mod = importlib.import_module("torch")
         try:
             out = _load_with_contig_retry(torch_mod.from_dlpack, x_ready, already_copied=already_copied)
@@ -775,10 +779,6 @@ def _bridge_dlpack(
         x = x.resolve_conj().resolve_neg()
 
     if target_ns == "numpy":
-        if not hasattr(x, "__dlpack__"):
-            raise BufferError(
-                f"Cannot bridge {type(x).__name__} to NumPy via DLPack: object does not implement __dlpack__."
-            )
         return _load_with_contig_retry(np.from_dlpack, x)
 
     if target_ns == "jax":

@@ -706,6 +706,10 @@ def test_dask_to_numpy_and_fallback(rng: np.random.Generator):
     with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError):
         coerce_array(darr, target_namespaces=("numpy",), target_device="cpu", warn_on_device_transfer=False)
 
+    with pytest.warns(ArrayAPIFallbackWarning):
+        d_out = _fallback_to_numpy(lambda a: a * 2.0, darr)
+    assert isinstance(d_out, da.Array) and np.allclose(_to_numpy(d_out), raw * 2.0)
+
 
 # ---------------------------------------------------------------------------
 # 6. PyTorch (conditional: CPU, DLPack, buffers, dtypes, requires_grad, GPU)
@@ -1367,6 +1371,7 @@ def test_target_routing_dlpack_and_contiguity_helpers(monkeypatch: pytest.Monkey
         _OpaqueNegStrided(raw, device=_FAKE_CPU, namespace=fake_xp), fake_xp, "torch", torch_xp
     )
     assert isinstance(bridged_retry, torch.Tensor) and np.array_equal(bridged_retry.numpy(), raw)
+    assert np.array_equal(_to_numpy(_OpaqueNegStrided(raw, device=_FAKE_CPU, namespace=fake_xp)), raw)
 
     monkeypatch.setattr(torch, "from_dlpack", lambda _x: (_ for _ in ()).throw(BufferError("dlpack disabled")))
     assert np.array_equal(_bridge_dlpack(raw, np, "torch", torch_xp).numpy(), raw)
