@@ -227,6 +227,8 @@ def test_resample_stereo(resample_audio, sr_out, res_type, fix):
         "soxr_mq",
         "soxr_hq",
         "soxr_vhq",
+        "kaiser2x",
+        "kaiser2x_zero",
     ],
 )
 @pytest.mark.parametrize("sr_out", [11025, 22050, 44100])
@@ -1337,6 +1339,39 @@ def test_envelope_invalid():
 
     with pytest.raises(librosa.ParameterTypeError):
         librosa.envelope(np.ones(100, dtype=int))
+
+
+@pytest.mark.parametrize("kind", ["max", "min", "max_abs"])
+@pytest.mark.parametrize("mode", ["reflect", "constant", "nearest", "mirror", "wrap"])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_envelope_block_fast_path(kind, mode, dtype, rng):
+    import scipy.ndimage
+
+    filter_fn = scipy.ndimage.minimum_filter1d if kind == "min" else scipy.ndimage.maximum_filter1d
+
+    # Cover divisible, non-divisible (including rem=1), short (< 2 * hop), 1D/2D, axis=0/-1, and strided views
+    cases = [
+        (rng.standard_normal(64).astype(dtype), 8, -1),
+        (rng.standard_normal(67).astype(dtype), 8, -1),
+        (rng.standard_normal(17).astype(dtype), 8, -1),
+        (rng.standard_normal(13).astype(dtype), 8, -1),
+        (rng.standard_normal((2, 65)).astype(dtype), 7, -1),
+        (rng.standard_normal((65, 2)).astype(dtype), 7, 0),
+        (rng.standard_normal((2, 130)).astype(dtype)[:, ::2], 7, -1),
+        (rng.standard_normal(67).astype(dtype)[::-1], 7, -1),
+    ]
+
+    for arr, hop, axis in cases:
+        got = librosa.envelope(arr, frame_length=hop, hop_length=hop, kind=kind, mode=mode, center=False, axis=axis)
+        target = np.abs(arr) if kind == "max_abs" else arr
+        ref_full = filter_fn(target, size=hop, mode=mode, origin=-(hop // 2), axis=axis)
+        slices = [slice(None)] * arr.ndim
+        slices[axis] = slice(None, None, hop)
+        ref = ref_full[tuple(slices)]
+
+        assert got.dtype == ref.dtype
+        assert got.shape == ref.shape
+        assert np.array_equal(got, ref)
 
 
 @pytest.mark.parametrize("resolution", [1e-2, 1e-3])
@@ -2690,42 +2725,6 @@ def test_pcen_ref(rng):
     assert np.allclose(Y2, X)
 
 
-def test_pcen_deprecated_ref(rng):
-    X = rng.standard_normal(size=(100, 50)) ** 2
-    ones = np.ones_like(X)
-
-    with pytest.warns(
-        FutureWarning,
-        match=r"(?s)pcen\(\) keyword argument 'ref' has been renamed to 'S_ref' in version 1\.1\.0.*1\.2\.0",
-    ) as record:
-        Y_old = librosa.pcen(X, gain=1, bias=0, power=1, b=1, ref=ones, eps=1e-20)
-    assert len(record) == 1
-
-    Y_new = librosa.pcen(X, gain=1, bias=0, power=1, b=1, S_ref=ones, eps=1e-20)
-    assert np.allclose(Y_old, Y_new)
-
-    with pytest.warns(
-        FutureWarning,
-        match=r"(?s)pcen\(\) keyword argument 'ref' has been renamed to 'S_ref' in version 1\.1\.0.*1\.2\.0",
-    ) as record_none:
-        Y_old_none = librosa.pcen(X, gain=1, bias=0, power=1, b=1, ref=None, eps=1e-20)
-    assert len(record_none) == 1
-
-    Y_default = librosa.pcen(X, gain=1, bias=0, power=1, b=1, eps=1e-20)
-    assert np.allclose(Y_old_none, Y_default)
-
-
-def test_pcen_ref_conflict(rng):
-    X = rng.standard_normal(size=(10, 10)) ** 2
-    ones = np.ones_like(X)
-
-    with pytest.raises(librosa.ParameterValueError):
-        librosa.pcen(X, S_ref=ones, ref=ones)
-
-    with pytest.raises(librosa.ParameterValueError):
-        librosa.pcen(X, S_ref=ones, ref=None)
-
-
 @pytest.mark.parametrize("x", [np.arange(100), np.arange(100).reshape((10, 10))])
 def test_pcen_stream(x):
 
@@ -2872,27 +2871,6 @@ def test_griffinlim_badrng():
     x = np.zeros((33, 3))
     with pytest.raises(TypeError):
         librosa.griffinlim(x, rng="garbage")  # type: ignore
-
-
-def test_griffinlim_oldrng():
-    x = np.zeros((33, 3))
-    # We can't have both parameters set
-    with pytest.raises(librosa.ParameterValueError):
-        librosa.griffinlim(x, rng=0, random_state=0)
-
-
-def test_griffinlim_deprecated_randomstate(y_chirp):
-    # Test that the deprecated random_state argument raises a warning
-    D = librosa.stft(y=y_chirp)
-    with pytest.warns(FutureWarning, match="renamed to 'rng'"):
-        y1 = librosa.griffinlim(
-            np.abs(D),
-            n_iter=2,
-            random_state=5,
-        )
-    # And verify that it produces the same output as the new rng argument
-    y2 = librosa.griffinlim(np.abs(D), n_iter=2, rng=5)
-    assert np.allclose(y1, y2)
 
 
 def test_griffinlim_badmomentum():

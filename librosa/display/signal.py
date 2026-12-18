@@ -15,9 +15,8 @@ from __future__ import annotations
 
 import functools
 import operator
-import warnings
 import weakref
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 # Third-party imports for plotting and numerical operations
 import matplotlib.axes as mplaxes
@@ -34,6 +33,7 @@ from matplotlib.projections.polar import PolarAxes
 # Core and utility imports for audio processing
 from .. import core, util
 from ..exceptions import (
+    ParameterShapeError,
     ParameterTypeError,
     ParameterValueError,
 )
@@ -52,6 +52,8 @@ if TYPE_CHECKING:
 
     from .._typing import ArrayLike
 
+    type _EnvelopeKind = Literal["minmax", "max_abs"]
+
 # Module imports for waveform formatting and adaptive plotting
 from .formatting import (
     Transformf0,
@@ -62,23 +64,49 @@ from .formatting import (
 )
 
 
+class _EnvelopeSlice(NamedTuple):
+    """Cached envelope slice for a specific hop level and frame range."""
+
+    f_start: int
+    f_end: int
+    times: np.ndarray
+    y_bottom: np.ndarray
+    y_top: np.ndarray
+    mask: np.ndarray | None
+
+
+_MAX_ENVELOPE_CACHE_LEVELS = 8
+
+
+def _select_hop_level(dim: float, max_samples: int, max_hop: int) -> int:
+    """Select the smallest power-of-2 hop (>= 2, capped at ``max_hop``) keeping viewport <= ``max_samples`` frames."""
+    # Tiny relative tolerance prevents floating-point rounding from flapping levels while panning
+    needed = max(2, int(np.ceil(dim / (max_samples * (1.0 + 1e-9)))))
+    if needed >= max_hop:
+        return max_hop
+    return min(max_hop, 1 << (needed - 1).bit_length())
+
+
 class AdaptiveWaveplot:
     """A helper class for managing adaptive wave visualizations.
 
-    This object is used to dynamically switch between sample-based and envelope-based
-    visualizations of waveforms.
+    This object is used to dynamically switch between sample-based and multi-resolution
+    envelope-based visualizations of waveforms.
     When the display is zoomed in such that no more than `max_samples` would be
     visible, the sample-based display is used.
     When displaying the raw samples would require more than `max_samples`, an
-    envelope-based plot is used instead.
+    envelope-based plot is used instead, dynamically adapting its temporal resolution
+    across a power-of-two hierarchy of hop lengths so the visible viewport remains
+    within a factor of two of `max_samples` frames.
 
     You should never need to instantiate this object directly, as it is constructed
     automatically by `waveshow`.
 
     Parameters
     ----------
-    times : np.ndarray
-        An array containing the time index (in seconds) for each sample.
+    times : np.ndarray or None
+        An array containing the time index (in seconds) for each sample, or ``None``
+        to derive uniform sample timestamps lazily from ``offset`` and ``sr``.
 
     y : np.ndarray
         An array containing the (monophonic) wave samples.
@@ -95,7 +123,8 @@ class AdaptiveWaveplot:
         The sampling rate of the audio
 
     max_samples : int > 0
-        The maximum number of samples to use for sample-based display.
+        The maximum number of samples to use for sample-based display and the
+        per-viewport frame budget for multi-resolution envelope display.
 
     transpose : bool
         If `True`, display the wave vertically instead of horizontally.
@@ -113,12 +142,29 @@ class AdaptiveWaveplot:
         display. Set to ``False`` when the artist transform does not compose with
         ``axes.transData``.
 
+    offset : float
+        Start time offset (in seconds) used when ``times`` is ``None``.
+
+    envelope_mode : {'minmax', 'max_abs'} or tuple of (float, float) or None
+        Envelope calculation mode used when dynamically refining envelope
+        resolution via `librosa.envelope`. If ``None``, multi-resolution
+        envelope refinement is disabled.
+
+    envelope_kw : dict or None
+        Optional keyword arguments forwarded to `librosa.envelope`.
+
+    mask : np.ndarray or None
+        Optional full-rate 1D boolean mask matching ``y`` used to mask envelope regions.
+
+    coarsest_envelope : tuple or None
+        Optional precomputed coarsest-level envelope slice covering the full
+        signal (for internal use by `waveshow`).
+
     See Also
     --------
     waveshow
     """
 
-    times: np.ndarray
     samples: np.ndarray
     sr: float
     max_samples: int
@@ -127,10 +173,11 @@ class AdaptiveWaveplot:
     label_proxy_: _WaveplotDecoy
     pre_transform: mtransforms.Transform
     use_view_limits: bool
+    offset: float
 
     def __init__(
         self,
-        times: np.ndarray,
+        times: np.ndarray | None,
         y: np.ndarray,
         steps: Line2D,
         envelope: PolyCollection,
@@ -140,8 +187,15 @@ class AdaptiveWaveplot:
         label: str | None = None,
         pre_transform: mtransforms.Transform | None = None,
         use_view_limits: bool = True,
+        *,
+        offset: float = 0.0,
+        envelope_mode: _EnvelopeKind | tuple[float, float] | None = None,
+        envelope_kw: dict[str, Any] | None = None,
+        mask: np.ndarray | None = None,
+        coarsest_envelope: _EnvelopeSlice | None = None,
     ):
-        self.times = times
+        self._times: np.ndarray | None = times
+        self._uniform_times = times is None
         self.samples = y
         self._steps_ref = weakref.ref(steps)
         self._envelope_ref = weakref.ref(envelope)
@@ -152,6 +206,23 @@ class AdaptiveWaveplot:
         self._ax_ref: weakref.ref[mplaxes.Axes] | None = None
         self.pre_transform = mtransforms.IdentityTransform() if pre_transform is None else pre_transform
         self.use_view_limits = use_view_limits
+        self.offset = float(offset)
+
+        # Track currently rendered sample window for O(1) bounds checks when times is lazy
+        self._steps_start = 0
+        self._steps_end = min(len(y), max_samples)
+
+        # Multi-resolution envelope state
+        self._envelope_mode = envelope_mode
+        self._envelope_kw = None if envelope_kw is None else dict(envelope_kw)
+        self._mask: np.ndarray | None = None if mask is None else np.asarray(mask, dtype=bool)
+        self._coarsest_hop = max(1, (len(y) + max_samples - 1) // max_samples)
+        self._coarsest_envelope = coarsest_envelope
+        self._current_env_hop: int | None = None if coarsest_envelope is None else self._coarsest_hop
+        self._current_hop: int | None = self._current_env_hop
+        self._env_frame_start = 0 if coarsest_envelope is None else coarsest_envelope.f_start
+        self._env_frame_end = 0 if coarsest_envelope is None else coarsest_envelope.f_end
+        self._envelope_cache: dict[int, _EnvelopeSlice] = {}
 
         # This creates an invisible proxy artist to contain the label
         self.label_proxy_ = _WaveplotDecoy(self)
@@ -159,6 +230,22 @@ class AdaptiveWaveplot:
 
         if label is not None:
             self.label_proxy_.set_label(label)
+
+    @property
+    def times(self) -> np.ndarray:
+        """An array containing the time index (in seconds) for each sample.
+
+        Materialized lazily when constructed via `waveshow` to avoid allocating
+        an ``O(N)`` timestamp array for long signals.
+
+        Returns
+        -------
+        np.ndarray
+            Sample timestamps in seconds.
+        """
+        if self._times is None:
+            self._times = self.offset + core.times_like(self.samples, sr=self.sr, hop_length=1)
+        return self._times
 
     # Preserve the old attribute API by exposing properties with same names
     @property
@@ -252,6 +339,73 @@ class AdaptiveWaveplot:
             if self.label_proxy_.axes is not None:
                 self.label_proxy_.remove()
             self._ax_ref = None
+            self._envelope_cache.clear()
+
+    def _update_envelope(
+        self,
+        envelope: mcollections.FillBetweenPolyCollection,
+        envelope_mode: _EnvelopeKind | tuple[float, float],
+        t_start: float,
+        t_end: float,
+        dim: float,
+    ) -> None:
+        """Update the envelope artist to match the target hop level and visible viewport."""
+        n_samples = len(self.samples)
+        hop = _select_hop_level(dim, self.max_samples, self._coarsest_hop)
+        n_frames = (n_samples + hop - 1) // hop
+
+        vis_start = max(0, min(n_frames - 1, int(np.floor((t_start - self.offset) * self.sr / hop))))
+        vis_end = max(vis_start + 1, min(n_frames, int(np.ceil((t_end - self.offset) * self.sr / hop)) + 1))
+
+        self._current_hop = hop
+
+        # Fast no-op when the active artist already covers the visible frames at this hop
+        if self._current_env_hop == hop and self._env_frame_start <= vis_start and vis_end <= self._env_frame_end:
+            return
+
+        slc: _EnvelopeSlice | None = None
+        if hop == self._coarsest_hop and self._coarsest_envelope is not None:
+            slc = self._coarsest_envelope
+        elif hop in self._envelope_cache:
+            cached = self._envelope_cache[hop]
+            if cached.f_start <= vis_start and vis_end <= cached.f_end:
+                self._envelope_cache[hop] = self._envelope_cache.pop(hop)
+                slc = cached
+
+        if slc is None:
+            # Buffer ~1.5x max_samples frames centered on the viewport for smooth panning
+            buf_frames = min(n_frames, max(vis_end - vis_start, self.max_samples + self.max_samples // 2))
+            mid_frame = (vis_start + vis_end) // 2
+            f_start = max(0, min(mid_frame - buf_frames // 2, n_frames - buf_frames))
+            f_end = f_start + buf_frames
+
+            y_bottom, y_top = _compute_envelope_window(
+                self.samples,
+                f_start,
+                f_end,
+                hop,
+                envelope=envelope_mode,
+                envelope_kw=self._envelope_kw,
+            )
+            env_times = self.offset + np.asarray(
+                core.frames_to_time(np.arange(f_start, f_end), sr=self.sr, hop_length=hop),
+                dtype=np.float64,
+            )
+            mask_slice = None if self._mask is None else self._mask[f_start * hop : min(n_samples, f_end * hop) : hop]
+            slc = _EnvelopeSlice(f_start, f_end, env_times, y_bottom, y_top, mask_slice)
+
+            if hop == self._coarsest_hop:
+                self._coarsest_envelope = slc
+            else:
+                self._envelope_cache.pop(hop, None)
+                self._envelope_cache[hop] = slc
+                while len(self._envelope_cache) > _MAX_ENVELOPE_CACHE_LEVELS:
+                    self._envelope_cache.pop(next(iter(self._envelope_cache)))
+
+        envelope.set_data(slc.times, slc.y_bottom, slc.y_top, where=cast("Sequence[bool] | None", slc.mask))
+        self._current_env_hop = hop
+        self._env_frame_start = slc.f_start
+        self._env_frame_end = slc.f_end
 
     def update(self, ax: mplaxes.Axes) -> None:
         """Update the matplotlib display according to the current viewport limits.
@@ -266,15 +420,18 @@ class AdaptiveWaveplot:
         # Deref artists and bail if they've been garbage collected
         steps = self.steps
         envelope = self.envelope
-        if steps is None or envelope is None or len(self.times) == 0:
+        n_samples = len(self.samples)
+        if steps is None or envelope is None or n_samples == 0:
             return
-
-        if self.transpose:
-            xdata, ydata = self.samples, self.times
-            data = np.asarray(steps.get_ydata())
+        explicit_times = None if self._uniform_times else self._times
+        if explicit_times is not None:
+            if len(explicit_times) == 0:
+                return
+            t_first = float(explicit_times[0])
+            t_last = float(explicit_times[-1])
         else:
-            xdata, ydata = self.times, self.samples
-            data = np.asarray(steps.get_xdata())
+            t_first = self.offset
+            t_last = self.offset + float(core.samples_to_time(n_samples - 1, sr=self.sr))
 
         inv: mtransforms.Transform | None = None
         if self.use_view_limits and self.pre_transform.has_inverse:
@@ -284,7 +441,7 @@ class AdaptiveWaveplot:
                 inv = None
 
         if inv is None:
-            t_start, t_end = float(self.times[0]), float(self.times[-1])
+            t_start, t_end = t_first, t_last
         else:
             xlim = ax.get_xlim()
             ylim = ax.get_ylim()
@@ -306,10 +463,10 @@ class AdaptiveWaveplot:
                 not np.isfinite(t_start)
                 or not np.isfinite(t_end)
                 or t_start >= t_end
-                or t_end < self.times[0]
-                or t_start > self.times[-1]
+                or t_end < t_first
+                or t_start > t_last
             ):
-                t_start, t_end = float(self.times[0]), float(self.times[-1])
+                t_start, t_end = t_first, t_last
 
         dim = (t_end - t_start) * self.sr
 
@@ -318,22 +475,59 @@ class AdaptiveWaveplot:
         if dim <= self.max_samples:
             envelope.set_visible(False)
             steps.set_visible(True)
+            self._current_hop = 1
 
-            # Check if viewport expands beyond currently rendered steps
-            if len(data) == 0 or t_start <= data[0] or t_end >= data[-1]:
-                # Viewport expands beyond current data in steps; update
-                # we want to cover a window of self.max_samples centered on the current viewport
-                midpoint_time = (t_start + t_end) / 2
-                idx_start = int(np.searchsorted(self.times, midpoint_time - 0.5 * self.max_samples / self.sr))
-                idx_start = max(0, min(idx_start, max(0, len(self.times) - self.max_samples)))
-                steps.set_data(
-                    xdata[idx_start : idx_start + self.max_samples],
-                    ydata[idx_start : idx_start + self.max_samples],
-                )
+            if explicit_times is None:
+                vis_s0 = max(0, min(n_samples - 1, int(np.floor((t_start - self.offset) * self.sr))))
+                vis_s1 = max(vis_s0 + 1, min(n_samples, int(np.ceil((t_end - self.offset) * self.sr)) + 1))
+                if not (self._steps_start <= vis_s0 and vis_s1 <= self._steps_end):
+                    midpoint_time = (t_start + t_end) / 2
+                    idx_start = int(np.ceil((midpoint_time - self.offset) * self.sr - 0.5 * self.max_samples))
+                    idx_start = max(0, min(idx_start, max(0, n_samples - self.max_samples)))
+                    idx_end = min(n_samples, idx_start + self.max_samples)
+                    if idx_start != self._steps_start or idx_end != self._steps_end:
+                        t_slice = self.offset + np.asarray(
+                            core.samples_to_time(np.arange(idx_start, idx_end), sr=self.sr),
+                            dtype=np.float64,
+                        )
+                        y_slice = self.samples[idx_start:idx_end]
+                        if self.transpose:
+                            steps.set_data(y_slice, t_slice)
+                        else:
+                            steps.set_data(t_slice, y_slice)
+                        self._steps_start = idx_start
+                        self._steps_end = idx_end
+            else:
+                if self.transpose:
+                    xdata, ydata = self.samples, explicit_times
+                    data = np.asarray(steps.get_ydata())
+                else:
+                    xdata, ydata = explicit_times, self.samples
+                    data = np.asarray(steps.get_xdata())
+
+                # Check if viewport expands beyond currently rendered steps
+                if len(data) == 0 or t_start <= data[0] or t_end >= data[-1]:
+                    # Viewport expands beyond current data in steps; update
+                    # we want to cover a window of self.max_samples centered on the current viewport
+                    midpoint_time = (t_start + t_end) / 2
+                    idx_start = int(np.searchsorted(explicit_times, midpoint_time - 0.5 * self.max_samples / self.sr))
+                    idx_start = max(0, min(idx_start, max(0, len(explicit_times) - self.max_samples)))
+                    steps.set_data(
+                        xdata[idx_start : idx_start + self.max_samples],
+                        ydata[idx_start : idx_start + self.max_samples],
+                    )
         else:
             # Otherwise, use the envelope plot
             envelope.set_visible(True)
             steps.set_visible(False)
+            if (
+                self._uniform_times
+                and self._envelope_mode is not None
+                and isinstance(envelope, mcollections.FillBetweenPolyCollection)
+            ):
+                self._update_envelope(envelope, self._envelope_mode, t_start, t_end, dim)
+            else:
+                self._current_hop = self._current_env_hop
 
         ax.figure.canvas.draw_idle()
 
@@ -400,13 +594,138 @@ if _WaveplotDecoy not in Legend.get_default_handler_map():
     Legend.update_default_handler_map({_WaveplotDecoy: _AdaptiveWaveplotHandler()})
 
 
-def _envelope(x, hop):
-    """Compute the max-envelope of non-overlapping frames of x at length hop
+_RESERVED_ENVELOPE_KW: frozenset[str] = frozenset({"hop_length", "axis", "kind", "percentile"})
 
-    x is assumed to be multi-channel, of shape (n_channels, n_samples).
+
+def _compute_envelope(
+    y: np.ndarray,
+    hop_length: int,
+    *,
+    envelope: _EnvelopeKind | tuple[float, float] = "minmax",
+    envelope_kw: dict[str, Any] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute lower and upper amplitude envelopes using `librosa.core.envelope`.
+
+    Parameters
+    ----------
+    y : np.ndarray [shape=(n,)]
+        Monophonic audio time series.
+    hop_length : int > 0
+        Hop length (in samples) between consecutive envelope frames.
+    envelope : {'minmax', 'max_abs'} or tuple of (float, float)
+        Envelope mode specification.
+    envelope_kw : dict or None
+        Additional keyword arguments forwarded to `librosa.core.envelope`.
+
+    Returns
+    -------
+    y_bottom : np.ndarray
+        Lower amplitude envelope.
+    y_top : np.ndarray
+        Upper amplitude envelope.
     """
-    x_frame = np.abs(util.frame(x, frame_length=hop, hop_length=hop))
-    return x_frame.max(axis=1)
+    if envelope_kw is None:
+        kw: dict[str, Any] = {}
+    elif isinstance(envelope_kw, dict):
+        kw = dict(envelope_kw)
+    else:
+        raise ParameterTypeError(f"envelope_kw must be a dict or None, got {type(envelope_kw)}")
+
+    bad_keys = _RESERVED_ENVELOPE_KW.intersection(kw)
+    if bad_keys:
+        raise ParameterValueError(f"envelope_kw cannot override {sorted(bad_keys)}; these are managed internally.")
+
+    kw.setdefault("frame_length", hop_length)
+    kw.setdefault("center", False)
+
+    if envelope == "minmax":
+        y_bottom = core.envelope(y, hop_length=hop_length, kind="min", **kw)
+        y_top = core.envelope(y, hop_length=hop_length, kind="max", **kw)
+        return y_bottom, y_top
+
+    if envelope == "max_abs":
+        y_env = core.envelope(y, hop_length=hop_length, kind="max_abs", **kw)
+        return -y_env, y_env
+
+    if isinstance(envelope, tuple):
+        if len(envelope) != 2:
+            raise ParameterValueError(
+                f"Tuple envelope specification must have length 2 (p_low, p_high), got {envelope!r}"
+            )
+        p_low, p_high = envelope
+        if not (_is_finite_real(p_low) and _is_finite_real(p_high)):
+            raise ParameterValueError(f"Envelope percentiles must be finite real numbers, got {envelope!r}")
+        p_low_f, p_high_f = float(p_low), float(p_high)
+        if not (0.0 <= p_low_f <= p_high_f <= 100.0):
+            raise ParameterValueError(
+                f"Envelope percentiles must satisfy 0 <= p_low <= p_high <= 100, got {envelope!r}"
+            )
+        y_bottom = core.envelope(y, hop_length=hop_length, kind="percentile", percentile=p_low_f, **kw)
+        y_top = core.envelope(y, hop_length=hop_length, kind="percentile", percentile=p_high_f, **kw)
+        return y_bottom, y_top
+
+    raise ParameterValueError(
+        f"Unsupported envelope={envelope!r}. Expected 'minmax', 'max_abs', or a (p_low, p_high) percentile tuple."
+    )
+
+
+def _compute_envelope_window(
+    y: np.ndarray,
+    f_start: int,
+    f_end: int,
+    hop_length: int,
+    *,
+    envelope: _EnvelopeKind | tuple[float, float] = "minmax",
+    envelope_kw: dict[str, Any] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute envelope frames ``[f_start, f_end)`` at ``hop_length`` with exact boundary matching."""
+    n = len(y)
+    kw = {} if envelope_kw is None else envelope_kw
+    frame_length = int(kw.get("frame_length", hop_length))
+    center = bool(kw.get("center", False))
+    mode = kw.get("mode", "reflect")
+
+    if center:
+        left_reach = frame_length // 2
+        right_reach = (frame_length - 1) // 2
+    else:
+        left_reach = 0
+        right_reach = frame_length - 1
+
+    s_first = f_start * hop_length
+    s_last = (f_end - 1) * hop_length
+    halo_left_frames = (left_reach + hop_length - 1) // hop_length
+    f_pad_start = max(0, f_start - halo_left_frames)
+    slice_end = min(n, s_last + right_reach + 1)
+
+    if slice_end == n and mode in ("reflect", "mirror") and right_reach > 0:
+        min_start_for_reflect = max(0, n - right_reach - 1)
+        f_pad_start = min(f_pad_start, min_start_for_reflect // hop_length)
+
+    slice_start = f_pad_start * hop_length
+
+    if slice_start == 0 and mode in ("reflect", "mirror") and left_reach > 0:
+        slice_end = max(slice_end, min(n, left_reach + 1))
+
+    touches_wrap = mode == "wrap" and ((s_first - left_reach < 0) or (s_last + right_reach >= n))
+    if touches_wrap and (slice_start > 0 or slice_end < n):
+        y_bottom, y_top = _compute_envelope(
+            y,
+            hop_length,
+            envelope=envelope,
+            envelope_kw=envelope_kw,
+        )
+        return y_bottom[f_start:f_end], y_top[f_start:f_end]
+
+    y_bottom, y_top = _compute_envelope(
+        y[slice_start:slice_end],
+        hop_length,
+        envelope=envelope,
+        envelope_kw=envelope_kw,
+    )
+    offset_f = f_start - f_pad_start
+    count = f_end - f_start
+    return y_bottom[offset_f : offset_f + count], y_top[offset_f : offset_f + count]
 
 
 def _extract_pre_transform(
@@ -477,6 +796,8 @@ def waveshow(
     *,
     sr: float = 22050,
     max_points: int = 11025,
+    envelope: _EnvelopeKind | tuple[float, float] = "minmax",
+    envelope_kw: dict[str, Any] | None = None,
     axis: str | None = "time",
     offset: float = 0.0,
     marker: str | MplPath | MarkerStyle = "",
@@ -497,8 +818,11 @@ def waveshow(
     depending on the time extent of the plot's viewport.
 
     More specifically, when the plot spans a time interval of less than ``max_points /
-    sr`` (by default, 1/2 second), the samples-based view is used, and otherwise a
-    downsampled amplitude envelope is used.
+    sr`` (by default, 1/2 second), the samples-based view is used.  Otherwise, a
+    downsampled amplitude envelope is used whose hop length adapts dynamically across
+    a power-of-two resolution hierarchy so that zoomed viewports retain high temporal
+    detail (between ``max_points / 2`` and ``max_points`` visible frames) even for very
+    long signals.
     This is done to limit the complexity of the visual elements to guarantee an
     efficient, visually interpretable plot.
 
@@ -506,32 +830,13 @@ def waveshow(
     console), the plot will automatically update as the view-port is changed, either
     through widget controls or programmatic updates.
 
-    .. note:: When visualizing stereo waveforms, the amplitude envelope will be generated
-        so that the upper limits derive from the left channel, and the lower limits derive
-        from the right channel, which can produce a vertically asymmetric plot.
-
-        When zoomed in to the sample view, only the first channel will be shown.
-        If you want to visualize both channels at the sample level, it is recommended to
-        plot each signal independently.
-
-        To visualize stereo waveforms as two separate signal displays, see `multiplot`.
-
-    .. note:: In librosa version 1.2.0, the default amplitude envelope behavior of
-        `waveshow` will change from a symmetric per-frame peak-magnitude envelope
-        to a signed per-frame min/max envelope, with configurable envelope modes.
+    .. note:: To visualize stereo or multi-channel waveforms as separate signal displays,
+        see `multiplot`.
 
     Parameters
     ----------
-    y : np.ndarray [shape=(n,) or (2,n)]
-        audio time series (mono or stereo)
-        If stereo, the left channel's amplitude envelope will be used for the top of the plot,,
-        and the right channel's amplitude envelope (negated) will be used for the bottom of the plot.
-        If mono, the signal's envelope is mirrored across the axis.
-
-        .. deprecated:: 1.1.0
-            Support for stereo and multi-channel inputs (``y.ndim > 1``) is deprecated
-            and will be removed in version 1.2.0. Use `multiplot` or pass a
-            monophonic signal instead.
+    y : np.ndarray [shape=(n,)]
+        monophonic audio time series.
 
     sr : number > 0 [scalar]
         sampling rate of ``y`` (samples per second)
@@ -541,9 +846,29 @@ def waveshow(
         smaller than ``max_points / sr`` (default: 1/2 second), samples are drawn.
 
         If drawing raw samples would exceed `max_points`, then a downsampled
-        amplitude envelope extracted from non-overlapping windows of `y` is
-        visualized instead.  The parameters of the amplitude envelope are defined so
-        that the resulting plot cannot produce more than `max_points` frames.
+        amplitude envelope computed via `librosa.envelope` is visualized instead.
+        At the full-signal scale, the hop length is chosen so that the envelope
+        produces at most `max_points` frames; zooming in dynamically refines the
+        envelope through finer power-of-two hop lengths to keep the visible
+        viewport near `max_points` frames.
+
+    envelope : {'minmax', 'max_abs'} or tuple of (float, float)
+        Envelope calculation mode passed to `librosa.envelope`:
+
+        - ``'minmax'`` : compute separate lower (``kind='min'``) and upper (``kind='max'``)
+          envelopes.
+        - ``'max_abs'`` : compute a peak-magnitude envelope (``kind='max_abs'``) and reflect
+          it symmetrically across zero.
+        - ``(p_low, p_high)`` : 2-tuple of percentiles in ``[0, 100]`` with ``p_low <= p_high``
+          used to compute separate lower and upper envelopes via ``kind='percentile'``.
+
+        Default: ``'minmax'``.
+
+    envelope_kw : dict or None
+        Additional keyword arguments forwarded to `librosa.envelope` (for example,
+        ``mode``, ``center``, or ``frame_length``).
+        By default, ``frame_length`` is set to the computed hop length and ``center=False``.
+        ``hop_length``, ``axis``, ``kind``, and ``percentile`` cannot be overridden here.
 
     axis : str or None
         Display style of the axis ticks and tick markers. Accepted values are:
@@ -633,8 +958,18 @@ def waveshow(
     librosa.display.AdaptiveWaveplot
         An object of type `librosa.display.AdaptiveWaveplot`
 
+    Raises
+    ------
+    ParameterShapeError
+        If ``y`` is not a 1D monophonic audio array or is empty.
+    ParameterTypeError
+        If ``envelope_kw`` is not a dict or ``None``.
+    ParameterValueError
+        If ``max_points <= 0``, or if ``envelope`` or ``envelope_kw`` is invalid.
+
     See Also
     --------
+    librosa.envelope
     wavebars
     AdaptiveWaveplot
     multiplot
@@ -649,30 +984,22 @@ def waveshow(
 
     >>> import matplotlib.pyplot as plt
     >>> y, sr = librosa.loadx("choice", duration=10)
-    >>> fig, ax = plt.subplots(nrows=3, sharex=True)
+    >>> fig, ax = plt.subplots(nrows=2, sharex=True)
     >>> librosa.display.waveshow(y, sr=sr, ax=ax[0])
     >>> ax[0].set(title="Envelope view, mono")
     >>> ax[0].label_outer()
 
-    Or a stereo waveform
-
-    >>> y, sr = librosa.loadx("choice", mono=False, duration=10)
-    >>> librosa.display.waveshow(y, sr=sr, ax=ax[1])
-    >>> ax[1].set(title="Envelope view, stereo")
-    >>> ax[1].label_outer()
-
     Or harmonic and percussive components with transparency
 
-    >>> y, sr = librosa.loadx("choice", duration=10)
     >>> y_harm, y_perc = librosa.effects.hpss(y)
     >>> librosa.display.waveshow(
-    ...     y_harm, sr=sr, color="C1", alpha=0.75, ax=ax[2], label="Harmonic"
+    ...     y_harm, sr=sr, color="C1", alpha=0.75, ax=ax[1], label="Harmonic"
     ... )
     >>> librosa.display.waveshow(
-    ...     y_perc, sr=sr, color="C2", alpha=0.75, ax=ax[2], label="Percussive"
+    ...     y_perc, sr=sr, color="C2", alpha=0.75, ax=ax[1], label="Percussive"
     ... )
-    >>> ax[2].set(title="Multiple waveforms")
-    >>> ax[2].legend()
+    >>> ax[1].set(title="Multiple waveforms")
+    >>> ax[1].legend()
     >>> plt.show()
 
     Zooming in on a plot to show raw sample values
@@ -711,23 +1038,46 @@ def waveshow(
     >>> ax["h"].label_outer()
     >>> ax["h"].set(title="transpose=True")
     >>> plt.show()
+
+    Comparing different envelope modes on an asymmetric signal
+
+    >>> fig, ax = plt.subplots(nrows=3, sharex=True, sharey=True)
+    >>> librosa.display.waveshow(y, sr=sr, envelope="minmax", ax=ax[0], label="minmax")
+    >>> librosa.display.waveshow(
+    ...     y, sr=sr, envelope="max_abs", color="C1", ax=ax[1], label="max_abs"
+    ... )
+    >>> librosa.display.waveshow(
+    ...     y, sr=sr, envelope=(10, 90), color="C2", ax=ax[2], label="(10, 90)"
+    ... )
+    >>> for axi in ax:
+    ...     axi.legend(loc="upper right")
+    ...     axi.label_outer()
+    >>> plt.show()
     """
     util.valid_audio(y)
 
-    if y.ndim > 1:
-        warnings.warn(
-            "Support for stereo and multi-channel inputs in waveshow() is deprecated as of librosa version 1.1.0 "
-            "and will be removed in version 1.2.0. Use librosa.display.multiplot() or pass a 1D mono array instead.",
-            category=FutureWarning,
-            stacklevel=2,
+    if y.ndim != 1:
+        raise ParameterShapeError(
+            f"waveshow() only supports 1D monophonic audio, got y.ndim={y.ndim}. "
+            "Use librosa.display.multiplot() or pass a 1D mono array instead."
         )
 
-    # Pad an extra channel dimension, if necessary
-    if y.ndim == 1:
-        y = y[np.newaxis, :]
+    if y.size == 0:
+        raise ParameterShapeError("Cannot plot an empty audio array in waveshow.")
 
-    if max_points <= 0:
-        raise ParameterValueError(f"max_points={max_points} must be strictly positive")
+    if isinstance(max_points, (bool, np.bool_)) or not util.is_positive_int(max_points):
+        raise ParameterValueError(f"max_points={max_points} must be a positive integer")
+    max_points = int(max_points)
+
+    # Reduce by envelope calculation before touching pyplot axes state;
+    # this choice of hop ensures that the envelope has at most max_points values
+    hop_length = (y.shape[-1] + max_points - 1) // max_points
+    y_bottom, y_top = _compute_envelope(
+        y,
+        hop_length,
+        envelope=envelope,
+        envelope_kw=envelope_kw,
+    )
 
     # Create the adaptive drawing object
     axes = _check_axes(ax)
@@ -740,18 +1090,12 @@ def waveshow(
     has_custom_artist_transform = artist_transform is not None and artist_transform is not axes.transData
     has_custom_data_transform = pre_transform is None or not isinstance(pre_transform, mtransforms.IdentityTransform)
 
-    # Reduce by envelope calculation
-    # this choice of hop ensures that the envelope has at most max_points values
-    hop_length = max(1, y.shape[-1] // max_points)
-    y_env = _envelope(y, hop_length)
-
-    # Split the envelope into top and bottom
-    y_bottom, y_top = -y_env[-1], y_env[0]
-
-    times = offset + core.times_like(y, sr=sr, hop_length=1)
+    n_init_steps = min(len(y), max_points)
+    step_times = offset + core.times_like(n_init_steps, sr=sr, hop_length=1)
+    env_times = offset + core.times_like(y_top, sr=sr, hop_length=hop_length)
 
     # Only plot up to max_points worth of data here
-    xdata, ydata = times[:max_points], y[0, :max_points]
+    xdata, ydata = step_times, y[:n_init_steps]
     dec_axis: matplotlib.axis.Axis
     if transpose:
         ydata, xdata = xdata, ydata
@@ -763,8 +1107,11 @@ def waveshow(
         signal = "xlim_changed"
         dec_axis = axes.xaxis
 
+    full_mask: np.ndarray | None = None
+    env_mask: np.ndarray | None = None
     if mask is not None:
-        mask = cast("Sequence[bool]", np.asarray(mask, dtype=bool)[: len(y_top) * hop_length : hop_length])
+        full_mask = np.asarray(mask, dtype=bool)
+        env_mask = full_mask[: len(y) : hop_length]
 
     (steps,) = axes.step(xdata, ydata, marker=marker, where=where, **kwargs)
 
@@ -772,48 +1119,43 @@ def waveshow(
     if "color" not in kwargs:
         kwargs.setdefault("color", steps.get_color())
 
-    envelope = filler(
-        times[: len(y_top) * hop_length : hop_length],
+    env_poly = filler(
+        env_times,
         y_bottom,
         y_top,
         step=where,
-        where=mask,
+        where=cast("Sequence[bool] | None", env_mask),
         **kwargs,
     )
+    coarsest = _EnvelopeSlice(0, len(y_top), env_times, y_bottom, y_top, env_mask)
     adaptor = AdaptiveWaveplot(
-        times,
-        y[0],
+        None,
+        y,
         steps,
-        envelope,
+        env_poly,
         sr=sr,
         max_samples=max_points,
         transpose=transpose,
         label=label,
         pre_transform=pre_transform,
         use_view_limits=pre_transform is not None,
+        offset=offset,
+        envelope_mode=envelope,
+        envelope_kw=envelope_kw,
+        mask=full_mask,
+        coarsest_envelope=coarsest,
     )
 
     if has_custom_artist_transform and pre_transform is not None:
-        env_pts_top = np.column_stack(
-            [
-                times[: len(y_top) * hop_length : hop_length],
-                y_top,
-            ]
-        )
-        env_pts_bottom = np.column_stack(
-            [
-                times[: len(y_top) * hop_length : hop_length],
-                y_bottom,
-            ]
-        )
+        env_pts_top = np.column_stack([env_times, y_top])
+        env_pts_bottom = np.column_stack([env_times, y_bottom])
         if transpose:
             env_pts_top = env_pts_top[:, ::-1]
             env_pts_bottom = env_pts_bottom[:, ::-1]
 
         all_pts = np.vstack([env_pts_top, env_pts_bottom])
-        if mask is not None:
-            mask_arr = np.asarray(mask, dtype=bool)
-            mask_both = np.concatenate([mask_arr, mask_arr])
+        if env_mask is not None:
+            mask_both = np.concatenate([env_mask, env_mask])
             if np.any(mask_both):
                 all_pts = all_pts[mask_both]
 
@@ -843,7 +1185,7 @@ def waveshow(
         # Set the axes facecolor to our wave color
         axes.patch.set_facecolor(color)
         steps.set_color(invert_color)
-        envelope.set_color(invert_color)
+        env_poly.set_color(invert_color)
 
     # Construct tickers and locators unless polar or custom data transform
     if not isinstance(axes, PolarAxes) and not has_custom_data_transform:
@@ -857,6 +1199,8 @@ def wavebars(
     *,
     sr: float = 22050,
     n_bars: int = 100,
+    envelope: _EnvelopeKind | tuple[float, float] = "minmax",
+    envelope_kw: dict[str, Any] | None = None,
     gap_ratio: float = 0.4,
     rounding_ratio: float = 0.5,
     axis: str | None = "time",
@@ -873,29 +1217,32 @@ def wavebars(
     This visualization is appropriate for displaying a simplified view of the
     signal, and is best suited for small figures where simplicity is desired.
 
-    .. note:: In librosa version 1.2.0, the default amplitude envelope behavior of
-        `wavebars` will change from a symmetric per-frame peak-magnitude envelope
-        to a signed per-frame min/max envelope, with configurable envelope modes.
-
     Parameters
     ----------
-    y : np.ndarray [shape=(n,) or (2,n)]
-        audio time series (mono or stereo)
-        If stereo, the left channel's amplitude envelope will be used for the top of the bars,
-        and the right channel's amplitude envelope (negated) will be used for the bottom of the bars.
-        If mono, the signal's envelope is mirrored across the axis.
-
-        .. deprecated:: 1.1.0
-            Support for stereo and multi-channel inputs (``y.ndim > 1``) is deprecated
-            and will be removed in version 1.2.0. Use `multiplot` or pass a
-            monophonic signal instead.
-
+    y : np.ndarray [shape=(n,)]
+        monophonic audio time series.
     sr : number > 0 [scalar]
         sampling rate of ``y`` (samples per second)
     n_bars : int > 0
-        Number of bars to display in the waveform plot.
-        The total time extent of the plot will be divided into `n_bars` segments,
+        Maximum number of bars to display in the waveform plot.
+        The total time extent of the plot will be divided into at most `n_bars` segments,
         and the amplitude envelope of each segment will be represented as a bar.
+    envelope : {'minmax', 'max_abs'} or tuple of (float, float)
+        Envelope calculation mode passed to `librosa.envelope`:
+
+        - ``'minmax'`` : compute separate lower (``kind='min'``) and upper (``kind='max'``)
+          envelopes.
+        - ``'max_abs'`` : compute a peak-magnitude envelope (``kind='max_abs'``) and reflect
+          it symmetrically across zero.
+        - ``(p_low, p_high)`` : 2-tuple of percentiles in ``[0, 100]`` with ``p_low <= p_high``
+          used to compute separate lower and upper envelopes via ``kind='percentile'``.
+
+        Default: ``'minmax'``.
+    envelope_kw : dict or None
+        Additional keyword arguments forwarded to `librosa.envelope` (for example,
+        ``mode``, ``center``, or ``frame_length``).
+        By default, ``frame_length`` is set to the computed hop length and ``center=False``.
+        ``hop_length``, ``axis``, ``kind``, and ``percentile`` cannot be overridden here.
     gap_ratio : float in [0, 1]
         The fraction of the bar width that will be left as a gap between adjacent bars.
     rounding_ratio : float in [0, 1]
@@ -944,8 +1291,18 @@ def wavebars(
     matplotlib.collections.PatchCollection
         A collection of patches representing the amplitude envelope of the waveform.
 
+    Raises
+    ------
+    ParameterShapeError
+        If ``y`` is not a 1D monophonic audio array or is empty.
+    ParameterTypeError
+        If ``envelope_kw`` is not a dict or ``None``.
+    ParameterValueError
+        If ``n_bars <= 0``, or if ``envelope`` or ``envelope_kw`` is invalid.
+
     See Also
     --------
+    librosa.envelope
     waveshow
     multiplot
 
@@ -1001,19 +1358,46 @@ def wavebars(
     >>> ax[0].label_outer()
     >>> ax[1].label_outer()
     >>> plt.show()
+
+    Compare envelope modes in `wavebars`
+
+    >>> fig, ax = plt.subplots(nrows=3, sharex=True, sharey=True)
+    >>> librosa.display.wavebars(
+    ...     y=y, sr=sr, envelope="minmax", ax=ax[0], label="minmax"
+    ... )
+    >>> librosa.display.wavebars(
+    ...     y=y, sr=sr, envelope="max_abs", color="C1", ax=ax[1], label="max_abs"
+    ... )
+    >>> librosa.display.wavebars(
+    ...     y=y, sr=sr, envelope=(10, 90), color="C2", ax=ax[2], label="(10, 90)"
+    ... )
+    >>> for axi in ax:
+    ...     axi.legend(loc="upper right")
+    ...     axi.label_outer()
+    >>> plt.show()
     """
     util.valid_audio(y)
 
-    if y.ndim > 1:
-        warnings.warn(
-            "Support for stereo and multi-channel inputs in wavebars() is deprecated as of librosa version 1.1.0 "
-            "and will be removed in version 1.2.0. Use librosa.display.multiplot() or pass a 1D mono array instead.",
-            category=FutureWarning,
-            stacklevel=2,
+    if y.ndim != 1:
+        raise ParameterShapeError(
+            f"wavebars() only supports 1D monophonic audio, got y.ndim={y.ndim}. "
+            "Use librosa.display.multiplot() or pass a 1D mono array instead."
         )
 
-    if y.ndim == 1:
-        y = y[np.newaxis, :]
+    if y.size == 0:
+        raise ParameterShapeError("Cannot plot an empty audio array in wavebars.")
+
+    if isinstance(n_bars, (bool, np.bool_)) or not util.is_positive_int(n_bars):
+        raise ParameterValueError(f"n_bars={n_bars} must be a positive integer")
+    n_bars = int(n_bars)
+
+    hop = (y.shape[-1] + n_bars - 1) // n_bars
+    y_bottom, y_top = _compute_envelope(
+        y,
+        hop,
+        envelope=envelope,
+        envelope_kw=envelope_kw,
+    )
 
     patch_kwargs.setdefault("linewidth", 0)
 
@@ -1029,23 +1413,19 @@ def wavebars(
     has_custom_artist_transform = artist_transform is not None and artist_transform is not axes.transData
     has_custom_data_transform = pre_transform is None or not isinstance(pre_transform, mtransforms.IdentityTransform)
 
-    if n_bars <= 0:
-        raise ParameterValueError(f"n_bars={n_bars} must be strictly positive")
-
-    hop = max(1, y.shape[-1] // n_bars)
-    env = _envelope(y, hop)
-    env_bottom, env_top = env[-1], env[0]
-
     bar_width = (hop / sr) * (1 - gap_ratio)
     rounding_size = bar_width * rounding_ratio
 
-    times = offset + core.times_like(env, sr=sr, hop_length=hop)
+    times = offset + core.times_like(y_top, sr=sr, hop_length=hop)
+
+    mid = 0.5 * (y_bottom + y_top)
+    half_height = np.maximum(rounding_size, 0.5 * (y_top - y_bottom))
+    bases = mid - half_height
+    tops = mid + half_height
 
     patches = []
     boxstyle = f"round,pad=0,rounding_size={rounding_size}"
-    for t, a0, a1 in zip(times, env_bottom, env_top, strict=True):
-        base = min(-rounding_size, -a0)
-        top = max(rounding_size, a1)
+    for t, base, top in zip(times, bases, tops, strict=True):
         if transpose:
             xy, width, height = (base, t), top - base, bar_width
         else:
@@ -1073,16 +1453,14 @@ def wavebars(
 
     if has_custom_artist_transform:
         if pre_transform is not None:
-            base = np.minimum(-rounding_size, -env_bottom)
-            top = np.maximum(rounding_size, env_top)
             t0 = times
             t1 = times + bar_width
             if transpose:
-                xs = np.concatenate([base, top, base, top])
+                xs = np.concatenate([bases, tops, bases, tops])
                 ys = np.concatenate([t0, t0, t1, t1])
             else:
                 xs = np.concatenate([t0, t0, t1, t1])
-                ys = np.concatenate([base, top, base, top])
+                ys = np.concatenate([bases, tops, bases, tops])
 
             _update_transformed_datalim(axes, pre_transform, np.column_stack([xs, ys]))
     else:
@@ -1142,13 +1520,8 @@ def wavef0(
 
     Parameters
     ----------
-    y : np.ndarray [shape=(n,) or (2,n)]
-        audio time series (mono or stereo)
-        If stereo, the left channel's amplitude envelope will be used for the top of
-        the plot,
-        and the right channel's amplitude envelope (negated) will be used for the
-        bottom of the plot.
-        If mono, the signal's envelope is mirrored across the axis.
+    y : np.ndarray [shape=(n,)]
+        monophonic audio time series.
 
     f0 : np.ndarray [shape=(m,)]
         Fundamental frequency (f0) estimates in Hz.
@@ -1238,11 +1611,12 @@ def wavef0(
         by `method`.
 
         If `method='waveshow'`, these must be keyword arguments supported by
-        `librosa.display.waveshow` (for example, `max_points`).
+        `librosa.display.waveshow` (for example, `max_points`, `envelope`,
+        and `envelope_kw`).
 
         If `method='wavebars'`, these must be keyword arguments supported by
-        `librosa.display.wavebars` (for example, `n_bars`, `gap_ratio`,
-        `rounding_ratio`, `invert`, and `invert_color`).
+        `librosa.display.wavebars` (for example, `n_bars`, `envelope`,
+        `envelope_kw`, `gap_ratio`, `rounding_ratio`, `invert`, and `invert_color`).
 
         Keyword arguments for one method are not valid when using the other.
 
@@ -1251,6 +1625,13 @@ def wavef0(
     AdaptiveWaveplot or PatchCollection
         An object of type `librosa.display.AdaptiveWaveplot` if `method='waveshow'`,
         or a `matplotlib.collections.PatchCollection` if `method='wavebars'`.
+
+    Raises
+    ------
+    ParameterShapeError
+        If ``y`` is not a 1D monophonic audio array.
+    ParameterValueError
+        If ``method`` is not ``'waveshow'`` or ``'wavebars'``.
 
     See Also
     --------
@@ -1296,6 +1677,13 @@ def wavef0(
     >>> hl = librosa.display.highlight(ax=ax)
     >>> librosa.display.wavef0(y=y, f0=f0, sr=sr, ax=ax, path_effects=hl)
     """
+    util.valid_audio(y)
+    if y.ndim != 1:
+        raise ParameterShapeError(
+            f"wavef0() only supports 1D monophonic audio, got y.ndim={y.ndim}. "
+            "Use librosa.display.multiplot() or pass a 1D mono array instead."
+        )
+
     # Create the adaptive drawing object
     axes = _check_axes(ax)
 
@@ -1457,8 +1845,8 @@ def waveloop(
 
     Parameters
     ----------
-    y : np.ndarray [shape=(n,) or (2,n)]
-        audio time series (mono or stereo).
+    y : np.ndarray [shape=(n,)]
+        monophonic audio time series.
     sr : number > 0 [scalar]
         sampling rate of ``y`` (samples per second).
     duration : float > 0 or None
@@ -1520,11 +1908,12 @@ def waveloop(
         by `method`.
 
         If `method='waveshow'`, these must be keyword arguments supported by
-        `librosa.display.waveshow` (for example, `max_points`).
+        `librosa.display.waveshow` (for example, `max_points`, `envelope`,
+        and `envelope_kw`).
 
         If `method='wavebars'`, these must be keyword arguments supported by
-        `librosa.display.wavebars` (for example, `n_bars`, `gap_ratio`,
-        `rounding_ratio`, `invert`, and `invert_color`).
+        `librosa.display.wavebars` (for example, `n_bars`, `envelope`,
+        `envelope_kw`, `gap_ratio`, `rounding_ratio`, `invert`, and `invert_color`).
 
         Keyword arguments for one method are not valid when using the other.
 
@@ -1535,6 +1924,8 @@ def waveloop(
 
     Raises
     ------
+    ParameterShapeError
+        If ``y`` is not a 1D monophonic audio array.
     ParameterTypeError
         If ``ax`` is not ``None`` and not a `matplotlib.axes.Axes` instance.
     ParameterValueError
@@ -1593,6 +1984,11 @@ def waveloop(
         raise ParameterValueError("Use 'time_axis' instead of 'axis' in waveloop.")
 
     util.valid_audio(y)
+    if y.ndim != 1:
+        raise ParameterShapeError(
+            f"waveloop() only supports 1D monophonic audio, got y.ndim={y.ndim}. "
+            "Use librosa.display.multiplot() or pass a 1D mono array instead."
+        )
     if y.size == 0:
         raise ParameterValueError("Cannot plot an empty audio array in waveloop.")
 

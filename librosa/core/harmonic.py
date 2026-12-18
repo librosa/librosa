@@ -313,7 +313,8 @@ def interp_harmonics(
         # Signature expands frequency into (harmonics, frequency)
         xfunc = np.vectorize(_f_interp, signature="(f),(f)->(h,f)")
         out = xfunc(np.moveaxis(freqs, norm_axis, -1), np.moveaxis(x, norm_axis, -1))
-        return np.moveaxis(out, (-2, -1), (norm_axis, norm_axis + 1))
+        res: np.ndarray = np.moveaxis(out, (-2, -1), (norm_axis, norm_axis + 1))
+        return res
     else:
         raise ParameterShapeError(f"freqs.shape={freqs.shape} is incompatible with input shape={x.shape}")
 

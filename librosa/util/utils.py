@@ -1732,7 +1732,8 @@ def buf_to_float(x: np.ndarray, *, n_bytes: int = 2, dtype: DTypeLike = np.float
     fmt = f"<i{n_bytes:d}"
 
     # Rescale and format the data buffer
-    return scale * np.frombuffer(x, fmt).astype(dtype)
+    y: np.ndarray = scale * np.frombuffer(x, fmt).astype(dtype)
+    return y
 
 
 def index_to_slice(

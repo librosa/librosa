@@ -30,16 +30,18 @@ class Load:
 
 
 class Resample:
-    """Benchmark audio resampling with ``librosa.resample``."""
+    """Benchmark audio resampling with ``librosa.resample`` (time and peak memory)."""
 
-    params = (["soxr_hq", "fft"],)
-    param_names = ("res_type",)
+    params = (["soxr_hq", "soxr_vhq", "kaiser2x", "polyphase", "fft"], [30.0, 300.0])
+    param_names = ("res_type", "duration")
 
-    def setup(self, res_type: str) -> None:
+    def setup(self, res_type: str, duration: float) -> None:
         """Generate a 44.1 kHz synthetic signal and warm up resampling."""
+        if res_type == "kaiser2x" and not hasattr(librosa, "resample_2x"):
+            raise NotImplementedError("kaiser2x resampling is not available on this revision")
         self.orig_sr = 44100
         self.target_sr = SR
-        self.y = make_signal(duration=30.0, sr=self.orig_sr)
+        self.y = make_signal(duration=duration, sr=self.orig_sr)
         warmup(
             librosa.resample,
             self.y,
@@ -48,8 +50,17 @@ class Resample:
             res_type=res_type,
         )
 
-    def time_resample(self, res_type: str) -> None:
+    def time_resample(self, res_type: str, duration: float) -> None:  # noqa: ARG002
         """Time ``librosa.resample`` from 44.1 kHz to 22.05 kHz."""
+        librosa.resample(
+            self.y,
+            orig_sr=self.orig_sr,
+            target_sr=self.target_sr,
+            res_type=res_type,
+        )
+
+    def peakmem_resample(self, res_type: str, duration: float) -> None:  # noqa: ARG002
+        """Measure peak memory of ``librosa.resample`` from 44.1 kHz to 22.05 kHz."""
         librosa.resample(
             self.y,
             orig_sr=self.orig_sr,

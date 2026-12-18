@@ -21,6 +21,7 @@ from ..exceptions import (
     ParameterValueError,
 )
 from ..util.files import example
+from . import resampling
 from .convert import frames_to_samples, frequency_weighting, time_to_samples
 
 if TYPE_CHECKING:
@@ -713,6 +714,13 @@ def resample[FloatT: np.floating](
             `samplerate` repeat the last value between samples. (very fast, but not bandlimited)
         'sinc_best', 'sinc_medium' or 'sinc_fastest'
             `samplerate` high-, medium-, and low-quality bandlimited sinc interpolation.
+        'kaiser2x'
+            Zero-phase 447-tap Kaiser-windowed anti-aliasing polyphase FIR resampler
+            for power-of-2 sample-rate ratios, using reflection padding at signal
+            boundaries. See `resample_2x`.
+        'kaiser2x_zero'
+            Same as ``'kaiser2x'``, but using zero-padding at signal boundaries for
+            compatibility with ``soxr`` boundary conventions.
 
         .. note::
             Not all options yield a bandlimited interpolator. If you use `soxr_qq`, `polyphase`,
@@ -727,7 +735,8 @@ def resample[FloatT: np.floating](
 
         .. note::
             When using ``res_type='polyphase'``, only integer sampling rates are
-            supported.
+            supported. When using ``res_type='kaiser2x'`` or ``res_type='kaiser2x_zero'``,
+            only power-of-2 sample-rate ratios are supported.
 
     fix : bool
         adjust the length of the resampled signal to be of size exactly
@@ -753,10 +762,12 @@ def resample[FloatT: np.floating](
     ------
     ParameterValueError
         If ``res_type='polyphase'`` and ``orig_sr`` or ``target_sr`` are not both
-        integer-valued.
+        integer-valued, or if ``res_type`` is ``'kaiser2x'`` or ``'kaiser2x_zero'``
+        and the sample-rate ratio is not a power of 2.
 
     See Also
     --------
+    resample_2x
     librosa.util.fix_length
     scipy.signal.resample
     resampy
@@ -786,7 +797,27 @@ def resample[FloatT: np.floating](
 
     n_samples = int(np.ceil(y.shape[axis] * ratio))
 
-    if res_type in ("scipy", "fft"):
+    if res_type == "kaiser2x":
+        y_hat = resampling._resample_2x_validated(
+            y,
+            orig_sr=orig_sr,
+            target_sr=target_sr,
+            fix=False,
+            scale=False,
+            axis=axis,
+            pad_mode="reflect",
+        )
+    elif res_type == "kaiser2x_zero":
+        y_hat = resampling._resample_2x_validated(
+            y,
+            orig_sr=orig_sr,
+            target_sr=target_sr,
+            fix=False,
+            scale=False,
+            axis=axis,
+            pad_mode="constant",
+        )
+    elif res_type in ("scipy", "fft"):
         import scipy.signal
 
         y_hat = scipy.signal.resample(y, n_samples, axis=axis)
@@ -1147,7 +1178,10 @@ def lpc[FloatT: np.floating](y: NDArray[FloatT], *, order: int, axis: int = -1) 
     epsilon = util.tiny(den)
 
     # Call the helper, and swap the results back to the target axis position
-    return np.swapaxes(__lpc(y, order, ar_coeffs, ar_coeffs_prev, reflect_coeff, den, float(epsilon)), 0, axis)
+    out: NDArray[FloatT] = np.swapaxes(
+        __lpc(y, order, ar_coeffs, ar_coeffs_prev, reflect_coeff, den, float(epsilon)), 0, axis
+    )
+    return out
 
 
 @jit(nopython=True, cache=True)
@@ -1476,6 +1510,39 @@ def envelope[FloatT: np.floating](
 
     if kind in ("max", "min", "max_abs"):
         filter_fn = scipy.ndimage.maximum_filter1d if kind in ("max", "max_abs") else scipy.ndimage.minimum_filter1d
+        # Fast path for non-overlapping, left-aligned blocks: reduce complete frames directly
+        # without allocating an O(N) filtered intermediate array.
+        if (
+            not center
+            and frame_length == hop_length
+            and hop_length > 1
+            and mode in ("reflect", "constant", "nearest", "mirror")
+            and y.shape[axis] >= 2 * hop_length
+        ):
+            y_moved = np.moveaxis(y, axis, 0)
+            blocks = util.frame(y_moved, frame_length=hop_length, hop_length=hop_length, axis=0)
+            if kind == "min":
+                env_full = blocks.min(axis=1)
+            elif kind == "max":
+                env_full = blocks.max(axis=1)
+            else:
+                env_full = np.maximum(np.abs(blocks.min(axis=1)), np.abs(blocks.max(axis=1)))
+
+            if y_moved.shape[0] % hop_length == 0:
+                return np.moveaxis(env_full, 0, axis)
+
+            tail = y_moved[(blocks.shape[0] - 1) * hop_length :]
+            target_tail = np.abs(tail) if kind == "max_abs" else tail
+            tail_filtered = filter_fn(
+                target_tail,
+                size=frame_length,
+                mode=mode,
+                origin=origin_val,
+                axis=0,
+            )
+            tail_last = tail_filtered[hop_length : hop_length + 1]
+            return np.moveaxis(np.concatenate([env_full, tail_last], axis=0), 0, axis)
+
         target_y = np.abs(y) if kind == "max_abs" else y
         env = filter_fn(
             target_y,

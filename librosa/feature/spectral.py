@@ -1109,7 +1109,8 @@ def poly_features(
 
     # Cast back to the spectrogram dtype so a float32 pipeline is
     # preserved, consistent with the other spectral features.
-    return coefficients.astype(S.dtype, copy=False)
+    result: np.ndarray = coefficients.astype(S.dtype, copy=False)
+    return result
 
 
 def zero_crossing_rate(

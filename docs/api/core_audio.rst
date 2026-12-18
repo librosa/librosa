@@ -10,6 +10,7 @@ Audio signals
     stream
     StreamBridge
     resample
+    resample_2x
     get_duration
     get_samplerate
 

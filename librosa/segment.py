@@ -1732,7 +1732,8 @@ def diagonal_convolve(
     patches = np.lib.stride_tricks.as_strided(sub, shape=out_shape, strides=out_strides)
 
     if is_separable:
-        return np.asanyarray((patches @ v[::-1]) @ u[::-1])
+        res: np.ndarray = np.asanyarray((patches @ v[::-1]) @ u[::-1])
+        return res
     else:
         return np.asanyarray(np.tensordot(patches, K[::-1, ::-1], axes=([-2, -1], [0, 1])))
 

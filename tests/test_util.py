@@ -1704,20 +1704,277 @@ def test_cite_unreleased(bib):
         librosa.cite("0.10.0.dev0", bib=bib)
 
 
-def test_cite_missing_bib_entry(monkeypatch):
+def _setup_cite_cache(monkeypatch, tmp_path, *, cached=None, remote=None):
+    """Create an isolated Pooch instance and mocked HTTPDownloader for cite() tests."""
     import msgpack
+    import pooch
+    import pooch.downloaders
 
-    call_count = [0]
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
 
-    def mock_load(_f):
-        call_count[0] += 1
-        if call_count[0] == 1:
-            return {"0.10.0": "doi_val"}
-        return {}
+    for fname, payload in (cached or {}).items():
+        data = payload if isinstance(payload, bytes) else msgpack.packb(payload)
+        (cache_dir / fname).write_bytes(data)
 
-    monkeypatch.setattr(msgpack, "load", mock_load)
+    remote_bytes = {}
+    for fname, payload in (remote or {}).items():
+        if isinstance(payload, (bytes, BaseException)):
+            remote_bytes[fname] = payload
+        else:
+            remote_bytes[fname] = msgpack.packb(payload)
+
+    downloads = []
+
+    class FakeHTTPDownloader:
+        def __init__(self, progressbar=False, **_kwargs):
+            pass
+
+        def __call__(self, url, output_file, _pooch, check_only=False):
+            if check_only:
+                return True
+            fname = url.rsplit("/", 1)[-1]
+            downloads.append(fname)
+            payload = remote_bytes[fname]
+            if isinstance(payload, BaseException):
+                raise payload
+            if hasattr(output_file, "write"):
+                output_file.write(payload)
+            else:
+                with open(output_file, "wb") as fdesc:
+                    fdesc.write(payload)
+            return None
+
+    test_pooch = pooch.create(
+        path=cache_dir,
+        base_url="https://example.invalid/data/audio/",
+        registry={"version_index.msgpack": None, "bib_index.msgpack": None},
+    )
+    monkeypatch.setattr(librosa.util.files, "__GOODBOY", test_pooch)
+    monkeypatch.setattr(pooch, "HTTPDownloader", FakeHTTPDownloader)
+    monkeypatch.setattr(pooch.downloaders, "HTTPDownloader", FakeHTTPDownloader)
+    return cache_dir, downloads
+
+
+def test_cite_missing_bib_entry(monkeypatch, tmp_path):
+    _, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={"version_index.msgpack": {"0.10.0": "doi_val"}, "bib_index.msgpack": {}},
+        remote={"bib_index.msgpack": {}},
+    )
     with pytest.raises(librosa.ParameterValueError, match="No BibTeX entry found"):
         librosa.cite("0.10.0", bib=True)
+    assert downloads == ["bib_index.msgpack"]
+
+
+def test_cite_cache_hit_no_network(monkeypatch, tmp_path):
+    _, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={
+            "version_index.msgpack": {"0.10.1": "10.5281/zenodo.8252662"},
+            "bib_index.msgpack": {"0.10.1": "@misc{cached}"},
+        },
+        remote={
+            "version_index.msgpack": AssertionError("unexpected network call"),
+            "bib_index.msgpack": AssertionError("unexpected network call"),
+        },
+    )
+    assert librosa.cite("0.10.1") == "https://doi.org/10.5281/zenodo.8252662"
+    assert librosa.cite("0.10.1", bib=True) == "@misc{cached}"
+    assert downloads == []
+
+
+def test_cite_stale_version_index_refreshes(monkeypatch, tmp_path):
+    cache_dir, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={"version_index.msgpack": {"0.10.0": "10.5281/zenodo.1"}},
+        remote={
+            "version_index.msgpack": {
+                "0.10.0": "10.5281/zenodo.1",
+                "1.1.0": "10.5281/zenodo.2",
+            }
+        },
+    )
+    assert librosa.cite("1.1.0") == "https://doi.org/10.5281/zenodo.2"
+    assert downloads == ["version_index.msgpack"]
+
+    # Subsequent lookup hits the updated local cache without downloading again
+    assert librosa.cite("1.1.0") == "https://doi.org/10.5281/zenodo.2"
+    assert downloads == ["version_index.msgpack"]
+    assert sorted(p.name for p in cache_dir.iterdir()) == ["version_index.msgpack"]
+
+
+def test_cite_stale_bib_index_refreshes(monkeypatch, tmp_path):
+    cache_dir, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={
+            "version_index.msgpack": {"0.10.0": "10.5281/zenodo.1", "1.1.0": "10.5281/zenodo.2"},
+            "bib_index.msgpack": {"0.10.0": "@misc{old}"},
+        },
+        remote={
+            "bib_index.msgpack": {"0.10.0": "@misc{old}", "1.1.0": "@misc{new}"},
+        },
+    )
+    assert librosa.cite("1.1.0", bib=True) == "@misc{new}"
+    assert downloads == ["bib_index.msgpack"]
+
+    # Subsequent lookup hits the updated local cache without downloading again
+    assert librosa.cite("1.1.0", bib=True) == "@misc{new}"
+    assert downloads == ["bib_index.msgpack"]
+    assert sorted(p.name for p in cache_dir.iterdir()) == ["bib_index.msgpack", "version_index.msgpack"]
+
+
+def test_cite_cold_cache_miss_no_double_download(monkeypatch, tmp_path):
+    _, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={},
+        remote={"version_index.msgpack": {"0.10.0": "10.5281/zenodo.1"}},
+    )
+    with pytest.raises(librosa.ParameterValueError, match="not found in the citation index"):
+        librosa.cite("99.0.0")
+    assert downloads == ["version_index.msgpack"]
+
+
+@pytest.mark.parametrize("bib", [False, True])
+def test_cite_dev_version_skips_network(monkeypatch, tmp_path, bib):
+    _, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={},
+        remote={"version_index.msgpack": AssertionError("unexpected network call")},
+    )
+    with pytest.raises(librosa.ParameterValueError, match="not yet released"):
+        librosa.cite("1.2.0dev", bib=bib)
+    assert downloads == []
+
+
+def test_cite_refresh_network_error_preserves_cache(monkeypatch, tmp_path):
+    cache_dir, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={"version_index.msgpack": {"0.10.0": "10.5281/zenodo.1"}},
+        remote={"version_index.msgpack": ConnectionError("offline")},
+    )
+    with pytest.raises(ConnectionError, match="offline"):
+        librosa.cite("1.1.0")
+    assert downloads == ["version_index.msgpack"]
+
+    # Existing cached copy must still be intact and usable offline
+    assert librosa.cite("0.10.0") == "https://doi.org/10.5281/zenodo.1"
+    assert downloads == ["version_index.msgpack"]
+    assert sorted(p.name for p in cache_dir.iterdir()) == ["version_index.msgpack"]
+
+
+@pytest.mark.parametrize("bad_payload", [b"\xc1", [1, 2, 3]])
+def test_cite_refresh_corrupt_download_preserves_cache(monkeypatch, tmp_path, bad_payload):
+    import msgpack
+
+    cache_dir, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={"version_index.msgpack": {"0.10.0": "10.5281/zenodo.1"}},
+        remote={"version_index.msgpack": bad_payload},
+    )
+    with pytest.raises((msgpack.ExtraData, msgpack.UnpackException, ValueError)):
+        librosa.cite("1.1.0")
+    assert downloads == ["version_index.msgpack"]
+
+    # Existing cached copy must not have been overwritten
+    assert librosa.cite("0.10.0") == "https://doi.org/10.5281/zenodo.1"
+    assert downloads == ["version_index.msgpack"]
+    assert sorted(p.name for p in cache_dir.iterdir()) == ["version_index.msgpack"]
+
+
+@pytest.mark.parametrize("bad_local", [b"", b"\xc1", [1, 2, 3]])
+def test_cite_corrupt_local_cache_self_heals(monkeypatch, tmp_path, bad_local):
+    _, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={"version_index.msgpack": bad_local},
+        remote={"version_index.msgpack": {"0.10.0": "10.5281/zenodo.1"}},
+    )
+    assert librosa.cite("0.10.0") == "https://doi.org/10.5281/zenodo.1"
+    assert downloads == ["version_index.msgpack"]
+
+    # Repaired cache should serve subsequent lookups without re-downloading
+    assert librosa.cite("0.10.0") == "https://doi.org/10.5281/zenodo.1"
+    assert downloads == ["version_index.msgpack"]
+
+
+def test_cite_cold_cache_corrupt_download_no_retry(monkeypatch, tmp_path):
+    cache_dir, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={},
+        remote={"version_index.msgpack": [1, 2, 3]},
+    )
+    with pytest.raises(ValueError, match="Expected mapping"):
+        librosa.cite("0.10.0")
+    assert downloads == ["version_index.msgpack"]
+    assert list(cache_dir.iterdir()) == []
+
+
+def test_cite_refresh_miss_preserves_local_edits(monkeypatch, tmp_path):
+    """A lookup for a nonexistent version must not clobber unpushed local index entries."""
+    cache_dir, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={
+            "version_index.msgpack": {
+                "0.10.0": "10.5281/zenodo.1",
+                "1.2.0": "10.5281/zenodo.unpushed",
+            }
+        },
+        remote={"version_index.msgpack": {"0.10.0": "10.5281/zenodo.1"}},
+    )
+    with pytest.raises(librosa.ParameterValueError, match="not found in the citation index"):
+        librosa.cite("-1.5")
+    assert downloads == ["version_index.msgpack"]
+
+    # Local unpushed entry must remain intact on disk with no leftover temp files
+    assert librosa.cite("1.2.0") == "https://doi.org/10.5281/zenodo.unpushed"
+    assert downloads == ["version_index.msgpack"]
+    assert sorted(p.name for p in cache_dir.iterdir()) == ["version_index.msgpack"]
+
+
+def test_cite_default_version(monkeypatch, tmp_path):
+    _, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={"version_index.msgpack": {"1.1.0": "10.5281/zenodo.2"}},
+    )
+    monkeypatch.setattr(librosa.util.files, "librosa_version", "1.1.0")
+    assert librosa.cite() == "https://doi.org/10.5281/zenodo.2"
+    assert downloads == []
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="POSIX non-root permissions required for read-only directory test",
+)
+def test_cite_readonly_cache_dir_fallback(monkeypatch, tmp_path):
+    cache_dir, downloads = _setup_cite_cache(
+        monkeypatch,
+        tmp_path,
+        cached={"version_index.msgpack": {"0.10.0": "10.5281/zenodo.1"}},
+        remote={
+            "version_index.msgpack": {
+                "0.10.0": "10.5281/zenodo.1",
+                "1.1.0": "10.5281/zenodo.2",
+            }
+        },
+    )
+    cache_dir.chmod(0o555)
+    try:
+        assert librosa.cite("1.1.0") == "https://doi.org/10.5281/zenodo.2"
+        assert downloads == ["version_index.msgpack"]
+    finally:
+        cache_dir.chmod(0o755)
 
 
 @pytest.mark.parametrize("n_bytes", [1, 2, 4])

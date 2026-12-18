@@ -81,6 +81,24 @@ def test_icqt_fmin_str():
     assert np.allclose(y_inv_str, y_inv_num)
 
 
+def test_ivqt_fmin_str():
+    y = np.random.default_rng(0).standard_normal(4096)
+    sr = 22050
+    V = librosa.vqt(y, sr=sr, fmin="C2", n_bins=24)
+    y_inv_str = librosa.ivqt(V, sr=sr, fmin="C2")
+    y_inv_num = librosa.ivqt(V, sr=sr, fmin=librosa.note_to_hz("C2"))
+    assert np.allclose(y_inv_str, y_inv_num)
+
+
+def test_griffinlim_vqt_fmin_str():
+    y = np.random.default_rng(0).standard_normal(4096)
+    sr = 22050
+    V = np.abs(librosa.vqt(y, sr=sr, fmin="C2", n_bins=24))
+    y_inv_str = librosa.griffinlim_vqt(V, sr=sr, fmin="C2", n_iter=2, rng=0)
+    y_inv_num = librosa.griffinlim_vqt(V, sr=sr, fmin=librosa.note_to_hz("C2"), n_iter=2, rng=0)
+    assert np.allclose(y_inv_str, y_inv_num)
+
+
 def test_yin_fmin_fmax_str():
     y = librosa.chirp(fmin=440, fmax=880, duration=0.5, sr=22050)
     f0_str = librosa.yin(y, fmin="A4", fmax="A5", sr=22050)
