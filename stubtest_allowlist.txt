@@ -7,11 +7,13 @@ librosa\.__all__
 librosa\.core\.__all__
 librosa\.display\.__all__
 librosa\.feature\.__all__
+librosa\.plugins\.__all__
 librosa\.util\.__all__
 
-# PEP 695 `type` statements produce typing.TypeAliasType objects at runtime,
-# which mypy.stubtest does not yet recognize as unions/type aliases.
+# PEP 695 `type` statements and multi-value `Literal[...]` type aliases produce
+# runtime typing objects that mypy.stubtest does not yet recognize as unions.
 librosa\._typing\..*
+librosa\.plugins\.specs\.NamespaceName
 
 # matplotlib.artist.Artist.__init_subclass__ dynamically replaces `.set(...)`
 # on every Line2D subclass with explicit keyword parameters at class creation time.

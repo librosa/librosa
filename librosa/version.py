@@ -50,6 +50,7 @@ def show_versions() -> None:
 
     extra_deps = [
         "array-api-strict",
+        "bopp",
         "numpydoc",
         "sphinx",
         "pydata-sphinx-theme",

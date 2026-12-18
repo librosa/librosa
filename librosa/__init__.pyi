@@ -1,4 +1,18 @@
-from . import beat, core, decompose, display, effects, exceptions, feature, filters, onset, segment, sequence, util
+from . import (
+    beat,
+    core,
+    decompose,
+    display,
+    effects,
+    exceptions,
+    feature,
+    filters,
+    onset,
+    plugins,
+    segment,
+    sequence,
+    util,
+)
 from ._cache import cache as cache
 from .core import A4_to_tuning as A4_to_tuning
 from .core import A_weighting as A_weighting
