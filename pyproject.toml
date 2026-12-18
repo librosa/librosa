@@ -51,6 +51,9 @@ Tracker = "https://github.com/librosa/librosa/issues"
 display = [
     "matplotlib>=3.11.0",
 ]
+plugins = [
+    "bopp>=0.1",
+]
 tests = [
     "librosa[display]",
     "array-api-strict>=2.3.0",
@@ -162,6 +165,7 @@ module = [
     "soxr.*",
     "msgpack.*",
     "packaging.*",
+    "bopp.*",
 ]
 ignore_missing_imports = true
 
