@@ -206,7 +206,7 @@ import librosa.plugins as lp
 
 spec = lp.PluginInputSpec()
 assert spec.namespaces == frozenset({"numpy"})
-assert isinstance(lp.list(), dict)
+assert isinstance(lp.list_plugins(), dict)
 for mod in ("bopp", "torch", "jax", "cupy"):
     assert mod not in sys.modules, f"{mod} was eagerly imported!"
 """
@@ -354,13 +354,13 @@ def test_specs_defaults_immutability_and_validation():
 
 
 # ---------------------------------------------------------------------------
-# 3. Lazy Discovery via list()
+# 3. Lazy Discovery via list_plugins()
 # ---------------------------------------------------------------------------
 
 
-def test_list_never_loads_entry_points_and_warns_on_duplicates(monkeypatch: pytest.MonkeyPatch):
+def test_list_plugins_never_loads_entry_points_and_warns_on_duplicates(monkeypatch: pytest.MonkeyPatch):
     def _exploding_loader() -> Any:
-        raise AssertionError("list() must never call ep.load() or import plugin modules!")
+        raise AssertionError("list_plugins() must never call ep.load() or import plugin modules!")
 
     ep_good = _MockEntryPoint(
         "beat-tracker", "pkg_a.beats:BeatTracker", loader=_exploding_loader, dist_name="pkg-a", dist_version="1.2.3"
@@ -372,11 +372,11 @@ def test_list_never_loads_entry_points_and_warns_on_duplicates(monkeypatch: pyte
 
     # Empty registry
     _patch_entry_points(monkeypatch, [])
-    assert librosa.plugins.list() == {}
+    assert librosa.plugins.list_plugins() == {}
     assert librosa.plugins.find() == []
 
     _patch_entry_points(monkeypatch, [ep_no_dist, ep_good, ep_other_group])
-    discovered = librosa.plugins.list()
+    discovered = librosa.plugins.list_plugins()
 
     assert list(discovered.keys()) == ["beat-tracker", "local-plugin"]  # deterministic sorted order
     assert discovered["beat-tracker"] == EntryPointInfo(
@@ -392,9 +392,9 @@ def test_list_never_loads_entry_points_and_warns_on_duplicates(monkeypatch: pyte
         "beat-tracker", "pkg_a.beats:BeatTracker", loader=_exploding_loader, dist_name="pkg-a", dist_version="1.2.3"
     )
     _patch_entry_points(monkeypatch, [ep_good, ep_same_copy])
-    assert len(librosa.plugins.list()) == 1
+    assert len(librosa.plugins.list_plugins()) == 1
 
-    # Conflicting duplicates (including 3-way and dist=None) warn during list() without raising or loading
+    # Conflicting duplicates (including 3-way and dist=None) warn during list_plugins() without raising or loading
     ep_conflict = _MockEntryPoint(
         "beat-tracker", "pkg_b.beats:OtherTracker", loader=_exploding_loader, dist_name="pkg-b", dist_version="2.0.0"
     )
@@ -403,19 +403,19 @@ def test_list_never_loads_entry_points_and_warns_on_duplicates(monkeypatch: pyte
     )
     _patch_entry_points(monkeypatch, [ep_good, ep_conflict, ep_conflict_nodist])
     with pytest.warns(UserWarning, match="Duplicate plugin registrations detected for 'beat-tracker'"):
-        discovered_dup = librosa.plugins.list()
+        discovered_dup = librosa.plugins.list_plugins()
     assert "beat-tracker" in discovered_dup
     assert ep_good.load_calls == 0 and ep_conflict.load_calls == 0 and ep_conflict_nodist.load_calls == 0
 
 
-def test_list_never_imports_sentinel_module(monkeypatch: pytest.MonkeyPatch):
-    """Verify real importlib.metadata.EntryPoint pointing to an exploding module is not imported by list()."""
+def test_list_plugins_never_imports_sentinel_module(monkeypatch: pytest.MonkeyPatch):
+    """Verify real importlib.metadata.EntryPoint pointing to an exploding module is not imported by list_plugins()."""
     sentinel_name = "_librosa_sentinel_exploding_plugin_mod"
 
     class _ExplodingFinder:
         def find_spec(self, fullname: str, *_args: Any, **_kwargs: Any) -> Any:
             if fullname == sentinel_name:
-                raise AssertionError("Sentinel plugin module must not be imported during list()!")
+                raise AssertionError("Sentinel plugin module must not be imported during list_plugins()!")
             return None
 
     finder = _ExplodingFinder()
@@ -429,7 +429,7 @@ def test_list_never_imports_sentinel_module(monkeypatch: pytest.MonkeyPatch):
         lambda *, group=None: [real_ep] if group in (None, ENTRY_POINT_GROUP) else [],
     )
 
-    discovered = librosa.plugins.list()
+    discovered = librosa.plugins.list_plugins()
     assert "sentinel-plugin" in discovered
     assert discovered["sentinel-plugin"].value == f"{sentinel_name}:Sentinel"
     assert sentinel_name not in sys.modules

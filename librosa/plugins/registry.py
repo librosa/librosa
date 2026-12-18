@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import warnings
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import Any, Final, Literal
 
 from ..exceptions import ParameterKeyError, ParameterTypeError, ParameterValueError
 from .runner import Plugin
@@ -20,12 +20,9 @@ from .specs import (
     _validate_plugin_class,
 )
 
-if TYPE_CHECKING:
-    import builtins
-
 __all__ = [
     "ENTRY_POINT_GROUP",
-    "list",
+    "list_plugins",
     "info",
     "find",
     "load",
@@ -56,7 +53,7 @@ def _format_entry_point(ep_info: EntryPointInfo) -> str:
     return f"{ep_info.value!r} ({ep_info.dist_name}{ver})"
 
 
-def _scan_entry_points() -> tuple[dict[str, tuple[Any, EntryPointInfo]], dict[str, builtins.list[EntryPointInfo]]]:
+def _scan_entry_points() -> tuple[dict[str, tuple[Any, EntryPointInfo]], dict[str, list[EntryPointInfo]]]:
     """Scan ``librosa.plugins`` entry points lazily without calling ``ep.load()``.
 
     Returns
@@ -69,7 +66,7 @@ def _scan_entry_points() -> tuple[dict[str, tuple[Any, EntryPointInfo]], dict[st
     """
     entries: dict[str, tuple[Any, EntryPointInfo]] = {}
     seen_keys: dict[str, set[tuple[str, str | None, str | None]]] = {}
-    conflicts: dict[str, builtins.list[EntryPointInfo]] = {}
+    conflicts: dict[str, list[EntryPointInfo]] = {}
 
     for ep in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
         ep_info = _entry_point_to_info(ep)
@@ -152,7 +149,7 @@ def _output_matches(
     return not (grouping is not None and grouping not in spec.groupings)
 
 
-def list() -> dict[str, EntryPointInfo]:
+def list_plugins() -> dict[str, EntryPointInfo]:
     """List discovered plugins without importing their entry-point targets.
 
     Inspects :func:`importlib.metadata.entry_points` for group
@@ -228,7 +225,7 @@ def find(
     grouping: str | None = None,
     output_type: Literal["bopp", "array"] | None = None,
     namespace: NamespaceName | None = None,
-) -> builtins.list[str]:
+) -> list[str]:
     """Search installed plugins matching declarative input and output criteria.
 
     Loads and validates each unambiguous discovered plugin class without
@@ -288,7 +285,7 @@ def find(
         raise ParameterValueError(f"Invalid namespace {namespace!r}; expected one of {sorted(_VALID_NAMESPACES)}.")
 
     entries, conflicts = _scan_entry_points()
-    matched: builtins.list[str] = []
+    matched: list[str] = []
 
     for name, (ep, _ep_info) in entries.items():
         if name in conflicts:

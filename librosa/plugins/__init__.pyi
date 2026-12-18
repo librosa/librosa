@@ -1,7 +1,7 @@
 from .registry import ENTRY_POINT_GROUP as ENTRY_POINT_GROUP
 from .registry import find as find
 from .registry import info as info
-from .registry import list as list
+from .registry import list_plugins as list_plugins
 from .registry import load as load
 from .runner import Plugin as Plugin
 from .specs import ArrayOutputSpec as ArrayOutputSpec
