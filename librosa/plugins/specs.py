@@ -14,8 +14,6 @@ from ..exceptions import ParameterTypeError, ParameterValueError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    import bopp  # noqa: F401
-
 __all__ = [
     "NamespaceName",
     "PluginInputSpec",

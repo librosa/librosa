@@ -26,8 +26,6 @@ from .specs import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    import bopp  # noqa: F401
-
 __all__ = ["Plugin"]
 
 
