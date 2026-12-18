@@ -11,7 +11,11 @@ import sys
 import threading
 import types
 import warnings
-from typing import Any, NamedTuple
+from contextlib import contextmanager, nullcontext
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 import array_api_compat
 import numpy as np
@@ -30,6 +34,7 @@ from librosa._array_api import (
     _from_numpy,
     _get_namespace_module,
     _is_contiguous,
+    _normalize_target_namespaces,
     _resolve_device_for_xp,
     _resolve_dtype,
     _select_target,
@@ -57,6 +62,18 @@ pytestmark = pytest.mark.array_api
 # ---------------------------------------------------------------------------
 # Shared lightweight test doubles (mirror array_api_strict / foreign devices)
 # ---------------------------------------------------------------------------
+
+
+@contextmanager
+def _assert_no_warnings(*, strict: bool = False) -> Iterator[None]:
+    """Assert that a block emits zero warnings (optionally with strict_array_api=True)."""
+    ctx = config_context(strict_array_api=True) if strict else nullcontext()
+    with ctx, warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            yield
+        finally:
+            assert not caught
 
 
 class _FakeDevice:
@@ -488,12 +505,9 @@ def test_numpy_coerce_array_validation_and_fallback(rng: np.random.Generator):
         coerce_array(object(), target_namespaces=("numpy",), target_device="cpu")
 
     # _fallback_to_numpy is a zero-warning pass-through for NumPy (including positional non-array args)
-    with config_context(strict_array_api=True):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            scaled = _fallback_to_numpy(lambda x, scale=2.0: x * scale, arr, scale=3.0)
-            padded = _fallback_to_numpy(np.pad, np.array([1.0, 2.0]), (1, 1), "reflect")
-        assert not caught
+    with _assert_no_warnings(strict=True):
+        scaled = _fallback_to_numpy(lambda x, scale=2.0: x * scale, arr, scale=3.0)
+        padded = _fallback_to_numpy(np.pad, np.array([1.0, 2.0]), (1, 1), "reflect")
     assert np.allclose(scaled, arr * 3.0)
     assert np.array_equal(padded, [2.0, 1.0, 2.0, 1.0])
 
@@ -517,11 +531,8 @@ def test_generic_array_api_dlpack_device_bounce_and_fallback(rng: np.random.Gene
     assert array_device(dev1_arr) == _FAKE_DEV1
 
     # Same-device CPU -> NumPy via DLPack: zero warning, succeeds under strict_array_api
-    with config_context(strict_array_api=True):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            bridged = coerce_array(cpu_arr, target_namespaces=("numpy",), target_device="cpu")
-        assert not caught
+    with _assert_no_warnings(strict=True):
+        bridged = coerce_array(cpu_arr, target_namespaces=("numpy",), target_device="cpu")
     assert isinstance(bridged, np.ndarray) and np.shares_memory(bridged, raw)
 
     # Non-CPU -> NumPy CPU bounce warns or raises in strict mode; target_device=None rejects NumPy
@@ -541,16 +552,13 @@ def test_generic_array_api_dlpack_device_bounce_and_fallback(rng: np.random.Gene
     with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError):
         coerce_array(dev1_arr, target_namespaces="array_api", target_device="cpu")
 
-    with config_context(strict_array_api=True):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            moved_ok = coerce_array(
-                dev1_arr, target_namespaces="array_api", target_device="cpu", warn_on_device_transfer=False
-            )
-            bounced_ok = coerce_array(
-                dev1_arr, target_namespaces=("numpy",), target_device="cpu", warn_on_device_transfer=False
-            )
-        assert not caught
+    with _assert_no_warnings(strict=True):
+        moved_ok = coerce_array(
+            dev1_arr, target_namespaces="array_api", target_device="cpu", warn_on_device_transfer=False
+        )
+        bounced_ok = coerce_array(
+            dev1_arr, target_namespaces=("numpy",), target_device="cpu", warn_on_device_transfer=False
+        )
     assert isinstance(moved_ok, _FakeArray) and array_device(moved_ok) == _FAKE_CPU
     assert isinstance(bounced_ok, np.ndarray) and np.array_equal(bounced_ok, raw)
 
@@ -581,6 +589,8 @@ def test_generic_array_api_dlpack_device_bounce_and_fallback(rng: np.random.Gene
     # _fallback_to_numpy wraps tuple, NamedTuple, list, and dict outputs back onto dev1; rejects mixed devices
     with pytest.raises(ParameterValueError, match="different devices"):
         _fallback_to_numpy(lambda a, b: a + b, cpu_arr, dev1_arr)
+    with pytest.raises(ParameterValueError, match="different devices"):
+        _fallback_to_numpy(lambda d: d["a"] + d["b"], d={"a": cpu_arr, "b": dev1_arr})
 
     class _Pair(NamedTuple):
         values: Any
@@ -640,13 +650,23 @@ def test_array_api_strict_integration(rng: np.random.Generator):
     cpu_dev = info.default_device()
     assert array_device(cpu_arr) == cpu_dev
 
-    with config_context(strict_array_api=True):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            assert coerce_array(cpu_arr, target_namespaces=("array_api",), target_device="cpu") is cpu_arr
-            np_out = coerce_array(cpu_arr, target_namespaces=("numpy",), target_device="cpu")
-        assert not caught
+    with _assert_no_warnings(strict=True):
+        assert coerce_array(cpu_arr, target_namespaces=("array_api",), target_device="cpu") is cpu_arr
+        np_out = coerce_array(cpu_arr, target_namespaces=("numpy",), target_device="cpu")
+        flipped = strict_xp.flip(cpu_arr)
+        np_flipped = coerce_array(flipped, target_namespaces=("numpy",), target_device="cpu")
     assert isinstance(np_out, np.ndarray) and np.array_equal(np_out, raw)
+    assert isinstance(np_flipped, np.ndarray) and np.array_equal(np_flipped, raw[::-1])
+
+    # Opaque negatively-strided array_api_strict array bridges to Torch/JAX via same-device retry without warning
+    for backend_name in ("torch", "jax"):
+        try:
+            importlib.import_module(backend_name)
+        except ImportError:
+            continue
+        with _assert_no_warnings(strict=True):
+            bridged_flip = coerce_array(flipped, target_namespaces=(backend_name,), target_device="cpu")
+        assert np.array_equal(_to_numpy(bridged_flip), raw[::-1])
 
     dev1 = next(dev for dev in info.devices() if dev != cpu_dev)
     dev1_arr = to_device(cpu_arr, dev1)
@@ -678,7 +698,7 @@ def test_dask_to_numpy_and_fallback(rng: np.random.Generator):
     assert is_np is False and canonical_namespace(xp) == "array_api"
     assert np.array_equal(_to_numpy(darr), raw)
 
-    with pytest.warns(ArrayAPIFallbackWarning):
+    with pytest.warns(ArrayAPIFallbackWarning, match="NumPy copy"):
         coerced = coerce_array(darr, target_namespaces=("numpy",), target_device="cpu")
     assert isinstance(coerced, np.ndarray) and np.array_equal(coerced, raw)
 
@@ -722,35 +742,24 @@ def test_torch_namespace_dlpack_and_dtypes(monkeypatch: pytest.MonkeyPatch, rng:
     assert out_contig.is_contiguous() and torch.equal(out_contig, transposed)
 
     # Zero-copy DLPack bridges (NumPy <-> Torch) under strict_array_api=True
-    with config_context(strict_array_api=True):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            as_torch = coerce_array(raw, target_namespaces=("torch",), target_device="cpu")
-            as_np = coerce_array(tensor, target_namespaces=("numpy",), target_device="cpu")
-            as_np_set = coerce_array(tensor, target_namespaces={"cupy", "numpy"}, target_device="cpu")
-            t_py_float = coerce_array(tensor, target_namespaces="torch", target_device="cpu", target_dtypes=(float,))
-            t_set_dt = coerce_array(
-                tensor, target_namespaces="torch", target_device="cpu", target_dtypes={np.float64, np.float32}
-            )
-            t_single_dt = coerce_array(
-                tensor, target_namespaces="torch", target_device="cpu", target_dtypes=torch.float32
-            )
-            t_str_dt = coerce_array(tensor, target_namespaces="torch", target_device="cpu", target_dtypes="float32")
-        assert not caught
+    with _assert_no_warnings(strict=True):
+        as_torch = coerce_array(raw, target_namespaces=("torch",), target_device="cpu")
+        as_np = coerce_array(tensor, target_namespaces=("numpy",), target_device="cpu")
+        as_np_set = coerce_array(tensor, target_namespaces={"cupy", "numpy"}, target_device="cpu")
+        t_py_float = coerce_array(tensor, target_namespaces="torch", target_device="cpu", target_dtypes=(float,))
+        t_set_dt = coerce_array(
+            tensor, target_namespaces="torch", target_device="cpu", target_dtypes={np.float64, np.float32}
+        )
+        t_single_dt = coerce_array(tensor, target_namespaces="torch", target_device="cpu", target_dtypes=torch.float32)
+        t_str_dt = coerce_array(tensor, target_namespaces="torch", target_device="cpu", target_dtypes="float32")
     assert as_torch.data_ptr() == raw.ctypes.data and np.array_equal(as_torch.numpy(), raw)
     assert np.shares_memory(as_np, tensor.numpy()) and np.array_equal(as_np, raw)
     assert np.array_equal(as_np_set, raw)
     assert t_py_float.dtype == torch.float64 and t_set_dt is tensor and t_single_dt is tensor and t_str_dt is tensor
 
     # Invalid target_dtypes fails directly without warning
-    with (
-        config_context(strict_array_api=True),
-        warnings.catch_warnings(record=True) as caught,
-        pytest.raises(ParameterValueError),
-    ):
-        warnings.simplefilter("always")
+    with _assert_no_warnings(strict=True), pytest.raises(ParameterValueError):
         coerce_array(tensor, target_namespaces=("numpy",), target_device="cpu", target_dtypes=("not_a_dtype",))
-    assert not caught
 
     # Complex conjugate view & lazy negated view (conj / neg bits in PyTorch)
     t_conj = torch.tensor([1.0 + 2.0j, 3.0 - 4.0j], dtype=torch.complex64).conj()
@@ -760,39 +769,33 @@ def test_torch_namespace_dlpack_and_dtypes(monkeypatch: pytest.MonkeyPatch, rng:
     expected_neg = np.array([-2.0, 4.0], dtype=np.float32)
     assert np.array_equal(_to_numpy(t_conj), expected_conj)
     assert np.array_equal(_to_numpy(t_neg_view), expected_neg)
-    with config_context(strict_array_api=True):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            np_conj = coerce_array(t_conj, target_namespaces=("numpy",), target_device="cpu")
-            np_neg = coerce_array(t_neg_view, target_namespaces=("numpy",), target_device="cpu")
-        assert not caught
+    with _assert_no_warnings(strict=True):
+        np_conj = coerce_array(t_conj, target_namespaces=("numpy",), target_device="cpu")
+        np_neg = coerce_array(t_neg_view, target_namespaces=("numpy",), target_device="cpu")
     assert np.array_equal(np_conj, expected_conj)
     assert np.array_equal(np_neg, expected_neg)
 
     # bfloat16 interop: Torch->NumPy pre-cast (single & multi-backend target_dtypes) and NumPy->Torch routing
     t_bf16 = torch.tensor([1.0, -2.5, 3.0], dtype=torch.bfloat16)
-    with config_context(strict_array_api=True):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            np_from_bf16 = coerce_array(
-                t_bf16, target_namespaces=("numpy",), target_device="cpu", target_dtypes=(np.float32,)
-            )
-            np_filtered = coerce_array(
-                t_bf16, target_namespaces=("numpy",), target_device="cpu", target_dtypes=(torch.bfloat16, np.float32)
-            )
-            t_to_bf16 = coerce_array(
-                np.array([1.0, 2.0], dtype=np.float32),
-                target_namespaces=("numpy", "torch"),
-                target_device="cpu",
-                target_dtypes=(torch.bfloat16,),
-            )
-            np_same_filtered = coerce_array(
-                np.array([1, 2], dtype=np.int32),
-                target_namespaces=("numpy", "torch"),
-                target_device="cpu",
-                target_dtypes=(torch.bfloat16, np.float32),
-            )
-        assert not caught
+    with _assert_no_warnings(strict=True):
+        np_from_bf16 = coerce_array(
+            t_bf16, target_namespaces=("numpy",), target_device="cpu", target_dtypes=(np.float32,)
+        )
+        np_filtered = coerce_array(
+            t_bf16, target_namespaces=("numpy",), target_device="cpu", target_dtypes=(torch.bfloat16, np.float32)
+        )
+        t_to_bf16 = coerce_array(
+            np.array([1.0, 2.0], dtype=np.float32),
+            target_namespaces=("numpy", "torch"),
+            target_device="cpu",
+            target_dtypes=(torch.bfloat16,),
+        )
+        np_same_filtered = coerce_array(
+            np.array([1, 2], dtype=np.int32),
+            target_namespaces=("numpy", "torch"),
+            target_device="cpu",
+            target_dtypes=(torch.bfloat16, np.float32),
+        )
     assert np_from_bf16.dtype == np.float32 and np.allclose(np_from_bf16, [1.0, -2.5, 3.0])
     assert np_filtered.dtype == np.float32 and np.allclose(np_filtered, [1.0, -2.5, 3.0])
     assert isinstance(t_to_bf16, torch.Tensor) and t_to_bf16.dtype == torch.bfloat16
@@ -811,39 +814,35 @@ def test_torch_safe_numpy_buffers_and_scalars(rng: np.random.Generator):
     torch = pytest.importorskip("torch")
     raw = rng.standard_normal(12).astype(np.float32)
 
-    # Read-only NumPy buffer copies before Torch interop (no warnings, mutation isolated)
+    # Read-only (including non-contiguous) NumPy buffers copy once into C-contiguous Torch tensors
     read_only = raw.copy()
     read_only.flags.writeable = False
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
+    read_only_2d = raw.reshape(3, 4).copy()
+    read_only_2d.flags.writeable = False
+    with _assert_no_warnings(strict=True):
         t_ro = coerce_array(read_only, target_namespaces=("torch",), target_device="cpu")
-    assert not caught and t_ro.data_ptr() != read_only.ctypes.data
+        t_ro_t = coerce_array(read_only_2d.T, target_namespaces=("torch",), target_device="cpu")
+    assert t_ro.data_ptr() != read_only.ctypes.data
+    assert t_ro_t.is_contiguous() and np.array_equal(t_ro_t.numpy(), read_only_2d.T)
     t_ro[0] = 999.0
     assert read_only[0] == raw[0]
 
     # Strided, negative-stride, big-endian, transposed cast+contig, and 0-D scalars (with and without cast)
-    with config_context(strict_array_api=True):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            t_strided_nc = coerce_array(
-                raw[::2], target_namespaces=("torch",), target_device="cpu", requires_contiguous=False
-            )
-            t_strided_c = coerce_array(
-                raw[::2], target_namespaces=("torch",), target_device="cpu", requires_contiguous=True
-            )
-            t_neg = coerce_array(
-                raw[::-1], target_namespaces=("torch",), target_device="cpu", requires_contiguous=False
-            )
-            t_be = coerce_array(raw.astype(">f4"), target_namespaces=("torch",), target_device="cpu")
-            arr_t = np.arange(6, dtype=np.float64).reshape(2, 3).T
-            t_cast_c = coerce_array(
-                arr_t, target_namespaces=("torch",), target_device="cpu", target_dtypes=(np.float32,)
-            )
-            t_sc32 = coerce_array(np.float32(2.5), target_namespaces=("torch",), target_device="cpu")
-            t_sc64 = coerce_array(
-                np.float32(2.5), target_namespaces=("torch",), target_device="cpu", target_dtypes=(np.float64,)
-            )
-        assert not caught
+    with _assert_no_warnings(strict=True):
+        t_strided_nc = coerce_array(
+            raw[::2], target_namespaces=("torch",), target_device="cpu", requires_contiguous=False
+        )
+        t_strided_c = coerce_array(
+            raw[::2], target_namespaces=("torch",), target_device="cpu", requires_contiguous=True
+        )
+        t_neg = coerce_array(raw[::-1], target_namespaces=("torch",), target_device="cpu", requires_contiguous=False)
+        t_be = coerce_array(raw.astype(">f4"), target_namespaces=("torch",), target_device="cpu")
+        arr_t = np.arange(6, dtype=np.float64).reshape(2, 3).T
+        t_cast_c = coerce_array(arr_t, target_namespaces=("torch",), target_device="cpu", target_dtypes=(np.float32,))
+        t_sc32 = coerce_array(np.float32(2.5), target_namespaces=("torch",), target_device="cpu")
+        t_sc64 = coerce_array(
+            np.float32(2.5), target_namespaces=("torch",), target_device="cpu", target_dtypes=(np.float64,)
+        )
     assert np.array_equal(t_strided_nc.numpy(), raw[::2])
     assert t_strided_c.is_contiguous() and np.array_equal(t_strided_c.numpy(), raw[::2])
     assert np.array_equal(t_neg.numpy(), raw[::-1])
@@ -853,7 +852,7 @@ def test_torch_safe_numpy_buffers_and_scalars(rng: np.random.Generator):
     assert t_sc64.shape == () and t_sc64.dtype == torch.float64 and float(t_sc64) == 2.5
 
 
-def test_torch_requires_grad_guards_and_fallback(rng: np.random.Generator):
+def test_torch_requires_grad_guards_and_fallback(monkeypatch: pytest.MonkeyPatch, rng: np.random.Generator):
     torch = pytest.importorskip("torch")
     raw = rng.standard_normal(8).astype(np.float32)
 
@@ -864,10 +863,7 @@ def test_torch_requires_grad_guards_and_fallback(rng: np.random.Generator):
     assert torch_requires_grad(t_grad * 2.0) is True
     assert torch_requires_grad(t_grad.detach()) is False
 
-    class _FakeGradObj:
-        requires_grad = True
-
-    assert torch_requires_grad(_FakeGradObj()) is False
+    assert torch_requires_grad(types.SimpleNamespace(requires_grad=True)) is False
     assert torch_requires_grad(raw) is False
     assert torch_requires_grad(_FakeArray(raw, namespace=_make_fake_array_api_module())) is False
     assert np.array_equal(_to_numpy(t_grad), raw)
@@ -884,6 +880,8 @@ def test_torch_requires_grad_guards_and_fallback(rng: np.random.Generator):
             _fallback_to_numpy(lambda a, b: a + b, t_no_grad, b=t_grad)
         with pytest.raises(ParameterTypeError):
             _fallback_to_numpy(np.concatenate, [t_no_grad, t_grad])
+        with pytest.raises(ParameterTypeError):
+            _fallback_to_numpy(lambda d: d["x"] + 1.0, d={"x": t_grad})
 
     # allow_grad=True preserves autograd (.grad_fn & backward); invalid single-ns targets raise ParameterValueError
     assert coerce_array(t_grad, target_namespaces=("torch",), target_device="cpu", allow_grad=True) is t_grad
@@ -912,7 +910,37 @@ def test_torch_requires_grad_guards_and_fallback(rng: np.random.Generator):
     with pytest.raises(ParameterValueError):
         coerce_array(t_grad, target_namespaces=("torch",), target_device="tpu:0", allow_grad=True)
 
-    # _fallback_to_numpy on Torch: scalar kwargs, positional args, reversed read-only output, wrap_output=False
+    # Differentiable same-namespace PyTorch cross-device move with allow_grad=True warns (or raises in strict mode)
+    # and succeeds silently when warn_on_device_transfer=False; allow_grad=False still raises ParameterTypeError
+    moved_grad_devs: list[Any] = []
+
+    def _mock_to_device(t: Any, dev: Any) -> Any:
+        moved_grad_devs.append(dev)
+        return t
+
+    monkeypatch.setattr(librosa._array_api, "to_device", _mock_to_device)
+    with pytest.raises(ParameterTypeError):
+        coerce_array(t_grad, target_namespaces=("torch",), target_device="cuda:0", allow_grad=False)
+    with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError):
+        coerce_array(t_grad, target_namespaces=("torch",), target_device="cuda:0", allow_grad=True)
+    with pytest.warns(ArrayAPIFallbackWarning):
+        moved_warn = coerce_array(t_grad, target_namespaces=("torch",), target_device="cuda:0", allow_grad=True)
+    with _assert_no_warnings(strict=True):
+        moved_silent = coerce_array(
+            t_grad,
+            target_namespaces=("torch",),
+            target_device="cuda:0",
+            allow_grad=True,
+            warn_on_device_transfer=False,
+        )
+    assert moved_warn is t_grad and moved_silent is t_grad
+    assert moved_grad_devs == [torch.device("cuda", 0), torch.device("cuda", 0)]
+    monkeypatch.undo()
+
+    # _fallback_to_numpy on Torch: scalar/dict/list inputs, reversed read-only output, wrap_output=False
+    with pytest.warns(ArrayAPIFallbackWarning):
+        out_dict_in = _fallback_to_numpy(lambda d: d["x"] + 2.0, d={"x": t_no_grad})
+    assert isinstance(out_dict_in, torch.Tensor) and np.allclose(out_dict_in.numpy(), raw + 2.0)
     with pytest.warns(ArrayAPIFallbackWarning):
         out_fb = _fallback_to_numpy(lambda a, offset=0.0: a + offset, t_no_grad, offset=np.float32(1.0))
     assert isinstance(out_fb, torch.Tensor) and np.allclose(out_fb.numpy(), raw + 1.0)
@@ -964,13 +992,10 @@ def test_torch_accelerator_host_bounce_and_guards(accel_device: str, rng: np.ran
     assert coerce_array(t_dev, target_namespaces=("torch",), target_device=accel_device) is t_dev
 
     # Explicit CPU NumPy -> GPU upload with warn_on_device_transfer=False succeeds silently under strict_array_api=True
-    with config_context(strict_array_api=True):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            uploaded = coerce_array(
-                raw, target_namespaces=("torch",), target_device=accel_device, warn_on_device_transfer=False
-            )
-        assert not caught
+    with _assert_no_warnings(strict=True):
+        uploaded = coerce_array(
+            raw, target_namespaces=("torch",), target_device=accel_device, warn_on_device_transfer=False
+        )
     assert isinstance(uploaded, torch.Tensor) and uploaded.device.type == accel_device
     assert np.allclose(uploaded.cpu().numpy(), raw)
 
@@ -984,9 +1009,23 @@ def test_torch_accelerator_host_bounce_and_guards(accel_device: str, rng: np.ran
     t_grad_dev = torch.tensor(raw, device=accel_device, requires_grad=True)
     with config_context(strict_array_api=False):
         with pytest.raises(ParameterTypeError):
-            coerce_array(t_grad_dev, target_namespaces=("torch",), target_device="cpu", allow_grad=True)
+            coerce_array(t_grad_dev, target_namespaces=("torch",), target_device="cpu", allow_grad=False)
         with pytest.raises(ParameterTypeError):
             coerce_array(t_grad_dev, target_namespaces=("numpy",), target_device="cpu", allow_grad=True)
+        with pytest.warns(ArrayAPIFallbackWarning):
+            t_grad_cpu = coerce_array(t_grad_dev, target_namespaces=("torch",), target_device="cpu", allow_grad=True)
+        assert t_grad_cpu.device.type == "cpu" and t_grad_cpu.requires_grad and t_grad_cpu.grad_fn is not None
+    with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError):
+        coerce_array(t_grad_dev, target_namespaces=("torch",), target_device="cpu", allow_grad=True)
+    with _assert_no_warnings(strict=True):
+        t_grad_cpu_ok = coerce_array(
+            t_grad_dev,
+            target_namespaces=("torch",),
+            target_device="cpu",
+            allow_grad=True,
+            warn_on_device_transfer=False,
+        )
+    assert t_grad_cpu_ok.device.type == "cpu" and t_grad_cpu_ok.requires_grad and t_grad_cpu_ok.grad_fn is not None
 
     with pytest.warns(ArrayAPIFallbackWarning):
         out_dev = _fallback_to_numpy(lambda a: a * 3.0, t_dev)
@@ -1066,16 +1105,13 @@ def test_jax_jit_tracer_guard_and_eager_fallback(rng: np.random.Generator):
     # NumPy <-> JAX buffers (strided, reversed, read-only, big-endian) and wildcard under strict_array_api=True
     read_only = raw.copy()
     read_only.flags.writeable = False
-    with config_context(strict_array_api=True):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            j_from_strided = coerce_array(raw[::2], target_namespaces=("jax",), target_device="cpu")
-            j_from_neg = coerce_array(raw[::-1], target_namespaces=("jax",), target_device="cpu")
-            j_from_ro = coerce_array(read_only, target_namespaces=("jax",), target_device="cpu")
-            j_from_be = coerce_array(raw.astype(">f4"), target_namespaces=("jax",), target_device="cpu")
-            np_from_jax = coerce_array(j_arr, target_namespaces=("numpy",), target_device="cpu")
-            j_wild = coerce_array(j_arr, target_namespaces=("array_api",), target_device="cpu")
-        assert not caught
+    with _assert_no_warnings(strict=True):
+        j_from_strided = coerce_array(raw[::2], target_namespaces=("jax",), target_device="cpu")
+        j_from_neg = coerce_array(raw[::-1], target_namespaces=("jax",), target_device="cpu")
+        j_from_ro = coerce_array(read_only, target_namespaces=("jax",), target_device="cpu")
+        j_from_be = coerce_array(raw.astype(">f4"), target_namespaces=("jax",), target_device="cpu")
+        np_from_jax = coerce_array(j_arr, target_namespaces=("numpy",), target_device="cpu")
+        j_wild = coerce_array(j_arr, target_namespaces=("array_api",), target_device="cpu")
     assert canonical_namespace(get_namespace(j_from_strided)[0]) == "jax"
     assert np.allclose(_to_numpy(j_from_strided), raw[::2])
     assert np.allclose(_to_numpy(j_from_neg), raw[::-1])
@@ -1090,11 +1126,8 @@ def test_jax_jit_tracer_guard_and_eager_fallback(rng: np.random.Generator):
     except ImportError:
         torch = None
     if torch is not None:
-        with config_context(strict_array_api=True):
-            with warnings.catch_warnings(record=True) as caught:
-                warnings.simplefilter("always")
-                t_from_jax = coerce_array(j_arr, target_namespaces=("torch",), target_device="cpu")
-            assert not caught
+        with _assert_no_warnings(strict=True):
+            t_from_jax = coerce_array(j_arr, target_namespaces=("torch",), target_device="cpu")
         assert isinstance(t_from_jax, torch.Tensor) and np.allclose(t_from_jax.numpy(), raw)
         orig_first = float(j_arr[0])
         t_from_jax[0] = orig_first + 100.0
@@ -1170,29 +1203,24 @@ def test_device_normalization_matching_and_resolution(monkeypatch: pytest.Monkey
     torch_xp, _ = get_namespace(torch.zeros(2))
     np_xp, _ = get_namespace(np.zeros(2))
 
-    assert _device_key("cpu") == ("cpu", None)
-    assert _device_key("cpu:0") == ("cpu", None)
-    assert _device_key("CPU_DEVICE") == ("cpu", None)
-    assert _device_key("cuda:1") == ("cuda", 1)
-    assert _device_key("mps") == ("mps", None)
-    assert _device_key("cuda:bad") == ("cuda:bad", None)
-    assert _device_key(None) == ("unknown", None)
-    assert _device_key(_MockTypeDevice("cpu")) == ("cpu", None)
-    assert _device_key(_MockTypeDevice("cuda", 0)) == ("cuda", 0)
-    assert _device_key(_MockTypeDevice("mps", None)) == ("mps", None)
-    assert _device_key(_MockJaxDevice("cpu", 0)) == ("cpu", None)
-    assert _device_key(_MockJaxDevice("gpu", 1, "NVIDIA A100")) == ("cuda", 1)
-    assert _device_key(_MockJaxDevice("tpu", 2)) == ("tpu", 2)
-
-    class Device:
-        def __init__(self, label: str) -> None:
-            self._label = label
-
-        def __repr__(self) -> str:
-            return f"Device({self._label!r})"
-
-    assert _device_key(Device("CPU_DEVICE")) == ("cpu", None)
-    assert _device_key(Device("device1")) == ("device('device1')", None)
+    for dev, expected in [
+        ("cpu", ("cpu", None)),
+        ("cpu:0", ("cpu", None)),
+        ("CPU_DEVICE", ("cpu", None)),
+        ("cuda:1", ("cuda", 1)),
+        ("mps", ("mps", None)),
+        ("cuda:bad", ("cuda:bad", None)),
+        (None, ("unknown", None)),
+        (_MockTypeDevice("cpu"), ("cpu", None)),
+        (_MockTypeDevice("cuda", 0), ("cuda", 0)),
+        (_MockTypeDevice("mps", None), ("mps", None)),
+        (_MockJaxDevice("cpu", 0), ("cpu", None)),
+        (_MockJaxDevice("gpu", 1, "NVIDIA A100"), ("cuda", 1)),
+        (_MockJaxDevice("tpu", 2), ("tpu", 2)),
+        (_FAKE_CPU, ("cpu", None)),
+        (_FAKE_DEV1, ("device('device1')", None)),
+    ]:
+        assert _device_key(dev) == expected
 
     assert _devices_match(_MockTypeDevice("cuda", 0), "cuda") is True
     assert _devices_match(_MockTypeDevice("cuda", 1), "cuda") is False
@@ -1216,32 +1244,27 @@ def test_device_normalization_matching_and_resolution(monkeypatch: pytest.Monkey
     with pytest.raises(ParameterValueError):
         _resolve_device_for_xp(np_xp, "cuda:0")
 
-    assert _resolve_device_for_xp(torch_xp, torch.device("cpu")) == torch.device("cpu")
-    assert _resolve_device_for_xp(torch_xp, None) == torch.device("cpu")
-    assert _resolve_device_for_xp(torch_xp, "cpu") == torch.device("cpu")
-    assert _resolve_device_for_xp(torch_xp, "cuda:0") == torch.device("cuda", 0)
-    assert _resolve_device_for_xp(torch_xp, _MockTypeDevice("mps", None)) == torch.device("mps")
-    assert _resolve_device_for_xp(torch_xp, _MockTypeDevice("cuda", 1)) == torch.device("cuda", 1)
+    for dev_in, expected_torch in [
+        (torch.device("cpu"), torch.device("cpu")),
+        (None, torch.device("cpu")),
+        ("cpu", torch.device("cpu")),
+        ("cuda:0", torch.device("cuda", 0)),
+        (_MockTypeDevice("mps", None), torch.device("mps")),
+        (_MockTypeDevice("cuda", 1), torch.device("cuda", 1)),
+    ]:
+        assert _resolve_device_for_xp(torch_xp, dev_in) == expected_torch
     with pytest.raises(ParameterValueError, match="Unsupported PyTorch device"):
         _resolve_device_for_xp(torch_xp, "bogus:0")
 
-    bare_mod = types.ModuleType("bare_array_api")
-    assert _resolve_device_for_xp(bare_mod, "cpu") == "cpu"
-
+    assert _resolve_device_for_xp(types.ModuleType("bare_array_api"), "cpu") == "cpu"
     gpu_default_xp = _make_fake_array_api_module(default_device=_FAKE_DEV1, devices=[_FAKE_DEV1, _FAKE_CPU])
     assert _resolve_device_for_xp(gpu_default_xp, "cpu") == _FAKE_CPU
-
     gpu_only_xp = _make_fake_array_api_module(default_device=_FAKE_DEV1, devices=[_FAKE_DEV1])
     with pytest.raises(ParameterValueError, match="does not expose a CPU device"):
         _resolve_device_for_xp(gpu_only_xp, "cpu")
 
     default_only_xp = types.ModuleType("default_only_xp")
-
-    class _DefaultOnlyInfo:
-        def default_device(self) -> _FakeDevice:
-            return _FAKE_CPU
-
-    default_only_xp.__array_namespace_info__ = _DefaultOnlyInfo  # type: ignore[attr-defined]
+    default_only_xp.__array_namespace_info__ = lambda: types.SimpleNamespace(default_device=lambda: _FAKE_CPU)  # type: ignore[attr-defined]
     assert _resolve_device_for_xp(default_only_xp, "cpu") == _FAKE_CPU
 
 
@@ -1252,16 +1275,16 @@ def test_target_routing_dlpack_and_contiguity_helpers(monkeypatch: pytest.Monkey
     raw = rng.standard_normal(6).astype(np.float32)
 
     # _select_target: device/dtype filtering and uninstalled backend skipping
-    assert _select_target(("numpy", "torch"), "cuda:0")[0] == "torch"
-    assert _select_target(("cupy", "torch"), "cpu")[0] == "torch"
-    assert _select_target(("cupy", "torch"), "mps")[0] == "torch"
-    assert _select_target(("cupy", "torch"), "cuda:0")[0] == "torch"  # skips uninstalled cupy
-    with pytest.raises(ParameterValueError):
-        _select_target(("array_api",), "cpu")
-    with pytest.raises(ParameterValueError):
-        _select_target(("cupy",), "cpu")
-    with pytest.raises(ParameterValueError):
-        _select_target(("numpy",), "cuda:0")
+    for targets, dev in [
+        (("numpy", "torch"), "cuda:0"),
+        (("cupy", "torch"), "cpu"),
+        (("cupy", "torch"), "mps"),
+        (("cupy", "torch"), "cuda:0"),  # skips uninstalled cupy
+    ]:
+        assert _select_target(targets, dev)[0] == "torch"  # type: ignore[arg-type]
+    for bad_targets, bad_dev in [(("array_api",), "cpu"), (("cupy",), "cpu"), (("numpy",), "cuda:0")]:
+        with pytest.raises(ParameterValueError):
+            _select_target(bad_targets, bad_dev)  # type: ignore[arg-type]
     with pytest.raises(ImportError):
         _select_target(("cupy",), "cuda:0")
     with pytest.raises(ParameterValueError):
@@ -1300,7 +1323,31 @@ def test_target_routing_dlpack_and_contiguity_helpers(monkeypatch: pytest.Monkey
     assert isinstance(out_preserved, torch.Tensor) and moved_devices == [torch.device("cuda", 1)]
     monkeypatch.undo()
 
-    # _bridge_dlpack edge cases: foreign neg-stride/non-writable, torch.from_dlpack fallback, missing __dlpack__
+    # Unordered sets prioritize already-loaded backends (e.g. torch over uninstalled cupy)
+    assert _normalize_target_namespaces({"cupy", "torch"}) == ("torch", "cupy")
+    assert _normalize_target_namespaces({"numpy", "cupy"}) == ("numpy", "cupy")
+
+    # _from_numpy passes device= directly to asarray (no default-device bounce), falling back to to_device on TypeError
+    direct_calls: list[Any] = []
+    direct_xp = _make_fake_array_api_module()
+    orig_asarray = direct_xp.asarray
+
+    def _recording_asarray(obj: Any, **kw: Any) -> Any:
+        direct_calls.append(kw.get("device"))
+        return orig_asarray(obj, **kw)
+
+    direct_xp.asarray = _recording_asarray  # type: ignore[attr-defined]
+    out_direct = _from_numpy(raw, "array_api", direct_xp, _FAKE_DEV1)
+    assert isinstance(out_direct, _FakeArray) and array_device(out_direct) == _FAKE_DEV1
+    assert direct_calls == [_FAKE_DEV1]
+
+    no_dev_kw_xp = _make_fake_array_api_module()
+    orig_nd_asarray = no_dev_kw_xp.asarray
+    no_dev_kw_xp.asarray = lambda obj: orig_nd_asarray(obj)  # type: ignore[attr-defined]
+    out_via_to_device = _from_numpy(raw, "array_api", no_dev_kw_xp, _FAKE_DEV1)
+    assert isinstance(out_via_to_device, _FakeArray) and array_device(out_via_to_device) == _FAKE_DEV1
+
+    # _bridge_dlpack edge cases: foreign neg-stride/non-writable, opaque retry, from_dlpack fallback, broken __dlpack__
     class _NegStridedForeign(_FakeArray):
         @property
         def strides(self) -> tuple[int, ...]:
@@ -1311,24 +1358,33 @@ def test_target_routing_dlpack_and_contiguity_helpers(monkeypatch: pytest.Monkey
     assert isinstance(bridged, torch.Tensor) and np.array_equal(bridged.numpy(), raw)
     monkeypatch.undo()
 
+    # Opaque foreign array whose initial __dlpack__ fails (e.g. hidden negative stride) succeeds on single copy retry
+    class _OpaqueNegStrided(_FakeArray):
+        def __dlpack__(self, **kwargs: Any) -> Any:
+            raise ValueError("negative strides unsupported")
+
+    bridged_retry = _bridge_dlpack(
+        _OpaqueNegStrided(raw, device=_FAKE_CPU, namespace=fake_xp), fake_xp, "torch", torch_xp
+    )
+    assert isinstance(bridged_retry, torch.Tensor) and np.array_equal(bridged_retry.numpy(), raw)
+
     monkeypatch.setattr(torch, "from_dlpack", lambda _x: (_ for _ in ()).throw(BufferError("dlpack disabled")))
     assert np.array_equal(_bridge_dlpack(raw, np, "torch", torch_xp).numpy(), raw)
     monkeypatch.undo()
+
+    broken_xp = _make_fake_array_api_module()
 
     class _BrokenDlpackForeign(_FakeArray):
         def __dlpack__(self, **kwargs: Any) -> Any:
             raise BufferError("broken")
 
+    broken_xp.asarray = lambda obj, **_kw: _BrokenDlpackForeign(obj._data, device=obj._device, namespace=broken_xp)  # type: ignore[attr-defined]
     with pytest.raises(BufferError):
-        _bridge_dlpack(_BrokenDlpackForeign(raw, device=_FAKE_CPU, namespace=fake_xp), fake_xp, "torch", torch_xp)
+        _bridge_dlpack(_BrokenDlpackForeign(raw, device=_FAKE_CPU, namespace=broken_xp), broken_xp, "torch", torch_xp)
 
-    class _Opaque:
-        pass
-
-    with pytest.raises(BufferError):
-        _bridge_dlpack(_Opaque(), fake_xp, "torch", torch_xp)
-    with pytest.raises(BufferError):
-        _bridge_dlpack(_Opaque(), fake_xp, "numpy", np)
+    for target_ns, target_xp in (("torch", torch_xp), ("numpy", np)):
+        with pytest.raises(BufferError):
+            _bridge_dlpack(object(), fake_xp, target_ns, target_xp)  # type: ignore[arg-type]
     with pytest.raises(BufferError):
         _bridge_dlpack(raw, np, "array_api", fake_xp)
 
@@ -1348,18 +1404,13 @@ def test_target_routing_dlpack_and_contiguity_helpers(monkeypatch: pytest.Monkey
     with pytest.raises(ParameterValueError):
         _resolve_dtype(bool_mod, "float128_nonexistent")
 
-    class _FlagsObj:
-        class _Flags:
-            c_contiguous = True
-
-        flags = _Flags()
-        strides = (-4,)
-
     class _NonContigFake(_FakeArray):
         def is_contiguous(self) -> bool:
             return False
 
-    assert _is_contiguous(_FlagsObj()) is False
+    assert (
+        _is_contiguous(types.SimpleNamespace(flags=types.SimpleNamespace(c_contiguous=True), strides=(-4,))) is False
+    )
     non_contig_fake = _NonContigFake(raw, device=_FAKE_CPU, namespace=fake_xp)
     assert _is_contiguous(non_contig_fake) is False
     coerced_nc = coerce_array(

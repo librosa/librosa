@@ -47,6 +47,11 @@ __all__ = [
 ]
 
 _VALID_CANONICAL_NAMESPACES: frozenset[str] = frozenset({"numpy", "torch", "jax", "cupy", "array_api"})
+_BACKEND_MODULES: dict[str, str] = {
+    "torch": "array_api_compat.torch",
+    "cupy": "array_api_compat.cupy",
+    "jax": "jax.numpy",
+}
 _NUMPY_SENTINEL: np.ndarray[tuple[int], np.dtype[np.float64]] = np.empty(0, dtype=np.float64)
 
 
@@ -499,14 +504,9 @@ def _resolve_dtype(xp: ModuleType, dtype: Any) -> Any:
         if jax_cfg is not None and not getattr(jax_cfg, "jax_enable_x64", True):
             raise ParameterValueError(f"Target dtype {dtype!r} requires JAX x64 mode (jax_enable_x64=True).")
 
-    resolved = getattr(xp, name, None)
+    resolved = getattr(xp, name, None) or (getattr(xp, "bool_", None) if name == "bool" else None)
     if resolved is not None:
         return resolved
-    if name == "bool":
-        for alias in ("bool", "bool_"):
-            resolved = getattr(xp, alias, None)
-            if resolved is not None:
-                return resolved
 
     raise ParameterValueError(
         f"Target dtype {dtype!r} (canonical {name!r}) is not supported by namespace {canonical_namespace(xp)!r}."
@@ -525,21 +525,21 @@ def _normalize_target_namespaces(
     target_namespaces: Sequence[CanonicalNamespace] | AbstractSet[CanonicalNamespace] | CanonicalNamespace,
 ) -> tuple[CanonicalNamespace, ...]:
     """Validate and normalize ``target_namespaces`` to a non-empty tuple."""
-    if isinstance(target_namespaces, str):
-        items: tuple[Any, ...] = (target_namespaces,)
-    elif isinstance(target_namespaces, AbstractSet):
-        items = tuple(sorted(target_namespaces))
-    else:
-        items = tuple(target_namespaces)
+    is_set = isinstance(target_namespaces, AbstractSet)
+    raw_items: tuple[Any, ...] = (
+        (target_namespaces,) if isinstance(target_namespaces, str) else tuple(target_namespaces)
+    )
 
-    if not items:
+    if not raw_items:
         raise ParameterValueError("target_namespaces must contain at least one namespace.")
-    for item in items:
+    for item in raw_items:
         if not isinstance(item, str) or item not in _VALID_CANONICAL_NAMESPACES:
             raise ParameterValueError(
                 f"Invalid target namespace {item!r}; expected one of {sorted(_VALID_CANONICAL_NAMESPACES)}."
             )
-    return cast("tuple[CanonicalNamespace, ...]", items)
+    if is_set:
+        raw_items = tuple(sorted(raw_items, key=lambda ns: (ns != "numpy" and ns not in sys.modules, ns)))
+    return cast("tuple[CanonicalNamespace, ...]", raw_items)
 
 
 def _normalize_target_dtypes(
@@ -608,12 +608,9 @@ def _get_namespace_module(target_ns: CanonicalNamespace) -> ModuleType:
     """Lazily import and return the compatibility namespace module for ``target_ns``."""
     if target_ns == "numpy":
         return _np_compat
-    if target_ns == "torch":
-        return importlib.import_module("array_api_compat.torch")
-    if target_ns == "cupy":
-        return importlib.import_module("array_api_compat.cupy")
-    if target_ns == "jax":
-        return importlib.import_module("jax.numpy")
+    mod_name = _BACKEND_MODULES.get(target_ns)
+    if mod_name is not None:
+        return importlib.import_module(mod_name)
     raise ParameterValueError(
         "Cannot materialize a concrete array for generic target namespace 'array_api' "
         "from a different source namespace."
@@ -709,12 +706,18 @@ def _try_precast_in_source(
     return src_xp.astype(x, src_dt, copy=False)
 
 
-def _ensure_torch_safe_numpy(arr: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
-    """Return a writable, positively-strided, native-byte-order NumPy buffer for PyTorch."""
+def _ensure_safe_numpy(
+    arr: np.ndarray[Any, Any],
+    *,
+    require_writeable: bool = False,
+    require_contiguous: bool = False,
+) -> np.ndarray[Any, Any]:
+    """Return a native-byte-order, positively-strided NumPy buffer satisfying backend constraints."""
     non_native = not arr.dtype.isnative
-    if (not arr.flags.writeable) or non_native or any(stride < 0 for stride in arr.strides):
+    bad_layout = (not _is_contiguous(arr)) if require_contiguous else any(stride < 0 for stride in arr.strides)
+    if (require_writeable and not arr.flags.writeable) or non_native or bad_layout:
         native_dtype = arr.dtype.newbyteorder("=") if non_native else arr.dtype
-        return np.array(arr, dtype=native_dtype, copy=True)
+        return np.array(arr, dtype=native_dtype, order="C", copy=True)
     return arr
 
 
@@ -728,32 +731,44 @@ def _bridge_dlpack(
 
     Zero-copy when the source buffer is compatible and writable; performs a
     same-device copy when required by the target (e.g., immutable sources such
-    as JAX bridged to PyTorch, or strided/non-native buffers bridged to JAX).
+    as JAX bridged to PyTorch, strided/non-native buffers bridged to JAX, or
+    opaque backends such as ``array_api_strict`` with negative strides).
     """
+
+    def _load_with_contig_retry(loader: Callable[[Any], Any], obj: Any, *, already_copied: bool = False) -> Any:
+        try:
+            return loader(obj)
+        except (BufferError, TypeError, ValueError, RuntimeError):
+            if already_copied or isinstance(obj, np.ndarray) or not hasattr(obj, "__array_namespace__"):
+                raise
+            return loader(src_xp.asarray(obj, copy=True))
+
     if target_ns == "torch":
         needs_clone = False
+        already_copied = False
         if isinstance(x, np.ndarray):
-            x_ready: Any = _ensure_torch_safe_numpy(x)
+            x_ready: Any = _ensure_safe_numpy(x, require_writeable=True)
         else:
             strides = getattr(x, "strides", None)
-            x_ready = (
-                src_xp.asarray(x, copy=True) if (isinstance(strides, tuple) and any(s < 0 for s in strides)) else x
-            )
+            if isinstance(strides, tuple) and any(s < 0 for s in strides):
+                x_ready = src_xp.asarray(x, copy=True)
+                already_copied = True
+            else:
+                x_ready = x
             needs_clone = not array_api_compat.is_writeable_array(x_ready)
 
-        torch_mod = importlib.import_module("torch")
-        if hasattr(x_ready, "__dlpack__"):
-            try:
-                out = torch_mod.from_dlpack(x_ready)
-            except (BufferError, TypeError, ValueError, RuntimeError):
-                if isinstance(x_ready, np.ndarray):
-                    out = torch_mod.from_numpy(x_ready)
-                else:
-                    raise
-        else:
+        if not hasattr(x_ready, "__dlpack__"):
             raise BufferError(
                 f"Cannot bridge {type(x_ready).__name__} to PyTorch via DLPack: object does not implement __dlpack__."
             )
+        torch_mod = importlib.import_module("torch")
+        try:
+            out = _load_with_contig_retry(torch_mod.from_dlpack, x_ready, already_copied=already_copied)
+        except (BufferError, TypeError, ValueError, RuntimeError):
+            if isinstance(x_ready, np.ndarray):
+                out = torch_mod.from_numpy(x_ready)
+            else:
+                raise
         return out.clone() if needs_clone else out
 
     if array_api_compat.is_torch_array(x):
@@ -764,22 +779,21 @@ def _bridge_dlpack(
             raise BufferError(
                 f"Cannot bridge {type(x).__name__} to NumPy via DLPack: object does not implement __dlpack__."
             )
-        return np.from_dlpack(x)
+        return _load_with_contig_retry(np.from_dlpack, x)
 
     if target_ns == "jax":
+        already_copied = False
         if isinstance(x, np.ndarray):
-            if (not _is_contiguous(x)) or (not x.dtype.isnative):
-                native_dt = x.dtype.newbyteorder("=") if not x.dtype.isnative else x.dtype
-                x = np.array(x, dtype=native_dt, order="C", copy=True)
+            x = _ensure_safe_numpy(x, require_contiguous=True)
         elif not _is_contiguous(x):
             x = x.contiguous() if array_api_compat.is_torch_array(x) else src_xp.asarray(x, copy=True)
+            already_copied = True
         from_dlpack = getattr(target_xp, "from_dlpack", None)
-        if callable(from_dlpack):
-            return from_dlpack(x)
-        return importlib.import_module("jax.dlpack").from_dlpack(x)
+        loader = from_dlpack if callable(from_dlpack) else importlib.import_module("jax.dlpack").from_dlpack
+        return _load_with_contig_retry(loader, x, already_copied=already_copied)
 
     if target_ns == "cupy":
-        return importlib.import_module("cupy").from_dlpack(x)
+        return _load_with_contig_retry(importlib.import_module("cupy").from_dlpack, x)
 
     raise BufferError(f"DLPack bridging to target namespace {target_ns!r} is not supported.")
 
@@ -798,13 +812,23 @@ def _from_numpy(
             )
         return arr
 
-    if target_ns == "torch":
-        out: Any = importlib.import_module("torch").from_numpy(_ensure_torch_safe_numpy(arr))
-    else:
-        out = target_xp.asarray(arr)
+    resolved_dev = None if target_device is None else _resolve_device_for_xp(target_xp, target_device)
 
-    if target_device is not None and not _devices_match(array_device(out), target_device, ns=target_ns):
-        out = to_device(out, _resolve_device_for_xp(target_xp, target_device))
+    if target_ns == "torch":
+        out: Any = importlib.import_module("torch").from_numpy(_ensure_safe_numpy(arr, require_writeable=True))
+        if resolved_dev is not None and not _devices_match(array_device(out), resolved_dev, ns="torch"):
+            out = to_device(out, resolved_dev)
+        return out
+
+    if resolved_dev is not None:
+        try:
+            return target_xp.asarray(arr, device=resolved_dev)
+        except TypeError:
+            pass
+
+    out = target_xp.asarray(arr)
+    if resolved_dev is not None and not _devices_match(array_device(out), resolved_dev, ns=target_ns):
+        out = to_device(out, resolved_dev)
     return out
 
 
@@ -836,23 +860,16 @@ def _warn_or_raise_fallback(message: str, *, stacklevel: int) -> None:
     warnings.warn(message, ArrayAPIFallbackWarning, stacklevel=stacklevel)
 
 
-def _wrap_result(
-    result: Any,
-    target_ns: CanonicalNamespace,
-    target_xp: ModuleType,
-    target_device: Any,
-) -> Any:
-    """Recursively wrap NumPy ``ndarray`` outputs back onto ``(target_xp, target_device)``."""
-    if isinstance(result, np.ndarray):
-        return _from_numpy(result, target_ns, target_xp, target_device)
-    if isinstance(result, tuple):
-        wrapped = tuple(_wrap_result(item, target_ns, target_xp, target_device) for item in result)
-        return type(result)(*wrapped) if hasattr(result, "_fields") else wrapped
-    if isinstance(result, list):
-        return [_wrap_result(item, target_ns, target_xp, target_device) for item in result]
-    if isinstance(result, dict):
-        return {key: _wrap_result(val, target_ns, target_xp, target_device) for key, val in result.items()}
-    return result
+def _map_containers(obj: Any, fn: Callable[[Any], Any], *, include_dicts: bool = False) -> Any:
+    """Recursively apply ``fn`` to leaves inside tuples, namedtuples, lists, and optionally dicts."""
+    if isinstance(obj, tuple):
+        mapped = tuple(_map_containers(item, fn, include_dicts=include_dicts) for item in obj)
+        return type(obj)(*mapped) if hasattr(obj, "_fields") else mapped
+    if isinstance(obj, list):
+        return [_map_containers(item, fn, include_dicts=include_dicts) for item in obj]
+    if include_dicts and isinstance(obj, dict):
+        return {key: _map_containers(val, fn, include_dicts=include_dicts) for key, val in obj.items()}
+    return fn(obj)
 
 
 # ---------------------------------------------------------------------------
@@ -892,8 +909,10 @@ def coerce_array(
         non-negative strides.
     allow_grad : bool, default=False
         If ``False``, PyTorch tensors with ``requires_grad=True`` are rejected
-        unconditionally. Even when ``allow_grad=True``, any cross-framework or
-        host transfer raises :class:`~librosa.ParameterTypeError`.
+        unconditionally. When ``True``, same-namespace PyTorch operations
+        (including differentiable ``to_device`` moves, dtype casts, and
+        ``.contiguous()``) preserve autograd, while any cross-framework
+        transfer raises :class:`~librosa.ParameterTypeError`.
     warn_on_device_transfer : bool, default=True
         If ``True``, cross-device moves and host/device transfers emit
         :class:`~librosa.ArrayAPIFallbackWarning` (or raise under
@@ -917,11 +936,14 @@ def coerce_array(
         host/device bounce is required while ``strict_array_api=True``.
     ParameterTypeError
         If ``x`` is not a supported array type, or if ``torch_requires_grad(x)``
-        is ``True`` and either ``allow_grad=False`` or a cross-framework/host
+        is ``True`` and either ``allow_grad=False`` or a cross-framework
         transfer is required.
     ParameterValueError
         If ``target_namespaces``, ``target_device``, or ``target_dtypes`` is
         invalid or mutually incompatible.
+    ImportError
+        If all compatible destination backends in ``target_namespaces`` are not
+        installed.
     """
     target_ns_tuple = _normalize_target_namespaces(target_namespaces)
     target_dtypes_tuple = _normalize_target_dtypes(target_dtypes)
@@ -966,17 +988,14 @@ def coerce_array(
 
     # 1. Unconditional safety guards (enforced even when strict_array_api=False).
     if is_tracer or (src_ns == "torch" and torch_requires_grad(x)):
-        if not allow_grad:
-            grad_detail = "allow_grad=False"
-        elif not ns_ok:
-            grad_detail = f"cross-framework target_namespaces={target_ns_tuple!r}"
-        else:
-            grad_detail = f"cross-device {src_dev!r} -> {effective_device!r}"
+        grad_detail = (
+            "allow_grad=False" if not allow_grad else f"cross-framework target_namespaces={target_ns_tuple!r}"
+        )
         _check_safety_guards(
             x,
             src_ns=src_ns,
             allow_jax_tracer=ns_ok and (target_device is None or dev_ok),
-            allow_torch_grad=allow_grad and ns_ok and dev_ok,
+            allow_torch_grad=allow_grad and ns_ok,
             action=f"coerce array to namespace(s) {target_ns_tuple!r} on device {effective_device!r}",
             grad_detail=grad_detail,
         )
@@ -1018,11 +1037,14 @@ def coerce_array(
 
     # 4b. Host<->device bounce (or non-DLPack fallback): warn or raise in strict mode.
     if target_dev_ok or warn_on_device_transfer:
-        reason = (
-            "DLPack zero-copy bridge is unavailable; falling back to host conversion"
-            if target_dev_ok
-            else "requires a host transfer"
-        )
+        if target_dev_ok:
+            reason = (
+                "DLPack bridge is unavailable; falling back to NumPy copy"
+                if _is_cpu_device(src_dev)
+                else "DLPack bridge is unavailable; falling back to host conversion"
+            )
+        else:
+            reason = "requires a host transfer"
         _warn_or_raise_fallback(
             f"Coercing array from namespace {src_ns!r} (device={src_dev!r}) to "
             f"{target_ns!r} (device={effective_device!r}) {reason}.",
@@ -1071,8 +1093,9 @@ def _fallback_to_numpy(
         Stack level forwarded to :func:`warnings.warn`.
     **kwargs : Any
         Additional keyword arguments forwarded to ``func``. Any Array API objects
-        in ``kwargs`` (including inside nested lists or tuples) are checked by
-        the same namespace/tracer/grad guards and converted to NumPy on fallback.
+        in ``kwargs`` (including inside nested lists, tuples, or dicts) are
+        checked by the same namespace/tracer/grad guards and converted to NumPy
+        on fallback.
 
     Returns
     -------
@@ -1094,28 +1117,20 @@ def _fallback_to_numpy(
     def _is_array_obj(val: Any) -> bool:
         return not isinstance(val, np.generic) and array_api_compat.is_array_api_obj(val)
 
-    def _collect_arrays(obj: Any, out: list[Any]) -> None:
+    all_inputs: list[Any] = []
+
+    def _collect_arrays(obj: Any) -> None:
         if _is_array_obj(obj):
-            out.append(obj)
+            all_inputs.append(obj)
         elif isinstance(obj, (list, tuple)):
             for item in obj:
-                _collect_arrays(item, out)
+                _collect_arrays(item)
+        elif isinstance(obj, dict):
+            for item in obj.values():
+                _collect_arrays(item)
 
-    def _convert_tree(obj: Any) -> Any:
-        if _is_array_obj(obj):
-            return _to_numpy(obj)
-        if isinstance(obj, tuple):
-            converted = tuple(_convert_tree(item) for item in obj)
-            return type(obj)(*converted) if hasattr(obj, "_fields") else converted
-        if isinstance(obj, list):
-            return [_convert_tree(item) for item in obj]
-        return obj
-
-    all_inputs: list[Any] = []
-    for arr in arrays:
-        _collect_arrays(arr, all_inputs)
-    for val in kwargs.values():
-        _collect_arrays(val, all_inputs)
+    _collect_arrays(arrays)
+    _collect_arrays(kwargs)
 
     xp, is_numpy = get_namespace(*all_inputs)
     if is_numpy:
@@ -1150,10 +1165,17 @@ def _fallback_to_numpy(
     )
 
     # 3. Convert array inputs to host NumPy and invoke func.
-    np_arrays = tuple(_convert_tree(arr) for arr in arrays)
-    np_kwargs = {key: _convert_tree(val) for key, val in kwargs.items()}
+    def _to_np_leaf(val: Any) -> Any:
+        return _to_numpy(val) if _is_array_obj(val) else val
+
+    np_arrays = _map_containers(arrays, _to_np_leaf, include_dicts=True)
+    np_kwargs = _map_containers(kwargs, _to_np_leaf, include_dicts=True)
     result = func(*np_arrays, **np_kwargs)
 
     if not wrap_output:
         return result
-    return _wrap_result(result, src_ns, xp, src_dev)
+    return _map_containers(
+        result,
+        lambda v: _from_numpy(v, src_ns, xp, src_dev) if isinstance(v, np.ndarray) else v,
+        include_dicts=True,
+    )
