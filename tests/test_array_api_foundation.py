@@ -805,6 +805,27 @@ def test_torch_namespace_dlpack_and_dtypes(monkeypatch: pytest.MonkeyPatch, rng:
     assert isinstance(t_to_bf16, torch.Tensor) and t_to_bf16.dtype == torch.bfloat16
     assert isinstance(np_same_filtered, np.ndarray) and np_same_filtered.dtype == np.float32
 
+    # Step 3 casts before moving across devices (prevents MPS float64 crashes & cuts PCIe bandwidth)
+    seen_dtypes_in_move: list[Any] = []
+
+    def _mock_mps_to_device(t: Any, dev: Any) -> Any:
+        seen_dtypes_in_move.append((t.dtype, dev))
+        if t.dtype == torch.float64 and dev.type == "mps":
+            raise TypeError("MPS does not support float64")
+        return t
+
+    monkeypatch.setattr(librosa._array_api, "to_device", _mock_mps_to_device)
+    with _assert_no_warnings(strict=True):
+        moved_f32 = coerce_array(
+            torch.tensor([1.0, 2.0], dtype=torch.float64),
+            target_namespaces=("torch",),
+            target_device="mps",
+            target_dtypes=(np.float32,),
+            warn_on_device_transfer=False,
+        )
+    assert moved_f32.dtype == torch.float32 and seen_dtypes_in_move == [(torch.float32, torch.device("mps"))]
+    monkeypatch.undo()
+
     # bfloat16 -> NumPy when DLPack fails still succeeds via pre-cast before _to_numpy
     monkeypatch.setattr(np, "from_dlpack", lambda _x: (_ for _ in ()).throw(BufferError("simulated")))
     with pytest.warns(ArrayAPIFallbackWarning):
@@ -1372,6 +1393,13 @@ def test_target_routing_dlpack_and_contiguity_helpers(monkeypatch: pytest.Monkey
     )
     assert isinstance(bridged_retry, torch.Tensor) and np.array_equal(bridged_retry.numpy(), raw)
     assert np.array_equal(_to_numpy(_OpaqueNegStrided(raw, device=_FAKE_CPU, namespace=fake_xp)), raw)
+
+    # Non-CPU opaque array whose CPU copy still fails initial DLPack (e.g. negative strides) retries asarray(copy=True)
+    class _NonCpuNegStrided(_FakeArray):
+        def to_device(self, device: _FakeDevice, *, stream: int | Any | None = None) -> _FakeArray:  # noqa: ARG002
+            return _OpaqueNegStrided(self._data, device=device, namespace=self._namespace)
+
+    assert np.array_equal(_to_numpy(_NonCpuNegStrided(raw, device=_FAKE_DEV1, namespace=fake_xp)), raw)
 
     monkeypatch.setattr(torch, "from_dlpack", lambda _x: (_ for _ in ()).throw(BufferError("dlpack disabled")))
     assert np.array_equal(_bridge_dlpack(raw, np, "torch", torch_xp).numpy(), raw)

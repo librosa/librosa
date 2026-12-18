@@ -10,6 +10,7 @@ dispatch and never eagerly imports optional backends (``torch``, ``jax``,
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import sys
 import warnings
@@ -220,9 +221,11 @@ def _to_numpy(x: Any) -> np.ndarray[Any, Any]:
                     xp = array_api_compat.array_namespace(x)
                     if not _is_cpu_device(array_device(x)):
                         x_cpu = to_device(x, _resolve_device_for_xp(xp, "cpu"))
-                    else:
-                        x_cpu = xp.asarray(x, copy=True)
-                    return np.from_dlpack(x_cpu)
+                        try:
+                            return np.from_dlpack(x_cpu)
+                        except (BufferError, TypeError, ValueError, RuntimeError):
+                            return np.from_dlpack(xp.asarray(x_cpu, copy=True))
+                    return np.from_dlpack(xp.asarray(x, copy=True))
                 except (BufferError, TypeError, ValueError, RuntimeError):
                     if not hasattr(x, "__array__"):
                         raise
@@ -860,15 +863,15 @@ def _warn_or_raise_fallback(message: str, *, stacklevel: int) -> None:
     warnings.warn(message, ArrayAPIFallbackWarning, stacklevel=stacklevel)
 
 
-def _map_containers(obj: Any, fn: Callable[[Any], Any], *, include_dicts: bool = False) -> Any:
-    """Recursively apply ``fn`` to leaves inside tuples, namedtuples, lists, and optionally dicts."""
+def _map_containers(obj: Any, fn: Callable[[Any], Any]) -> Any:
+    """Recursively apply ``fn`` to leaves inside tuples, namedtuples, lists, and dicts."""
     if isinstance(obj, tuple):
-        mapped = tuple(_map_containers(item, fn, include_dicts=include_dicts) for item in obj)
+        mapped = tuple(_map_containers(item, fn) for item in obj)
         return type(obj)(*mapped) if hasattr(obj, "_fields") else mapped
     if isinstance(obj, list):
-        return [_map_containers(item, fn, include_dicts=include_dicts) for item in obj]
-    if include_dicts and isinstance(obj, dict):
-        return {key: _map_containers(val, fn, include_dicts=include_dicts) for key, val in obj.items()}
+        return [_map_containers(item, fn) for item in obj]
+    if isinstance(obj, dict):
+        return {key: _map_containers(val, fn) for key, val in obj.items()}
     return fn(obj)
 
 
@@ -900,7 +903,10 @@ def coerce_array(
         that accepts any Array API compatible source namespace in place.
     target_device : Any
         Required destination device (e.g. ``"cpu"``, ``"cuda:0"``, a backend
-        device object, or ``None`` to preserve the source device).
+        device object, or ``None`` to preserve the source device). Pass
+        ``target_device=None`` when accepting traced JAX inputs (e.g. inside
+        ``jax.jit``/``jax.vmap``/``jax.grad``) whose concrete device is not
+        fixed at trace time.
     target_dtypes : Any, optional
         Optional allowed dtype or collection of dtypes. If ``x.dtype`` is not
         in ``target_dtypes``, the array is cast to the first entry.
@@ -1014,6 +1020,9 @@ def coerce_array(
                     f"Moving array in namespace {src_ns!r} across devices ({src_dev!r} -> {effective_device!r}).",
                     stacklevel=stacklevel + 1,
                 )
+            if same_ns_dtypes is not None and not _dtype_matches(out, same_ns_dtypes):
+                with contextlib.suppress(TypeError, RuntimeError):
+                    out = src_xp.astype(out, _resolve_dtype(src_xp, same_ns_dtypes[0]), copy=False)
             out = to_device(out, resolved_dev)
         return _finalize_dtype_and_contiguity(out, src_xp, same_ns_dtypes, requires_contiguous)
 
@@ -1168,14 +1177,10 @@ def _fallback_to_numpy(
     def _to_np_leaf(val: Any) -> Any:
         return _to_numpy(val) if _is_array_obj(val) else val
 
-    np_arrays = _map_containers(arrays, _to_np_leaf, include_dicts=True)
-    np_kwargs = _map_containers(kwargs, _to_np_leaf, include_dicts=True)
+    np_arrays = _map_containers(arrays, _to_np_leaf)
+    np_kwargs = _map_containers(kwargs, _to_np_leaf)
     result = func(*np_arrays, **np_kwargs)
 
     if not wrap_output:
         return result
-    return _map_containers(
-        result,
-        lambda v: _from_numpy(v, src_ns, xp, src_dev) if isinstance(v, np.ndarray) else v,
-        include_dicts=True,
-    )
+    return _map_containers(result, lambda v: _from_numpy(v, src_ns, xp, src_dev) if isinstance(v, np.ndarray) else v)
