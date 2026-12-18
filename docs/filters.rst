@@ -21,6 +21,8 @@ Filters and windows
 
     window_bandwidth
     get_window
+    asym_hann
+    gamma
 
     wavelet_lengths
     pitch_to_chroma

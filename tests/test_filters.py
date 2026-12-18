@@ -378,7 +378,10 @@ def test_wavelet_lengths_noalpha():
 
 @pytest.mark.parametrize("gamma", [0, 20.0, 200.0, None])
 @pytest.mark.parametrize("filter_scale", [0.5, 1.0, 2.0])
-@pytest.mark.parametrize("window", ["boxcar", "hann", "flattop", ("gaussian", 100)])
+@pytest.mark.parametrize(
+    "window",
+    ["boxcar", "hann", "flattop", ("gaussian", 100), ("asym_hann", 0.25), ("gamma", 4.0, 15.0)],
+)
 def test_wavelet_lengths_f_cutoff_identity(gamma, filter_scale, window):
     sr = 22050
     freqs = librosa.cqt_frequencies(n_bins=84, fmin=librosa.note_to_hz("C1"), bins_per_octave=12)
@@ -1207,6 +1210,22 @@ def test_filters_return_types():
     assert_type(win_str, npt.NDArray[np.float64])
     assert win_str.dtype == np.float64
 
+    win_asym = librosa.filters.get_window(("asym_hann", 0.25), 16)
+    assert_type(win_asym, npt.NDArray[np.float64])
+    assert win_asym.dtype == np.float64
+
+    win_gamma = librosa.filters.get_window(("gamma", 4.0, 15.0, True), 16)
+    assert_type(win_gamma, npt.NDArray[np.float64])
+    assert win_gamma.dtype == np.float64
+
+    win_asym_direct = librosa.filters.asym_hann(16, 0.25, power=0.5, fftbins=False)
+    assert_type(win_asym_direct, npt.NDArray[np.float64])
+    assert win_asym_direct.dtype == np.float64
+
+    win_gamma_direct = librosa.filters.gamma(16, 4.0, 15.0, reverse=True, fftbins=False)
+    assert_type(win_gamma_direct, npt.NDArray[np.float64])
+    assert win_gamma_direct.dtype == np.float64
+
     arr32 = np.ones(16, dtype=np.float32)
     win_arr = librosa.filters.get_window(arr32, 16)
     assert_type(win_arr, npt.NDArray[np.float32])
@@ -1263,3 +1282,271 @@ def test_filters_return_types():
     bad_wav: npt.NDArray[np.complex128] = w64  # type: ignore[assignment]
     assert bad_mel.dtype == np.float32
     assert bad_wav.dtype == np.complex64
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        ("asym_hann", 0.0),
+        ("asym_hann", 0.25),
+        ("asym_hann", 0.5),
+        ("asym_hann", 0.75),
+        ("asym_hann", 1.0),
+        ("asym_hann", 0.3, 0.5),
+        ("asym_hann", 0.7, 2.0),
+        ("gamma", 1.0, 8.0),
+        ("gamma", 1.0, 8.0, True),
+        ("gamma", 4.0, 15.0),
+        ("gamma", 4.0, 15.0, True),
+        ("gamma", 50.0, 100.0),
+    ],
+)
+@pytest.mark.parametrize("nx", [1, 2, 3, 16, 17, 64, 65])
+@pytest.mark.parametrize("fftbins", [True, False])
+def test_get_window_asymmetric_shape_and_peak(window, nx, fftbins):
+    w = librosa.filters.get_window(window, nx, fftbins=fftbins)
+    assert w.shape == (nx,)
+    assert w.dtype == np.float64
+    assert np.all(np.isfinite(w))
+    assert np.all(w >= 0.0)
+    assert np.all(w <= 1.0 + 1e-12)
+
+    if nx == 1:
+        assert np.array_equal(w, np.ones(1, dtype=np.float64))
+    elif fftbins and nx % 2 == 0:
+        assert np.isclose(w[nx // 2], 1.0)
+        assert int(np.argmax(w)) == nx // 2
+    elif not fftbins and nx % 2 == 1:
+        center = (nx - 1) // 2
+        assert np.isclose(w[center], 1.0)
+        assert int(np.argmax(w)) == center
+
+
+@pytest.mark.parametrize("nx", [2, 3, 16, 17, 64, 65])
+@pytest.mark.parametrize("fftbins", [True, False])
+def test_asym_hann_limiting_cases(nx, fftbins):
+    ref_hann = scipy.signal.windows.hann(nx, sym=not fftbins)
+    w_hann = librosa.filters.get_window(("asym_hann", 0.5), nx, fftbins=fftbins)
+    assert np.allclose(w_hann, ref_hann, atol=1e-14, rtol=1e-14)
+
+    w_sqrt = librosa.filters.get_window(("asym_hann", 0.5, 0.5), nx, fftbins=fftbins)
+    assert np.allclose(w_sqrt, np.sqrt(ref_hann), atol=1e-14, rtol=1e-14)
+
+
+@pytest.mark.parametrize("skew", [0.0, 0.2, 0.35, 0.5])
+@pytest.mark.parametrize("power", [0.5, 1.0, 2.0])
+@pytest.mark.parametrize("nx", [2, 3, 16, 17, 64])
+@pytest.mark.parametrize("fftbins", [True, False])
+def test_asym_hann_mirror_identity(skew, power, nx, fftbins):
+    w_l = librosa.filters.get_window(("asym_hann", skew, power), nx, fftbins=fftbins)
+    w_r = librosa.filters.get_window(("asym_hann", 1.0 - skew, power), nx, fftbins=fftbins)
+    if fftbins:
+        assert w_l[0] == 0.0
+        assert w_r[0] == 0.0
+        assert np.allclose(w_l[1:][::-1], w_r[1:], atol=1e-14, rtol=1e-14)
+    else:
+        assert np.allclose(w_l[::-1], w_r, atol=1e-14, rtol=1e-14)
+
+
+@pytest.mark.parametrize("order,decay", [(1.0, 8.0), (4.0, 15.0), (10.0, 25.0)])
+@pytest.mark.parametrize("nx", [2, 3, 16, 17, 64])
+@pytest.mark.parametrize("fftbins", [True, False])
+def test_gamma_window_properties_and_mirror(order, decay, nx, fftbins):
+    w_fwd = librosa.filters.get_window(("gamma", order, decay, False), nx, fftbins=fftbins)
+    w_rev = librosa.filters.get_window(("gamma", order, decay, True), nx, fftbins=fftbins)
+
+    m = nx + 1 if fftbins else nx
+    c = (m - 1) / 2.0
+    n = np.arange(nx, dtype=np.float64)
+    tau = c / decay
+
+    if order == 1.0:
+        expected = np.where(n >= c, np.exp(-(n - c) / tau), 0.0)
+        assert np.allclose(w_fwd, expected, atol=1e-14, rtol=1e-14)
+    else:
+        u0 = (order - 1.0) * tau
+        u = (n - c) + u0
+        assert np.all(w_fwd[u <= 0.0] == 0.0)
+        assert np.all(w_fwd[u > 0.0] > 0.0)
+
+    # Smooth monotonic decay on the right tail after the center
+    tail = w_fwd[n >= c]
+    if len(tail) > 1:
+        assert np.all(np.diff(tail) < 0.0)
+
+    if fftbins:
+        assert w_fwd[0] == 0.0
+        assert np.allclose(w_fwd[1:][::-1], w_rev[1:], atol=1e-14, rtol=1e-14)
+    else:
+        assert np.allclose(w_fwd[::-1], w_rev, atol=1e-14, rtol=1e-14)
+
+
+@pytest.mark.parametrize(
+    "window,nx,exc",
+    [
+        (("asym_hann", 0.5), 0, librosa.ParameterValueError),
+        (("asym_hann", 0.5), -4, librosa.ParameterValueError),
+        (("asym_hann", 0.5), True, librosa.ParameterValueError),
+        (("gamma", 4.0, 15.0), 0, librosa.ParameterValueError),
+        (("asym_hann", -0.1), 16, librosa.ParameterValueError),
+        (("asym_hann", 1.1), 16, librosa.ParameterValueError),
+        (("asym_hann", np.nan), 16, librosa.ParameterValueError),
+        (("asym_hann", True), 16, librosa.ParameterTypeError),
+        (("asym_hann", "bad"), 16, librosa.ParameterTypeError),
+        (("asym_hann", 0.5, 0.0), 16, librosa.ParameterValueError),
+        (("asym_hann", 0.5, -1.0), 16, librosa.ParameterValueError),
+        (("asym_hann", 0.5, np.inf), 16, librosa.ParameterValueError),
+        (("asym_hann",), 16, librosa.ParameterValueError),
+        (("asym_hann", 0.5, 1.0, 2.0), 16, librosa.ParameterValueError),
+        ("asym_hann", 16, librosa.ParameterValueError),
+        (("gamma", 0.5, 10.0), 16, librosa.ParameterValueError),
+        (("gamma", 4.0, 3.0), 16, librosa.ParameterValueError),
+        (("gamma", 4.0, 2.0), 16, librosa.ParameterValueError),
+        (("gamma", 1.0, 0.0), 16, librosa.ParameterValueError),
+        (("gamma", 4.0, 15.0, 1), 16, librosa.ParameterTypeError),
+        (("gamma", 4.0), 16, librosa.ParameterValueError),
+        (("gamma", 4.0, 15.0, False, 0), 16, librosa.ParameterValueError),
+        ("gamma", 16, librosa.ParameterValueError),
+    ],
+)
+def test_get_window_asymmetric_validation(window, nx, exc):
+    assert issubclass(exc, librosa.ParameterError)
+    with pytest.raises(exc):
+        librosa.filters.get_window(window, nx)
+
+
+def test_get_window_asymmetric_edge_validation():
+    # Non-boolean fftbins is rejected for asymmetric windows
+    with pytest.raises(librosa.ParameterTypeError):
+        librosa.filters.get_window(("asym_hann", 0.5), 16, fftbins="false")  # type: ignore[call-overload]
+    with pytest.raises(librosa.ParameterTypeError):
+        librosa.filters.get_window(("gamma", 4.0, 15.0), 16, fftbins=1)  # type: ignore[call-overload]
+
+    # Malformed tuple with non-string array first element falls through cleanly to SciPy
+    # (SciPy 1.15 raises TypeError on unhashable ndarray; SciPy >=1.16 raises ValueError)
+    with pytest.raises((ValueError, TypeError)) as exc_info:
+        librosa.filters.get_window((np.array([1, 2]), 0.5), 16)
+    assert "ambiguous" not in str(exc_info.value)
+
+    # _reverse_periodic_window handles length 0 and 1 defensively
+    assert librosa.filters._reverse_periodic_window(np.array([], dtype=np.float64)).shape == (0,)
+    assert np.array_equal(librosa.filters._reverse_periodic_window(np.array([1.0])), np.array([1.0]))
+
+    # Public asym_hann and gamma functions match get_window dispatch identically
+    for fftbins in [True, False]:
+        assert np.array_equal(
+            librosa.filters.asym_hann(32, skew=0.25, power=0.5, fftbins=fftbins),
+            librosa.filters.get_window(("asym_hann", 0.25, 0.5), 32, fftbins=fftbins),
+        )
+        assert np.array_equal(
+            librosa.filters.gamma(32, order=4.0, decay=15.0, reverse=True, fftbins=fftbins),
+            librosa.filters.get_window(("gamma", 4.0, 15.0, True), 32, fftbins=fftbins),
+        )
+
+
+def test_asym_hann_window_sumsquare_and_stft_roundtrip(rng):
+    n_fft = 256
+    hop = n_fft // 2
+    wss = librosa.filters.window_sumsquare(window=("asym_hann", 0.5, 0.5), n_frames=16, hop_length=hop, n_fft=n_fft)
+    assert np.allclose(wss[n_fft:-n_fft], 1.0, atol=1e-6)
+
+    y = rng.standard_normal(4096).astype(np.float64)
+    for skew in [0.25, 0.75]:
+        win = ("asym_hann", skew, 0.5)
+        D = librosa.stft(y, n_fft=n_fft, hop_length=n_fft // 8, window=win)
+        y_rec = librosa.istft(D, hop_length=n_fft // 8, window=win, length=len(y))
+        assert np.allclose(y, y_rec, atol=1e-10)
+
+
+def test_window_bandwidth_callable_collision_and_asymmetric(monkeypatch):
+    # Isolate module-global WINDOW_BANDWIDTHS from prior or subsequent tests
+    isolated = librosa.filters.WINDOW_BANDWIDTHS.copy()
+    isolated.pop(("asym_hann", 0.25), None)
+    isolated.pop(("gamma", 4.0, 15.0), None)
+    monkeypatch.setattr(librosa.filters, "WINDOW_BANDWIDTHS", isolated)
+
+    def make_window(skew: float):
+        def _win(n: int) -> np.ndarray:
+            return librosa.filters.get_window(("asym_hann", skew), n)
+
+        return _win
+
+    # Closures sharing identical __name__ must not collide in WINDOW_BANDWIDTHS
+    w_sym = make_window(0.5)
+    w_skew = make_window(0.1)
+    assert w_sym.__name__ == w_skew.__name__
+    bw_sym = librosa.filters.window_bandwidth(w_sym)
+    bw_skew = librosa.filters.window_bandwidth(w_skew)
+    assert bw_skew > bw_sym + 0.5
+
+    # Lambdas sharing "<lambda>" must not collide either
+    bw_box = librosa.filters.window_bandwidth(lambda n: np.ones(n))
+    bw_half = librosa.filters.window_bandwidth(lambda n: np.where(np.arange(n) >= n // 2, 1.0, 0.0))
+    assert np.isclose(bw_box, 1.0)
+    assert np.isclose(bw_half, 2.0)
+
+    # Tuple specs, non-default n cache isolation, unhashable SciPy tuple, and array-like inputs
+    bw_asym_small_n = librosa.filters.window_bandwidth(("asym_hann", 0.25), n=8)
+    bw_asym = librosa.filters.window_bandwidth(("asym_hann", 0.25))
+    bw_gamma = librosa.filters.window_bandwidth(("gamma", 4.0, 15.0))
+    assert isinstance(bw_asym, float)
+    assert isinstance(bw_gamma, float)
+    assert bw_asym != bw_asym_small_n
+    assert np.isclose(bw_asym, 2.25, atol=1e-3)
+    assert bw_gamma > bw_asym > librosa.filters.window_bandwidth("hann")
+    assert np.isclose(librosa.filters.window_bandwidth(("general_cosine", [0.5, 0.5])), 1.5, atol=1e-3)
+    assert np.isclose(librosa.filters.window_bandwidth(np.ones(1000)), 1.0)
+
+
+def test_float_window_fractional_and_readonly():
+    fw = librosa.filters.__float_window(("asym_hann", 0.25))
+    w_frac = fw(10.5)
+    assert len(w_frac) == 11
+    assert w_frac[-1] == 0.0
+
+    # Read-only window array returned by callable must not trigger in-place write error
+    ro = librosa.filters.get_window(("asym_hann", 0.25), 16).copy()
+    ro.flags.writeable = False
+    w_ro = librosa.filters.__float_window(lambda _n: ro)(16)
+    assert np.array_equal(w_ro, ro)
+
+
+@pytest.mark.parametrize("bpo", [12, 24])
+@pytest.mark.parametrize("window", ["hann", ("asym_hann", 0.25), ("gamma", 4.0, 15.0), ("gamma", 4.0, 15.0, True)])
+def test_wavelet_lengths_erb_calibration_invariant(bpo, window):
+    sr = 22050
+    freqs = librosa.cqt_frequencies(n_bins=5 * bpo, fmin=110.0, bins_per_octave=bpo)
+    alpha = librosa.filters._relative_bandwidth(freqs=freqs)  # type: ignore[attr-defined]
+    filter_scale = (float(alpha[0]) / 0.108) * librosa.filters.window_bandwidth(window)
+    _, f_cutoff = librosa.filters.wavelet_lengths(
+        freqs=freqs,
+        sr=sr,
+        window=window,
+        filter_scale=filter_scale,
+        gamma=None,
+    )
+    expected = np.max(freqs + 0.5 * (0.108 * freqs + 24.7))
+    assert np.isclose(f_cutoff, expected)
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        ("asym_hann", 0.0),
+        ("asym_hann", 1.0),
+        ("gamma", 1.0, 15.0),
+        ("gamma", 4.0, 25.0),
+    ],
+)
+def test_window_bandwidth_and_wavelet_lengths_extreme_asymmetric(window):
+    bw = librosa.filters.window_bandwidth(window)
+    assert np.isfinite(bw)
+    assert bw > 0.0
+
+    freqs = librosa.cqt_frequencies(n_bins=60, fmin=110.0, bins_per_octave=12)
+    for gamma in (0, None):
+        lengths, f_cutoff = librosa.filters.wavelet_lengths(freqs=freqs, sr=22050, window=window, gamma=gamma)
+        assert np.all(np.isfinite(lengths))
+        assert np.all(lengths > 0.0)
+        assert np.isfinite(f_cutoff)
+        assert np.isclose(f_cutoff, np.max(freqs + 0.5 * bw * 22050 / lengths))
