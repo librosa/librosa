@@ -1518,6 +1518,7 @@ def test_synthetic_cupy_and_jax_helper_paths(monkeypatch: pytest.MonkeyPatch):
         def get(self) -> np.ndarray[Any, Any]:
             return self._arr
 
+    fake_cupy.ndarray = _FakeCupyArray  # type: ignore[attr-defined]
     fake_cupy.from_dlpack = lambda x: _FakeCupyArray(np.asarray(x))  # type: ignore[attr-defined]
     fake_compat_cupy.array = lambda x, order="C", copy=True: _FakeCupyArray(np.array(x._arr, order=order, copy=copy))  # type: ignore[attr-defined]
 
@@ -1598,6 +1599,20 @@ def test_synthetic_cupy_and_jax_helper_paths(monkeypatch: pytest.MonkeyPatch):
         _resolve_device_for_xp(fake_jnp, "cuda:5")
     with pytest.raises(ParameterValueError, match="unavailable"):
         _resolve_device_for_xp(fake_jnp, "tpu:0")
+
+    # target_device=None preserves non-standard source devices (e.g. JAX Sharding objects) without capability rejection
+    class _FakeJaxShardedArray:
+        dtype = np.dtype("float32")
+        shape = (4,)
+        device = types.SimpleNamespace(mesh="2x2")
+
+        def __array_namespace__(self, api_version: str | None = None) -> types.ModuleType:
+            return fake_jnp
+
+    fake_jax.Array = type("_FakeJaxArray", (), {})  # type: ignore[attr-defined]
+    sharded = _FakeJaxShardedArray()
+    assert coerce_array(sharded, target_namespaces=("jax",), target_device=None) is sharded
+    assert coerce_array(sharded, target_namespaces=("array_api",), target_device=None) is sharded
 
     # jax_enable_x64=False rejects float64 and routes ("jax", "numpy") to "numpy"
     with pytest.raises(ParameterValueError, match="jax_enable_x64"):

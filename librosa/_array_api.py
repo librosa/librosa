@@ -507,7 +507,7 @@ def _resolve_dtype(xp: ModuleType, dtype: Any) -> Any:
 
     if array_api_compat.is_jax_namespace(xp) and name in {"float64", "complex128", "int64", "uint64"}:
         jax_cfg = getattr(sys.modules.get("jax"), "config", None)
-        if jax_cfg is not None and not getattr(jax_cfg, "jax_enable_x64", True):
+        if jax_cfg is not None and not getattr(jax_cfg, "x64_enabled", getattr(jax_cfg, "jax_enable_x64", True)):
             raise ParameterValueError(f"Target dtype {dtype!r} requires JAX x64 mode (jax_enable_x64=True).")
 
     resolved = getattr(xp, name, None) or (getattr(xp, "bool_", None) if name == "bool" else None)
@@ -978,7 +978,7 @@ def coerce_array(
     other_targets = tuple(ns for ns in target_ns_tuple if ns != src_ns and ns != "array_api")
     same_ns_dtypes: tuple[Any, ...] | None = None
     ns_ok = ("array_api" in target_ns_tuple) or (src_ns in target_ns_tuple)
-    if ns_ok and not _namespace_supports_device(src_ns, effective_device, xp=src_xp):
+    if ns_ok and target_device is not None and not _namespace_supports_device(src_ns, effective_device, xp=src_xp):
         if not other_targets:
             raise ParameterValueError(
                 f"Target namespace {src_ns!r} does not support target_device={effective_device!r}."
