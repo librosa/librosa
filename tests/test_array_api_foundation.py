@@ -215,9 +215,11 @@ def test_exports_and_warning_hierarchy():
 
 
 def test_no_eager_optional_backend_imports():
-    """Importing librosa._array_api and using NumPy paths must not import torch/jax/cupy."""
+    """Importing librosa._array_api and using NumPy / array_api_strict paths must not import torch/jax/cupy."""
     code = """
+import importlib.util
 import sys
+import warnings
 import numpy as np
 import librosa
 from librosa._array_api import (
@@ -241,6 +243,20 @@ assert not is_jax_tracer(x)
 assert not torch_requires_grad(x)
 assert coerce_array(x, target_namespaces=("numpy",), target_device="cpu") is x
 assert np.array_equal(_fallback_to_numpy(lambda a: a * 2, x), x * 2)
+
+if importlib.util.find_spec("array_api_strict") is not None:
+    import array_api_strict as strict_xp
+
+    sx = strict_xp.asarray(x)
+    sxp, s_is_np = get_namespace(sx)
+    assert not s_is_np and canonical_namespace(sxp) == "array_api"
+    assert array_device(sx) == strict_xp.__array_namespace_info__().default_device()
+    assert np.array_equal(_to_numpy(sx), x)
+    assert not is_jax_tracer(sx) and not torch_requires_grad(sx)
+    assert coerce_array(sx, target_namespaces=("array_api",), target_device="cpu") is sx
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert np.array_equal(_to_numpy(_fallback_to_numpy(lambda a: a * 2, sx)), x * 2)
 
 for mod in ("torch", "jax", "cupy"):
     assert mod not in sys.modules, f"{mod} was eagerly imported!"
@@ -547,6 +563,15 @@ def test_generic_array_api_dlpack_device_bounce_and_fallback(rng: np.random.Gene
         _wrapper_coerce(dev1_arr)
     assert len(caught) == 1 and caught[0].filename == __file__ and caught[0].lineno > caller_line + 1
 
+    def _wrapper_fallback(arr_in: Any) -> Any:
+        return _fallback_to_numpy(lambda a: a * 2.0, arr_in, stacklevel=3)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        fb_caller_line = _wrapper_fallback.__code__.co_firstlineno
+        _wrapper_fallback(cpu_arr)
+    assert len(caught) == 1 and caught[0].filename == __file__ and caught[0].lineno > fb_caller_line + 1
+
     # GPU-only "array_api" backend routes "cpu" request to "numpy" instead of trapping in same-namespace path
     gpu_only_xp = _make_fake_array_api_module(default_device=_FAKE_DEV1, devices=[_FAKE_DEV1])
     gpu_only_arr = _FakeArray(raw, device=_FAKE_DEV1, namespace=gpu_only_xp)
@@ -618,6 +643,7 @@ def test_array_api_strict_integration(rng: np.random.Generator):
     with config_context(strict_array_api=True):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
+            assert coerce_array(cpu_arr, target_namespaces=("array_api",), target_device="cpu") is cpu_arr
             np_out = coerce_array(cpu_arr, target_namespaces=("numpy",), target_device="cpu")
         assert not caught
     assert isinstance(np_out, np.ndarray) and np.array_equal(np_out, raw)
@@ -726,16 +752,22 @@ def test_torch_namespace_dlpack_and_dtypes(monkeypatch: pytest.MonkeyPatch, rng:
         coerce_array(tensor, target_namespaces=("numpy",), target_device="cpu", target_dtypes=("not_a_dtype",))
     assert not caught
 
-    # Complex conjugate view (lazy conj bit in PyTorch)
+    # Complex conjugate view & lazy negated view (conj / neg bits in PyTorch)
     t_conj = torch.tensor([1.0 + 2.0j, 3.0 - 4.0j], dtype=torch.complex64).conj()
+    t_neg_view = t_conj.imag
+    assert t_conj.is_conj() and t_neg_view.is_neg()
     expected_conj = np.array([1.0 - 2.0j, 3.0 + 4.0j], dtype=np.complex64)
+    expected_neg = np.array([-2.0, 4.0], dtype=np.float32)
     assert np.array_equal(_to_numpy(t_conj), expected_conj)
+    assert np.array_equal(_to_numpy(t_neg_view), expected_neg)
     with config_context(strict_array_api=True):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             np_conj = coerce_array(t_conj, target_namespaces=("numpy",), target_device="cpu")
+            np_neg = coerce_array(t_neg_view, target_namespaces=("numpy",), target_device="cpu")
         assert not caught
     assert np.array_equal(np_conj, expected_conj)
+    assert np.array_equal(np_neg, expected_neg)
 
     # bfloat16 interop: Torch->NumPy pre-cast (single & multi-backend target_dtypes) and NumPy->Torch routing
     t_bf16 = torch.tensor([1.0, -2.5, 3.0], dtype=torch.bfloat16)
@@ -789,10 +821,16 @@ def test_torch_safe_numpy_buffers_and_scalars(rng: np.random.Generator):
     t_ro[0] = 999.0
     assert read_only[0] == raw[0]
 
-    # Negative strides, big-endian, transposed cast+contig, and 0-D scalars (with and without cast)
+    # Strided, negative-stride, big-endian, transposed cast+contig, and 0-D scalars (with and without cast)
     with config_context(strict_array_api=True):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
+            t_strided_nc = coerce_array(
+                raw[::2], target_namespaces=("torch",), target_device="cpu", requires_contiguous=False
+            )
+            t_strided_c = coerce_array(
+                raw[::2], target_namespaces=("torch",), target_device="cpu", requires_contiguous=True
+            )
             t_neg = coerce_array(
                 raw[::-1], target_namespaces=("torch",), target_device="cpu", requires_contiguous=False
             )
@@ -806,6 +844,8 @@ def test_torch_safe_numpy_buffers_and_scalars(rng: np.random.Generator):
                 np.float32(2.5), target_namespaces=("torch",), target_device="cpu", target_dtypes=(np.float64,)
             )
         assert not caught
+    assert np.array_equal(t_strided_nc.numpy(), raw[::2])
+    assert t_strided_c.is_contiguous() and np.array_equal(t_strided_c.numpy(), raw[::2])
     assert np.array_equal(t_neg.numpy(), raw[::-1])
     assert t_be.dtype == torch.float32 and np.allclose(t_be.numpy(), raw)
     assert t_cast_c.dtype == torch.float32 and t_cast_c.is_contiguous() and np.allclose(t_cast_c.numpy(), arr_t)
@@ -845,7 +885,7 @@ def test_torch_requires_grad_guards_and_fallback(rng: np.random.Generator):
         with pytest.raises(ParameterTypeError):
             _fallback_to_numpy(np.concatenate, [t_no_grad, t_grad])
 
-    # allow_grad=True preserves autograd on same ns/device; invalid single-ns targets raise ParameterValueError
+    # allow_grad=True preserves autograd (.grad_fn & backward); invalid single-ns targets raise ParameterValueError
     assert coerce_array(t_grad, target_namespaces=("torch",), target_device="cpu", allow_grad=True) is t_grad
     out_cast = coerce_array(
         t_grad,
@@ -854,7 +894,17 @@ def test_torch_requires_grad_guards_and_fallback(rng: np.random.Generator):
         target_dtypes=(np.float64,),
         allow_grad=True,
     )
-    assert out_cast.dtype == torch.float64 and out_cast.requires_grad is True
+    assert out_cast.dtype == torch.float64 and out_cast.requires_grad is True and out_cast.grad_fn is not None
+    out_cast.sum().backward()
+    assert t_grad.grad is not None and torch.allclose(t_grad.grad, torch.ones_like(t_grad))
+
+    t_2d = torch.tensor(rng.standard_normal((3, 4)).astype(np.float32), requires_grad=True)
+    out_contig_grad = coerce_array(
+        t_2d.T, target_namespaces=("torch",), target_device="cpu", requires_contiguous=True, allow_grad=True
+    )
+    assert out_contig_grad.is_contiguous() and out_contig_grad.requires_grad and out_contig_grad.grad_fn is not None
+    out_contig_grad.sum().backward()
+    assert t_2d.grad is not None and torch.allclose(t_2d.grad, torch.ones_like(t_2d))
     with pytest.raises(ParameterValueError):
         coerce_array(
             t_grad, target_namespaces=("torch",), target_device="cpu", target_dtypes=("not_a_dtype",), allow_grad=True
@@ -912,6 +962,17 @@ def test_torch_accelerator_host_bounce_and_guards(accel_device: str, rng: np.ran
     t_dev = torch.tensor(raw, device=accel_device)
 
     assert coerce_array(t_dev, target_namespaces=("torch",), target_device=accel_device) is t_dev
+
+    # Explicit CPU NumPy -> GPU upload with warn_on_device_transfer=False succeeds silently under strict_array_api=True
+    with config_context(strict_array_api=True):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            uploaded = coerce_array(
+                raw, target_namespaces=("torch",), target_device=accel_device, warn_on_device_transfer=False
+            )
+        assert not caught
+    assert isinstance(uploaded, torch.Tensor) and uploaded.device.type == accel_device
+    assert np.allclose(uploaded.cpu().numpy(), raw)
 
     with pytest.warns(ArrayAPIFallbackWarning):
         np_out = coerce_array(t_dev, target_namespaces=("numpy",), target_device="cpu")
@@ -1002,15 +1063,42 @@ def test_jax_jit_tracer_guard_and_eager_fallback(rng: np.random.Generator):
     assert canonical_namespace(get_namespace(out_eager)[0]) == "jax"
     assert np.allclose(_to_numpy(out_eager), raw + 1.0)
 
+    # NumPy <-> JAX buffers (strided, reversed, read-only, big-endian) and wildcard under strict_array_api=True
+    read_only = raw.copy()
+    read_only.flags.writeable = False
     with config_context(strict_array_api=True):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             j_from_strided = coerce_array(raw[::2], target_namespaces=("jax",), target_device="cpu")
+            j_from_neg = coerce_array(raw[::-1], target_namespaces=("jax",), target_device="cpu")
+            j_from_ro = coerce_array(read_only, target_namespaces=("jax",), target_device="cpu")
+            j_from_be = coerce_array(raw.astype(">f4"), target_namespaces=("jax",), target_device="cpu")
+            np_from_jax = coerce_array(j_arr, target_namespaces=("numpy",), target_device="cpu")
             j_wild = coerce_array(j_arr, target_namespaces=("array_api",), target_device="cpu")
         assert not caught
     assert canonical_namespace(get_namespace(j_from_strided)[0]) == "jax"
     assert np.allclose(_to_numpy(j_from_strided), raw[::2])
+    assert np.allclose(_to_numpy(j_from_neg), raw[::-1])
+    assert np.allclose(_to_numpy(j_from_ro), raw)
+    assert np.allclose(_to_numpy(j_from_be), raw)
+    assert isinstance(np_from_jax, np.ndarray) and np.allclose(np_from_jax, raw)
     assert j_wild is j_arr
+
+    # JAX -> Torch DLPack bridge isolates mutations from the immutable JAX source
+    try:
+        torch: Any = importlib.import_module("torch")
+    except ImportError:
+        torch = None
+    if torch is not None:
+        with config_context(strict_array_api=True):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                t_from_jax = coerce_array(j_arr, target_namespaces=("torch",), target_device="cpu")
+            assert not caught
+        assert isinstance(t_from_jax, torch.Tensor) and np.allclose(t_from_jax.numpy(), raw)
+        orig_first = float(j_arr[0])
+        t_from_jax[0] = orig_first + 100.0
+        assert float(j_arr[0]) == orig_first
 
     # With default jax_enable_x64=False, float64 target routes cleanly to numpy fallback
     if not jax.config.jax_enable_x64:
@@ -1030,6 +1118,9 @@ def test_jax_jit_tracer_guard_and_eager_fallback(rng: np.random.Generator):
         assert is_jax_tracer(x)
         return coerce_array(x, target_namespaces=("numpy",), target_device="cpu")
 
+    def _bad_torch(x: Any) -> Any:
+        return coerce_array(x, target_namespaces=("torch",), target_device="cpu")
+
     def _bad_host_device(x: Any) -> Any:
         return coerce_array(x, target_namespaces=("jax",), target_device="cpu")
 
@@ -1039,15 +1130,34 @@ def test_jax_jit_tracer_guard_and_eager_fallback(rng: np.random.Generator):
     def _good_stay_in_jax(x: Any) -> Any:
         return coerce_array(x, target_namespaces=("jax",), target_device=None)
 
+    def _good_wildcard(x: Any) -> Any:
+        return coerce_array(x, target_namespaces=("array_api",), target_device=None)
+
+    def _good_grad(x: Any) -> Any:
+        return jnp.sum(coerce_array(x, target_namespaces=("jax",), target_device=None) ** 2)
+
+    def _bad_grad(x: Any) -> Any:
+        return jnp.sum(coerce_array(x, target_namespaces=("numpy",), target_device="cpu") ** 2)
+
+    j_batch = jnp.stack([j_arr, j_arr * 2.0])
     with config_context(strict_array_api=False):
         with pytest.raises(NotImplementedError):
             jax.jit(_bad_non_jax)(j_arr)
         with pytest.raises(NotImplementedError):
+            jax.jit(_bad_torch)(j_arr)
+        with pytest.raises(NotImplementedError):
             jax.jit(_bad_host_device)(j_arr)
         with pytest.raises(NotImplementedError):
             jax.jit(_bad_fallback)(j_arr)
+        with pytest.raises(NotImplementedError):
+            jax.vmap(_bad_non_jax)(j_batch)
+        with pytest.raises(NotImplementedError):
+            jax.grad(_bad_grad)(j_arr)
 
     assert np.allclose(_to_numpy(jax.jit(_good_stay_in_jax)(j_arr)), raw)
+    assert np.allclose(_to_numpy(jax.jit(_good_wildcard)(j_arr)), raw)
+    assert np.allclose(_to_numpy(jax.vmap(_good_stay_in_jax)(j_batch)), np.stack([raw, raw * 2.0]))
+    assert np.allclose(_to_numpy(jax.grad(_good_grad)(j_arr)), 2.0 * raw)
 
 
 # ---------------------------------------------------------------------------
