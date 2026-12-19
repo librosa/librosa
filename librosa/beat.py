@@ -628,13 +628,15 @@ def __trim_beats(localscore, beats, trim, beats_trimmed):
         threshold = 0.0
 
     # Suppress bad beats
+    # Both scans are bounded by the array: if every frame is at or below the
+    # threshold, the loops must stop at the ends rather than walk off them.
     n = 0
-    while localscore[n] <= threshold:
+    while n < len(localscore) and localscore[n] <= threshold:
         beats_trimmed[n] = False
         n += 1
 
     n = len(localscore) - 1
-    while localscore[n] <= threshold:
+    while n >= 0 and localscore[n] <= threshold:
         beats_trimmed[n] = False
         n -= 1
 
