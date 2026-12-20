@@ -702,6 +702,9 @@ def pyin(
         Otherwise, only transitions with probability at least `transition_min_prob`
         are considered.  This provides an approximate inference, but can
         significantly reduce computation time.
+        The approximation can change both ``f0`` and ``voiced_flag``, even
+        when ``voiced_prob`` is unchanged.  Set ``transition_min_prob=None``
+        to reproduce the exact decoding used before version 1.0.
 
     Returns
     -------
