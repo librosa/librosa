@@ -1260,6 +1260,7 @@ def test_jax_tracer_rejection_synthetic(monkeypatch: pytest.MonkeyPatch):
             raise TypeError("tracer has no concrete device")
 
     fake_jnp = types.ModuleType("jax.numpy")
+    fake_jnp.float32 = np.float32  # type: ignore[attr-defined]
     fake_jax = types.ModuleType("jax")
     fake_jax_core = types.ModuleType("jax.core")
     fake_jax_core.Tracer = _FakeTracer  # type: ignore[attr-defined]
@@ -1285,6 +1286,24 @@ def test_jax_tracer_rejection_synthetic(monkeypatch: pytest.MonkeyPatch):
 
         def predict(self, y: Any, sr: int, *, outputs: Sequence[str] | None = None, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG002
             return {"y": y}
+
+    # Verify device="cpu" string resolves cleanly through _resolve_device_for_xp for xp="array_api"
+    # and JAX tracer device move is rejected consistently.
+    class _JaxPassPlugin:
+        name: ClassVar[str] = "jax-pass"
+        description: ClassVar[str] = "Generic array_api passthrough."
+        input_spec: ClassVar[PluginInputSpec] = PluginInputSpec(
+            namespaces=frozenset({"array_api"}), dtypes=("float32",), sr=None, channels=1
+        )
+        outputs: ClassVar[Mapping[str, BoppOutputSpec | ArrayOutputSpec]] = {
+            "y": ArrayOutputSpec(description="Pass", axes=("time",))
+        }
+
+        def predict(self, y: Any, sr: int, *, outputs: Sequence[str] | None = None, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG002
+            return {"y": y}
+
+    with pytest.raises(LibrosaNotImplementedError, match="JAX tracer"):
+        Plugin(_JaxPassPlugin()).extract(raising_tracer, 22050, xp="array_api", device="cpu")
 
     with pytest.raises(LibrosaNotImplementedError, match="JAX tracer"):
         Plugin(_MonoNumpyPlugin()).extract(tracer, 22050)

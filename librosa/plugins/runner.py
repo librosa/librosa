@@ -28,6 +28,7 @@ from .._array_api import (
     _fallback_to_numpy,
     _from_numpy,
     _is_cpu_device,
+    _resolve_device_for_xp,
     _to_numpy,
     _warn_or_raise_fallback,
     array_device,
@@ -307,12 +308,21 @@ def _coerce_output_array(
     ):
         if target_dev is None or _devices_match(arr_dev, target_dev, ns=arr_ns):
             return arr
+        if is_jax_tracer(arr):
+            _check_safety_guards(
+                arr,
+                src_ns=arr_ns,
+                allow_jax_tracer=False,
+                allow_torch_grad=True,
+                action=f"move output array across devices ({arr_dev!r} -> {target_dev!r})",
+            )
+        resolved_dev = _resolve_device_for_xp(arr_xp, target_dev)
         if warn_on_device_transfer:
             _warn_or_raise_fallback(
                 f"Moving output array in namespace {arr_ns!r} across devices ({arr_dev!r} -> {target_dev!r}).",
                 stacklevel=stacklevel + 1,
             )
-        return to_device(arr, target_dev)
+        return to_device(arr, resolved_dev)
 
     if is_jax_tracer(arr) or (arr_ns == "torch" and torch_requires_grad(arr)):
         _check_safety_guards(
