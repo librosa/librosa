@@ -1191,7 +1191,41 @@ def test_torch_requires_grad_and_dlpack_buffers(rng: np.random.Generator):
     assert isinstance(out_dual, torch.Tensor)
     assert out_dual.shape == (640,)
 
-    # 5. Torch tensor into NumPy plugin rejects requires_grad=True even if grad_capable=True (cross-framework)
+    # 5. PyTorch nn.Parameter plugin called from NumPy runs under torch.no_grad() and
+    #    rate='input' resampling on CPU PyTorch -> NumPy succeeds cleanly under strict_array_api=True!
+    class _TorchNNResamplePlugin:
+        name: ClassVar[str] = "torch-nn-sep"
+        description: ClassVar[str] = "PyTorch trainable-weight separator at 44.1 kHz."
+        input_spec: ClassVar[PluginInputSpec] = PluginInputSpec(
+            namespaces=frozenset({"torch"}), dtypes=("float32",), sr=44100, channels=1
+        )
+        outputs: ClassVar[Mapping[str, BoppOutputSpec | ArrayOutputSpec]] = {
+            "audio": ArrayOutputSpec(description="Audio", axes=("time",), rate="input")
+        }
+        grad_capable: ClassVar[bool] = True
+
+        def __init__(self) -> None:
+            self.weight = torch.nn.Parameter(torch.tensor(2.0, dtype=torch.float32))
+            self.device = "cpu"
+
+        def predict(self, y: Any, sr: int, *, outputs: Sequence[str] | None = None, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG002
+            return {"audio": y * self.weight}
+
+    nn_plugin = Plugin(_TorchNNResamplePlugin())
+    y_np_22k = rng.standard_normal(1103).astype(np.float32)
+    with config_context(strict_array_api=True):
+        out_nn_np = nn_plugin.extract(y_np_22k, 22050)
+    assert isinstance(out_nn_np, np.ndarray)
+    assert out_nn_np.shape == (1103,)
+
+    # Autograd still flows when a requires_grad=True torch.Tensor is passed at matching sr
+    t_44k_grad = torch.tensor(rng.standard_normal(256).astype(np.float32), requires_grad=True)
+    out_nn_grad = nn_plugin.extract(t_44k_grad, 44100)
+    assert isinstance(out_nn_grad, torch.Tensor) and out_nn_grad.requires_grad
+    out_nn_grad.sum().backward()
+    assert t_44k_grad.grad is not None and torch.allclose(t_44k_grad.grad, torch.full_like(t_44k_grad, 2.0))
+
+    # 6. Torch tensor into NumPy plugin rejects requires_grad=True even if grad_capable=True (cross-framework)
     class _CrossGradNumpyPlugin(_HTDemucsPlugin):
         grad_capable: ClassVar[bool] = True
 
@@ -1410,6 +1444,20 @@ def test_bopp_and_array_output_validation_errors(rng: np.random.Generator):
         Plugin(_BadArrayPlugin({"feat": "not-an-array"})).extract(y, 22050)
     with pytest.raises(ParameterShapeError, match="expected at least 2 core"):
         Plugin(_BadArrayPlugin({"feat": np.zeros(10, dtype=np.float32)})).extract(y, 22050)
+
+    class _ScalarRateInputPlugin:
+        name: ClassVar[str] = "scalar-rate-input"
+        description: ClassVar[str] = "Returns 0D array despite rate='input'."
+        input_spec: ClassVar[PluginInputSpec] = PluginInputSpec(sr=None, channels=1)
+        outputs: ClassVar[Mapping[str, BoppOutputSpec | ArrayOutputSpec]] = {
+            "y": ArrayOutputSpec(description="Audio", axes=(), rate="input")
+        }
+
+        def predict(self, y: Any, sr: int, *, outputs: Sequence[str] | None = None, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG002
+            return {"y": np.array(1.0, dtype=np.float32)}
+
+    with pytest.raises(ParameterShapeError, match="rate='input' expected at least 1 core"):
+        Plugin(_ScalarRateInputPlugin()).extract(y, 22050)
     with pytest.raises(ParameterShapeError, match="expected leading batch size 2"):
         Plugin(_BadArrayPlugin({"feat": np.zeros((3, 4, 10), dtype=np.float32)})).extract(
             np.zeros((2, 64), dtype=np.float32), 22050, channel_mode="independent"

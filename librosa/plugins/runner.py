@@ -9,6 +9,7 @@ injection, and conditioning/intra-dict provenance ``parents`` remapping.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import math
 import os
@@ -1072,7 +1073,15 @@ class Plugin:
             warn_on_device_transfer=ctx.warn_input_transfer,
             stacklevel=stacklevel + 1,
         )
-        raw = self.backend.predict(y_coerced, cast("int", ctx.effective_sr), outputs=ctx.requested, **ctx.kwargs)
+        torch_mod = sys.modules.get("torch")
+        no_grad = getattr(torch_mod, "no_grad", None) if torch_mod is not None else None
+        grad_ctx: Any = (
+            no_grad()
+            if (callable(no_grad) and (not ctx.allow_grad or not torch_requires_grad(y_coerced)))
+            else contextlib.nullcontext()
+        )
+        with grad_ctx:
+            raw = self.backend.predict(y_coerced, cast("int", ctx.effective_sr), outputs=ctx.requested, **ctx.kwargs)
         if not isinstance(raw, Mapping):
             raise ParameterTypeError(
                 f"Plugin {self.name!r} predict() must return a Mapping, got {type(raw).__name__}."
@@ -1187,19 +1196,44 @@ class Plugin:
                 f"Plugin {self.name!r} output {output_name!r} expected at least {len(spec.axes)} core "
                 f"dimension(s) for axes={spec.axes!r}, got shape {arr.shape}."
             )
+        if spec.rate == "input" and core_ndim < 1:
+            raise ParameterShapeError(
+                f"Plugin {self.name!r} output {output_name!r} with rate='input' expected at least 1 core "
+                f"dimension, got shape {arr.shape}."
+            )
 
         out = arr
         if spec.rate == "input":
             if float(ctx.effective_sr) != ctx.caller_sr:
+                if ctx.out_target_ns == "numpy":
+                    # Coerce to NumPy first (e.g. zero-copy DLPack from CPU torch/jax) so
+                    # NumPy callers do not hit a spurious ArrayAPIFallbackWarning on output resampling.
+                    out = _coerce_output_array(
+                        out,
+                        target_ns=ctx.out_target_ns,
+                        target_xp=ctx.out_target_xp,
+                        target_dev=ctx.out_target_dev,
+                        allow_grad=ctx.allow_grad,
+                        warn_on_device_transfer=ctx.warn_output_transfer,
+                        stacklevel=stacklevel + 1,
+                    )
+                    out = _resample_audio(
+                        out,
+                        orig_sr=float(ctx.effective_sr),
+                        target_sr=ctx.caller_sr,
+                        wrap_output=False,
+                        stacklevel=stacklevel + 1,
+                    )
+                    return _fix_length_axis_last(out, size=ctx.orig_n_samples)
+
                 out_dev = _safe_array_device(out)
                 out_is_non_cpu = out_dev is not None and not _is_cpu_device(out_dev)
                 target_is_cpu = ctx.out_target_dev is not None and _is_cpu_device(ctx.out_target_dev)
-                keep_numpy = ctx.out_target_ns == "numpy" or (out_is_non_cpu and target_is_cpu)
                 out = _resample_audio(
                     out,
                     orig_sr=float(ctx.effective_sr),
                     target_sr=ctx.caller_sr,
-                    wrap_output=not keep_numpy,
+                    wrap_output=not (out_is_non_cpu and target_is_cpu),
                     stacklevel=stacklevel + 1,
                 )
             out = _fix_length_axis_last(out, size=ctx.orig_n_samples)
