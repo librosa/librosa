@@ -256,7 +256,7 @@ class _CremaChordPlugin:
         outputs: Sequence[str] | None = None,  # noqa: ARG002
         **kwargs: Any,
     ) -> dict[str, Any]:
-        import bopp
+        bopp = pytest.importorskip("bopp")
 
         self.last_sr = sr
         self.last_shape = y.shape
@@ -336,7 +336,7 @@ class _BeatThisPlugin:
         outputs: Sequence[str] | None = None,
         **kwargs: Any,  # noqa: ARG002
     ) -> dict[str, Any]:
-        import bopp
+        bopp = pytest.importorskip("bopp")
 
         requested = set(self.outputs if outputs is None else outputs)
         duration = float(y.shape[-1] / sr)
@@ -552,6 +552,22 @@ def test_crema_single_bopp_metadata_resampling_and_conditioning_parents(
         "non_finite": "nan",
     }
     assert ann.parents == [str(cond.id), expected_unset_id]
+
+    # Echoed conditioning annotation must never become its own parent
+    class _EchoBoppPlugin:
+        name: ClassVar[str] = "echo"
+        description: ClassVar[str] = "Echoes conditioning annotation back."
+        input_spec: ClassVar[PluginInputSpec] = PluginInputSpec(sr=None, channels=1)
+        outputs: ClassVar[Mapping[str, BoppOutputSpec | ArrayOutputSpec]] = {
+            "beats": BoppOutputSpec(description="Echoed beats", payload="beat", extent="time")
+        }
+
+        def predict(self, y: Any, sr: int, *, outputs: Sequence[str] | None = None, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG002
+            return {"beats": kwargs["prior"]}
+
+    echoed: Any = Plugin(_EchoBoppPlugin()).annotate(np.zeros(64, dtype=np.float32), 22050, prior=cond)
+    assert getattr(echoed, "parents", None) is None or str(cond.id) not in (echoed.parents or [])
+    assert bopp.validate(echoed) and bopp.validate_annotation_id(echoed)
 
     # Non-power-of-2 resampling (16000 -> 44100 via soxr_hq) and preserving preset metadata
     plugin_preset = librosa.plugins.load("crema", preset_metadata=True)
@@ -1149,7 +1165,33 @@ def test_torch_requires_grad_and_dlpack_buffers(rng: np.random.Generator):
     np.testing.assert_allclose(out_ro, y_ro * 2.0)
     np.testing.assert_allclose(out_neg, y_neg * 2.0)
 
-    # 4. Torch tensor into NumPy plugin rejects requires_grad=True even if grad_capable=True (cross-framework)
+    # 4. Multi-namespace {"torch", "numpy"} CPU plugin preserves caller torch.Tensor after resampling
+    class _DualNsResamplePlugin:
+        name: ClassVar[str] = "dual-ns"
+        description: ClassVar[str] = "Accepts torch or numpy at 16 kHz."
+        input_spec: ClassVar[PluginInputSpec] = PluginInputSpec(
+            namespaces=frozenset({"torch", "numpy"}), dtypes=("float32",), sr=16000, channels=1
+        )
+        outputs: ClassVar[Mapping[str, BoppOutputSpec | ArrayOutputSpec]] = {
+            "audio": ArrayOutputSpec(description="Audio", axes=("time",), rate="input")
+        }
+
+        def __init__(self) -> None:
+            self.received_type: Any = None
+
+        def predict(self, y: Any, sr: int, *, outputs: Sequence[str] | None = None, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG002
+            self.received_type = type(y)
+            return {"audio": y}
+
+    dual_backend = _DualNsResamplePlugin()
+    t_32k = torch.tensor(rng.standard_normal(640).astype(np.float32))
+    with pytest.warns(ArrayAPIFallbackWarning, match="resampling"):
+        out_dual = Plugin(dual_backend).extract(t_32k, 32000)
+    assert dual_backend.received_type is torch.Tensor
+    assert isinstance(out_dual, torch.Tensor)
+    assert out_dual.shape == (640,)
+
+    # 5. Torch tensor into NumPy plugin rejects requires_grad=True even if grad_capable=True (cross-framework)
     class _CrossGradNumpyPlugin(_HTDemucsPlugin):
         grad_capable: ClassVar[bool] = True
 

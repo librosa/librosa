@@ -9,10 +9,12 @@ injection, and conditioning/intra-dict provenance ``parents`` remapping.
 
 from __future__ import annotations
 
+import importlib
 import math
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from types import MappingProxyType, ModuleType
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -350,6 +352,29 @@ def _coerce_output_array(
     return _from_numpy(_to_numpy(arr), "array_api", target_xp, target_dev)
 
 
+@dataclass(frozen=True, slots=True)
+class _ExecutionContext:
+    """Immutable per-call execution state shared across runner helper stages."""
+
+    caller_sr: float
+    effective_sr: float
+    orig_n_samples: int
+    requested: tuple[str, ...]
+    bopp_keys: tuple[str, ...]
+    array_keys: tuple[str, ...]
+    resolved_specs: Mapping[str, BoppOutputSpec | ArrayOutputSpec]
+    backend_device: Any
+    allow_grad: bool
+    warn_input_transfer: bool
+    warn_output_transfer: bool
+    out_target_ns: NamespaceName
+    out_target_xp: ModuleType | None
+    out_target_dev: Any
+    cond_parent_ids: tuple[str, ...]
+    bopp_mod: Any
+    kwargs: Mapping[str, Any]
+
+
 # ---------------------------------------------------------------------------
 # Plugin runner wrapper
 # ---------------------------------------------------------------------------
@@ -667,10 +692,12 @@ class Plugin:
         # Resample if the backend requires a fixed sampling rate.
         target_sr = self.input_spec.sr
         if target_sr is not None and sr_val != float(target_sr):
-            # Avoid bouncing a resampled NumPy array back to a non-CPU source device
-            # when the backend already accepts CPU NumPy directly.
-            keep_numpy_after_resample = "numpy" in self.input_spec.namespaces and (
-                backend_device is None or _is_cpu_device(backend_device)
+            # Stay on CPU NumPy after resampling only when the backend is strictly NumPy
+            # or when avoiding a redundant GPU -> CPU -> GPU -> CPU bounce for a CPU backend.
+            backend_is_cpu = backend_device is not None and _is_cpu_device(backend_device)
+            src_is_non_cpu = src_dev is not None and not _is_cpu_device(src_dev)
+            keep_numpy_after_resample = (self.input_spec.namespaces == frozenset({"numpy"})) or (
+                backend_is_cpu and src_is_non_cpu
             )
             y_resampled = _resample_audio(
                 y_adapted,
@@ -692,48 +719,36 @@ class Plugin:
             and backend_device is not None
             and not _is_cpu_device(backend_device)
         )
-        warn_input_transfer = not cpu_to_accel
-        warn_output_transfer = (device is None) and not cpu_to_accel
-
-        cond_parent_ids = _collect_conditioning_parent_ids(kwargs) if bopp_keys else []
-        bopp_mod = _import_bopp() if bopp_keys else None
+        ctx = _ExecutionContext(
+            caller_sr=sr_val,
+            effective_sr=effective_sr,
+            orig_n_samples=orig_n_samples,
+            requested=requested,
+            bopp_keys=bopp_keys,
+            array_keys=array_keys,
+            resolved_specs=resolved_specs,
+            backend_device=backend_device,
+            allow_grad=allow_grad,
+            warn_input_transfer=not cpu_to_accel,
+            warn_output_transfer=(device is None) and not cpu_to_accel,
+            out_target_ns=out_target_ns,
+            out_target_xp=out_target_xp,
+            out_target_dev=out_target_dev,
+            cond_parent_ids=tuple(_collect_conditioning_parent_ids(kwargs)) if bopp_keys else (),
+            bopp_mod=_import_bopp() if bopp_keys else None,
+            kwargs=kwargs,
+        )
 
         # Dispatch execution (single call, batched independent, or per-channel iteration).
         if leading_shape is None:
-            raw = self._invoke_single(
-                y_resampled,
-                effective_sr=effective_sr,
-                requested=requested,
-                backend_device=backend_device,
-                allow_grad=allow_grad,
-                warn_on_device_transfer=warn_input_transfer,
-                stacklevel=stacklevel + 1,
-                kwargs=kwargs,
-            )
-            bopp_out = (
-                self._postprocess_bopp_outputs(
-                    {k: raw[k] for k in bopp_keys},
-                    resolved_specs=resolved_specs,
-                    cond_parent_ids=cond_parent_ids,
-                    bopp_mod=bopp_mod,
-                )
-                if bopp_keys
-                else {}
-            )
+            raw = self._invoke_single(y_resampled, ctx=ctx, stacklevel=stacklevel + 1)
+            bopp_out = self._postprocess_bopp_outputs({k: raw[k] for k in bopp_keys}, ctx=ctx) if bopp_keys else {}
             array_out = {
                 k: self._postprocess_array_output(
                     raw[k],
                     output_name=k,
-                    spec=cast("ArrayOutputSpec", resolved_specs[k]),
                     leading_shape=(),
-                    caller_sr=sr_val,
-                    effective_sr=float(effective_sr),
-                    orig_n_samples=orig_n_samples,
-                    target_ns=out_target_ns,
-                    target_xp=out_target_xp,
-                    target_dev=out_target_dev,
-                    allow_grad=allow_grad,
-                    warn_on_device_transfer=warn_output_transfer,
+                    ctx=ctx,
                     stacklevel=stacklevel + 1,
                 )
                 for k in array_keys
@@ -742,24 +757,8 @@ class Plugin:
             bopp_out, array_out = self._run_independent(
                 y_resampled,
                 leading_shape=leading_shape,
-                effective_sr=effective_sr,
-                caller_sr=sr_val,
-                orig_n_samples=orig_n_samples,
-                requested=requested,
-                bopp_keys=bopp_keys,
-                array_keys=array_keys,
-                resolved_specs=resolved_specs,
-                backend_device=backend_device,
-                allow_grad=allow_grad,
-                warn_input_transfer=warn_input_transfer,
-                warn_output_transfer=warn_output_transfer,
-                out_target_ns=out_target_ns,
-                out_target_xp=out_target_xp,
-                out_target_dev=out_target_dev,
-                cond_parent_ids=cond_parent_ids,
-                bopp_mod=bopp_mod,
+                ctx=ctx,
                 stacklevel=stacklevel + 1,
-                kwargs=kwargs,
             )
 
         return {k: (bopp_out[k] if k in bopp_out else array_out[k]) for k in requested}
@@ -1059,31 +1058,26 @@ class Plugin:
         self,
         y_input: Any,
         *,
-        effective_sr: float,
-        requested: tuple[str, ...],
-        backend_device: Any,
-        allow_grad: bool,
-        warn_on_device_transfer: bool,
+        ctx: _ExecutionContext,
         stacklevel: int,
-        kwargs: Mapping[str, Any],
     ) -> Mapping[str, Any]:
         """Coerce ``y_input``, call ``backend.predict``, and verify returned mapping keys."""
         y_coerced = coerce_array(
             y_input,
             target_namespaces=self.input_spec.namespaces,
-            target_device=backend_device,
+            target_device=ctx.backend_device,
             target_dtypes=self.input_spec.dtypes,
             requires_contiguous=self.input_spec.requires_contiguous,
-            allow_grad=allow_grad,
-            warn_on_device_transfer=warn_on_device_transfer,
+            allow_grad=ctx.allow_grad,
+            warn_on_device_transfer=ctx.warn_input_transfer,
             stacklevel=stacklevel + 1,
         )
-        raw = self.backend.predict(y_coerced, cast("int", effective_sr), outputs=requested, **kwargs)
+        raw = self.backend.predict(y_coerced, cast("int", ctx.effective_sr), outputs=ctx.requested, **ctx.kwargs)
         if not isinstance(raw, Mapping):
             raise ParameterTypeError(
                 f"Plugin {self.name!r} predict() must return a Mapping, got {type(raw).__name__}."
             )
-        missing = [k for k in requested if k not in raw]
+        missing = [k for k in ctx.requested if k not in raw]
         if missing:
             raise ParameterKeyError(f"Plugin {self.name!r} predict() omitted requested output(s): {missing!r}.")
         return raw
@@ -1093,42 +1087,17 @@ class Plugin:
         y_flat: Any,
         *,
         leading_shape: tuple[int, ...],
-        effective_sr: float,
-        caller_sr: float,
-        orig_n_samples: int,
-        requested: tuple[str, ...],
-        bopp_keys: tuple[str, ...],
-        array_keys: tuple[str, ...],
-        resolved_specs: Mapping[str, BoppOutputSpec | ArrayOutputSpec],
-        backend_device: Any,
-        allow_grad: bool,
-        warn_input_transfer: bool,
-        warn_output_transfer: bool,
-        out_target_ns: NamespaceName,
-        out_target_xp: ModuleType | None,
-        out_target_dev: Any,
-        cond_parent_ids: list[str],
-        bopp_mod: Any,
+        ctx: _ExecutionContext,
         stacklevel: int,
-        kwargs: Mapping[str, Any],
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Execute ``channel_mode='independent'`` via batching or per-channel iteration."""
         n_items = int(y_flat.shape[0])
 
         # Fast batched path when only ArrayOutputSpec outputs are requested and backend is batchable.
-        if not bopp_keys and self.input_spec.batchable:
-            raw = self._invoke_single(
-                y_flat,
-                effective_sr=effective_sr,
-                requested=requested,
-                backend_device=backend_device,
-                allow_grad=allow_grad,
-                warn_on_device_transfer=warn_input_transfer,
-                stacklevel=stacklevel + 1,
-                kwargs=kwargs,
-            )
+        if not ctx.bopp_keys and self.input_spec.batchable:
+            raw = self._invoke_single(y_flat, ctx=ctx, stacklevel=stacklevel + 1)
             array_out: dict[str, Any] = {}
-            for k in array_keys:
+            for k in ctx.array_keys:
                 arr = raw[k]
                 if isinstance(arr, np.generic) or not array_api_compat.is_array_api_obj(arr):
                     raise ParameterTypeError(
@@ -1146,45 +1115,23 @@ class Plugin:
                 array_out[k] = self._postprocess_array_output(
                     arr_reshaped,
                     output_name=k,
-                    spec=cast("ArrayOutputSpec", resolved_specs[k]),
                     leading_shape=leading_shape,
-                    caller_sr=caller_sr,
-                    effective_sr=float(effective_sr),
-                    orig_n_samples=orig_n_samples,
-                    target_ns=out_target_ns,
-                    target_xp=out_target_xp,
-                    target_dev=out_target_dev,
-                    allow_grad=allow_grad,
-                    warn_on_device_transfer=warn_output_transfer,
+                    ctx=ctx,
                     stacklevel=stacklevel + 1,
                 )
             return {}, array_out
 
         # Per-channel / per-slice iteration.
-        per_channel_bopp: dict[str, list[Any]] = {k: [] for k in bopp_keys}
-        per_slice_array: dict[str, list[Any]] = {k: [] for k in array_keys}
+        per_channel_bopp: dict[str, list[Any]] = {k: [] for k in ctx.bopp_keys}
+        per_slice_array: dict[str, list[Any]] = {k: [] for k in ctx.array_keys}
 
         for idx in range(n_items):
-            raw_i = self._invoke_single(
-                y_flat[idx],
-                effective_sr=effective_sr,
-                requested=requested,
-                backend_device=backend_device,
-                allow_grad=allow_grad,
-                warn_on_device_transfer=warn_input_transfer,
-                stacklevel=stacklevel + 1,
-                kwargs=kwargs,
-            )
-            if bopp_keys:
-                processed_bopp = self._postprocess_bopp_outputs(
-                    {k: raw_i[k] for k in bopp_keys},
-                    resolved_specs=resolved_specs,
-                    cond_parent_ids=cond_parent_ids,
-                    bopp_mod=bopp_mod,
-                )
-                for k in bopp_keys:
+            raw_i = self._invoke_single(y_flat[idx], ctx=ctx, stacklevel=stacklevel + 1)
+            if ctx.bopp_keys:
+                processed_bopp = self._postprocess_bopp_outputs({k: raw_i[k] for k in ctx.bopp_keys}, ctx=ctx)
+                for k in ctx.bopp_keys:
                     per_channel_bopp[k].append(processed_bopp[k])
-            for k in array_keys:
+            for k in ctx.array_keys:
                 arr_i = raw_i[k]
                 if isinstance(arr_i, np.generic) or not array_api_compat.is_array_api_obj(arr_i):
                     raise ParameterTypeError(
@@ -1193,12 +1140,10 @@ class Plugin:
                     )
                 per_slice_array[k].append(arr_i)
 
-        bopp_out: dict[str, Any] = {}
-        for k in bopp_keys:
-            bopp_out[k] = bopp_mod.concat(per_channel_bopp[k], group_key="channel")
+        bopp_out = {k: ctx.bopp_mod.concat(per_channel_bopp[k], group_key="channel") for k in ctx.bopp_keys}
 
         array_out = {}
-        for k in array_keys:
+        for k in ctx.array_keys:
             slices = per_slice_array[k]
             core_shape = slices[0].shape
             if any(s.shape != core_shape for s in slices[1:]):
@@ -1213,16 +1158,8 @@ class Plugin:
             array_out[k] = self._postprocess_array_output(
                 arr_reshaped,
                 output_name=k,
-                spec=cast("ArrayOutputSpec", resolved_specs[k]),
                 leading_shape=leading_shape,
-                caller_sr=caller_sr,
-                effective_sr=float(effective_sr),
-                orig_n_samples=orig_n_samples,
-                target_ns=out_target_ns,
-                target_xp=out_target_xp,
-                target_dev=out_target_dev,
-                allow_grad=allow_grad,
-                warn_on_device_transfer=warn_output_transfer,
+                ctx=ctx,
                 stacklevel=stacklevel + 1,
             )
 
@@ -1233,16 +1170,8 @@ class Plugin:
         arr: Any,
         *,
         output_name: str,
-        spec: ArrayOutputSpec,
         leading_shape: tuple[int, ...],
-        caller_sr: float,
-        effective_sr: float,
-        orig_n_samples: int,
-        target_ns: NamespaceName,
-        target_xp: ModuleType | None,
-        target_dev: Any,
-        allow_grad: bool,
-        warn_on_device_transfer: bool,
+        ctx: _ExecutionContext,
         stacklevel: int,
     ) -> Any:
         """Validate shape, restore input rate/length when ``rate == 'input'``, and coerce container."""
@@ -1251,6 +1180,7 @@ class Plugin:
                 f"Plugin {self.name!r} output {output_name!r} expected an Array API array, got {type(arr).__name__}."
             )
 
+        spec = cast("ArrayOutputSpec", ctx.resolved_specs[output_name])
         core_ndim = arr.ndim - len(leading_shape)
         if spec.axes and core_ndim < len(spec.axes):
             raise ParameterShapeError(
@@ -1260,23 +1190,27 @@ class Plugin:
 
         out = arr
         if spec.rate == "input":
-            if effective_sr != caller_sr:
+            if float(ctx.effective_sr) != ctx.caller_sr:
+                out_dev = _safe_array_device(out)
+                out_is_non_cpu = out_dev is not None and not _is_cpu_device(out_dev)
+                target_is_cpu = ctx.out_target_dev is not None and _is_cpu_device(ctx.out_target_dev)
+                keep_numpy = ctx.out_target_ns == "numpy" or (out_is_non_cpu and target_is_cpu)
                 out = _resample_audio(
                     out,
-                    orig_sr=effective_sr,
-                    target_sr=caller_sr,
-                    wrap_output=(target_ns != "numpy"),
+                    orig_sr=float(ctx.effective_sr),
+                    target_sr=ctx.caller_sr,
+                    wrap_output=not keep_numpy,
                     stacklevel=stacklevel + 1,
                 )
-            out = _fix_length_axis_last(out, size=orig_n_samples)
+            out = _fix_length_axis_last(out, size=ctx.orig_n_samples)
 
         return _coerce_output_array(
             out,
-            target_ns=target_ns,
-            target_xp=target_xp,
-            target_dev=target_dev,
-            allow_grad=allow_grad,
-            warn_on_device_transfer=warn_on_device_transfer,
+            target_ns=ctx.out_target_ns,
+            target_xp=ctx.out_target_xp,
+            target_dev=ctx.out_target_dev,
+            allow_grad=ctx.allow_grad,
+            warn_on_device_transfer=ctx.warn_output_transfer,
             stacklevel=stacklevel + 1,
         )
 
@@ -1346,31 +1280,19 @@ class Plugin:
                     f"got {actual_conf!r}."
                 )
 
-        if spec.disjoint is not None:
-            if _is_unset(extent):
-                raise ParameterValueError(
-                    f"Plugin {self.name!r} output {output_name!r} declared disjoint={spec.disjoint}, "
-                    "but the returned annotation has no extent."
-                )
-            actual_disjoint = getattr(extent, "disjoint", None)
-            if actual_disjoint is not spec.disjoint:
-                raise ParameterValueError(
-                    f"Plugin {self.name!r} output {output_name!r} declared disjoint={spec.disjoint}, "
-                    f"got {actual_disjoint!r}."
-                )
-
-        if spec.exhaustive is not None:
-            if _is_unset(extent):
-                raise ParameterValueError(
-                    f"Plugin {self.name!r} output {output_name!r} declared exhaustive={spec.exhaustive}, "
-                    "but the returned annotation has no extent."
-                )
-            actual_exhaustive = getattr(extent, "exhaustive", None)
-            if actual_exhaustive is not spec.exhaustive:
-                raise ParameterValueError(
-                    f"Plugin {self.name!r} output {output_name!r} declared exhaustive={spec.exhaustive}, "
-                    f"got {actual_exhaustive!r}."
-                )
+        for flag_name, expected_flag in (("disjoint", spec.disjoint), ("exhaustive", spec.exhaustive)):
+            if expected_flag is not None:
+                if _is_unset(extent):
+                    raise ParameterValueError(
+                        f"Plugin {self.name!r} output {output_name!r} declared {flag_name}={expected_flag}, "
+                        "but the returned annotation has no extent."
+                    )
+                actual_flag = getattr(extent, flag_name, None)
+                if actual_flag is not expected_flag:
+                    raise ParameterValueError(
+                        f"Plugin {self.name!r} output {output_name!r} declared {flag_name}={expected_flag}, "
+                        f"got {actual_flag!r}."
+                    )
 
         if spec.groupings:
             raw_groupings = getattr(ann, "groupings", None)
@@ -1386,18 +1308,17 @@ class Plugin:
         self,
         raw_bopp: Mapping[str, Any],
         *,
-        resolved_specs: Mapping[str, BoppOutputSpec | ArrayOutputSpec],
-        cond_parent_ids: list[str],
-        bopp_mod: Any,
+        ctx: _ExecutionContext,
     ) -> dict[str, Any]:
         """Validate BOPP outputs, inject metadata, merge conditioning parents, and remap intra-dict IDs."""
-        import msgspec
+        msgspec: Any = importlib.import_module("msgspec")
 
+        bopp_mod = ctx.bopp_mod
         # 1. Validate each annotation against its BoppOutputSpec and record original IDs.
         orig_ids: dict[str, str] = {}
         working: dict[str, Any] = {}
         for k, ann in raw_bopp.items():
-            spec = cast("BoppOutputSpec", resolved_specs[k])
+            spec = cast("BoppOutputSpec", ctx.resolved_specs[k])
             self._validate_bopp_annotation(ann, output_name=k, spec=spec, bopp_mod=bopp_mod)
             ann_id = getattr(ann, "id", None)
             orig_ids[k] = str(bopp_mod.compute_annotation_id(ann)) if _is_unset(ann_id) else str(ann_id)
@@ -1415,8 +1336,9 @@ class Plugin:
 
             raw_parents = getattr(ann, "parents", None)
             existing_parents: list[str] = [] if (raw_parents is None or _is_unset(raw_parents)) else list(raw_parents)
-            if cond_parent_ids:
-                merged = list(dict.fromkeys([*existing_parents, *cond_parent_ids]))
+            if ctx.cond_parent_ids:
+                external_parents = [pid for pid in ctx.cond_parent_ids if pid != orig_ids[k]]
+                merged = list(dict.fromkeys([*existing_parents, *external_parents]))
                 if merged != existing_parents:
                     updates["parents"] = merged
 
