@@ -95,9 +95,7 @@ def _bopp_tag(struct: Any) -> str | None:
     if _is_unset(struct):
         return None
     config = getattr(struct, "__struct_config__", None)
-    if config is not None:
-        return cast("str | None", getattr(config, "tag", None))
-    return None
+    return cast("str | None", getattr(config, "tag", None))
 
 
 def _validate_positive_sr(sr: Any, *, name: str = "sr") -> float:
@@ -122,8 +120,6 @@ def _safe_array_device(x: Any) -> Any:
 
 def _is_power_of_two_ratio(orig_sr: float, target_sr: float) -> bool:
     """Return ``True`` if ``target_sr / orig_sr`` is an exact power of 2."""
-    if orig_sr == target_sr:
-        return True
     ratio = orig_sr / target_sr if orig_sr > target_sr else target_sr / orig_sr
     if not math.isfinite(ratio):
         return False
@@ -144,8 +140,6 @@ def _resample_audio(
     stacklevel: int,
 ) -> Any:
     """Resample ``arr`` along axis -1, using ``kaiser2x`` for power-of-2 ratios else ``soxr_hq``."""
-    if orig_sr == target_sr:
-        return arr
     res_type = "kaiser2x" if _is_power_of_two_ratio(orig_sr, target_sr) else "soxr_hq"
     return _fallback_to_numpy(
         core_audio.resample,
@@ -176,12 +170,13 @@ def _fix_length_axis_last(arr: Any, *, size: int) -> Any:
         return np.concatenate([arr, zeros], axis=-1)
 
     arr_dev = _safe_array_device(arr)
-    if arr_dev is not None:
-        try:
-            zeros = arr_xp.zeros(pad_shape, dtype=arr.dtype, device=arr_dev)
-        except TypeError:
-            zeros = arr_xp.zeros(pad_shape, dtype=arr.dtype)
-    else:
+    try:
+        zeros = (
+            arr_xp.zeros(pad_shape, dtype=arr.dtype, device=arr_dev)
+            if arr_dev is not None
+            else arr_xp.zeros(pad_shape, dtype=arr.dtype)
+        )
+    except TypeError:
         zeros = arr_xp.zeros(pad_shape, dtype=arr.dtype)
     return arr_xp.concat([arr, zeros], axis=-1)
 

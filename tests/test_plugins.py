@@ -1070,6 +1070,66 @@ def test_fake_array_api_container_roundtrip_strict_and_fallback(rng: np.random.G
     assert isinstance(out_no_dl, _FakeArray)
     assert out_no_dl.device == _FakeDevice("cuda:0")
 
+    # Explicit cross-device placement into concrete non-core Array API skips warning (warn_on_device_transfer=False)
+    with config_context(strict_array_api=True):
+        out_explicit_dev = sep_plugin.extract(
+            rng.standard_normal(4410).astype(np.float32), 44100, xp=_FAKE_XP, device=_FakeDevice("cuda:0")
+        )
+    assert isinstance(out_explicit_dev, _FakeArray)
+    assert out_explicit_dev.device == _FakeDevice("cuda:0")
+
+    # DLPack retry on contiguous copy succeeds without warning, and total DLPack failure falls back with warning
+    class _StrictContigFakeXP(_FakeXPNamespace):
+        def __init__(self, *, always_fail: bool = False) -> None:
+            super().__init__()
+            self._always_fail = always_fail
+
+        def from_dlpack(self, obj: Any) -> _FakeArray:
+            if self._always_fail or (isinstance(obj, np.ndarray) and not obj.flags.c_contiguous):
+                raise BufferError("contiguous buffer required")
+            return super().from_dlpack(obj)
+
+    class _NonContigNumpyPlugin:
+        name: ClassVar[str] = "noncontig-np"
+        description: ClassVar[str] = "Returns reversed NumPy array."
+        input_spec: ClassVar[PluginInputSpec] = PluginInputSpec(sr=None, channels=1)
+        outputs: ClassVar[Mapping[str, BoppOutputSpec | ArrayOutputSpec]] = {
+            "y": ArrayOutputSpec(description="Reversed", axes=("time",))
+        }
+
+        def predict(self, y: Any, sr: int, *, outputs: Sequence[str] | None = None, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG002
+            return {"y": y[::-1]}
+
+    nc_plugin = Plugin(_NonContigNumpyPlugin())
+    y_1d = rng.standard_normal(32).astype(np.float32)
+    with config_context(strict_array_api=True):
+        out_retried = nc_plugin.extract(y_1d, 22050, xp=_StrictContigFakeXP(always_fail=False))
+    assert isinstance(out_retried, _FakeArray)
+    np.testing.assert_allclose(out_retried._data, y_1d[::-1])
+
+    with pytest.warns(ArrayAPIFallbackWarning, match="DLPack bridge is unavailable"):
+        out_dl_fallback = nc_plugin.extract(y_1d, 22050, xp=_StrictContigFakeXP(always_fail=True))
+    assert isinstance(out_dl_fallback, _FakeArray)
+    np.testing.assert_allclose(out_dl_fallback._data, y_1d[::-1])
+
+    # _fix_length_axis_last fallback when target namespace zeros() does not accept device= kwarg
+    class _NoDevZerosXP(_FakeXPNamespace):
+        def zeros(self, shape: tuple[int, ...], *, dtype: Any = None) -> _FakeArray:  # type: ignore[override]
+            return _FakeArray(np.zeros(shape, dtype=dtype), device=_FakeDevice("cpu"))
+
+    class _NoDevFakeArray(_FakeArray):
+        def __array_namespace__(self, api_version: str | None = None) -> Any:
+            return _NO_DEV_XP
+
+        def __getitem__(self, key: Any) -> _NoDevFakeArray:
+            return _NoDevFakeArray(self._data[key], device=self._device)
+
+    _NO_DEV_XP = _NoDevZerosXP()
+    out_nodev_pad = Plugin(_ShortFakePlugin()).extract(
+        _NoDevFakeArray(rng.standard_normal(32).astype(np.float32)), 44100
+    )
+    assert out_nodev_pad.shape == (32,)
+
 
 @pytest.mark.array_api
 def test_array_api_strict_container_roundtrip_and_strict_mode(rng: np.random.Generator):
@@ -1238,7 +1298,10 @@ def test_torch_requires_grad_and_dlpack_buffers(rng: np.random.Generator):
     out_nn_grad.sum().backward()
     assert t_44k_grad.grad is not None and torch.allclose(t_44k_grad.grad, torch.full_like(t_44k_grad, 2.0))
 
-    # 6. Torch tensor into NumPy plugin rejects requires_grad=True even if grad_capable=True (cross-framework)
+    # 6. Torch tensor into NumPy plugin or concrete non-core Array API rejects requires_grad=True
+    with pytest.raises(ParameterTypeError, match="requires_grad=True"):
+        plugin_grad.extract(t_grad, 22050, xp=_FAKE_XP)
+
     class _CrossGradNumpyPlugin(_StereoSeparatorPlugin):
         grad_capable: ClassVar[bool] = True
 
@@ -1476,6 +1539,43 @@ def test_bopp_output_validation_errors(rng: np.random.Generator):
     ann_rich: Any = Plugin(_RichParamsBopp()).annotate(np.zeros(44100, dtype=np.float32), 44100)
     assert ann_rich.metadata.parameters == {"bpath": "weights/model.bin", "pair": [1, 2], "custom": "CustomObj(42)"}
 
+    # Cyclic intra-dict parent references terminate cleanly within max_passes without infinite recursion
+    class _CyclicBoppPlugin:
+        name: ClassVar[str] = "cyclic"
+        description: ClassVar[str] = "Returns two mutually referencing annotations."
+        input_spec: ClassVar[PluginInputSpec] = PluginInputSpec(sr=None, channels=1)
+        outputs: ClassVar[Mapping[str, BoppOutputSpec | ArrayOutputSpec]] = {
+            "a": BoppOutputSpec(description="A", payload="beat", extent="time"),
+            "b": BoppOutputSpec(description="B", payload="tempo", extent="time"),
+        }
+
+        def predict(self, y: Any, sr: int, *, outputs: Sequence[str] | None = None, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG002
+            a0 = bopp.create(
+                media_id="audio:cyc",
+                payload_type="beat",
+                value=[1],
+                extent_type="time",
+                time=[0.0],
+                disjoint=True,
+                exhaustive=False,
+            )
+            b0 = bopp.create(
+                media_id="audio:cyc",
+                payload_type="tempo",
+                value=[120.0],
+                extent_type="time",
+                time=[0.0],
+                disjoint=True,
+                exhaustive=False,
+                parents=[str(a0.id)],
+            )
+            a0.parents = [str(b0.id)]
+            return {"a": a0, "b": b0}
+
+    cyc_res = Plugin(_CyclicBoppPlugin()).run(np.zeros(64, dtype=np.float32), 22050)
+    assert set(cyc_res) == {"a", "b"}
+    assert bopp.validate(cyc_res["a"]) and bopp.validate(cyc_res["b"])
+
 
 def test_array_and_input_validation_errors(rng: np.random.Generator):
     y = rng.standard_normal(512).astype(np.float32)
@@ -1599,7 +1699,18 @@ def test_array_and_input_validation_errors(rng: np.random.Generator):
         )
 
 
-def test_array_only_plugin_never_imports_bopp_and_missing_bopp_error():
+def test_array_only_plugin_never_imports_bopp_and_missing_bopp_error(monkeypatch: pytest.MonkeyPatch):
+    from librosa.plugins.runner import _collect_conditioning_parent_ids, _import_bopp, _is_power_of_two_ratio
+
+    # In-process coverage for missing/unloaded bopp helpers and overflow ratio guard
+    assert _is_power_of_two_ratio(1e308, 1e-308) is False
+    monkeypatch.setitem(sys.modules, "bopp", None)
+    assert _collect_conditioning_parent_ids({"x": 1}) == []
+    with pytest.raises(ImportError, match=r"librosa\[plugins\]"):
+        _import_bopp()
+    monkeypatch.delitem(sys.modules, "bopp")
+    assert _collect_conditioning_parent_ids({"x": 1}) == []
+
     code = """
 import sys
 import numpy as np
