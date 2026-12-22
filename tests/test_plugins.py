@@ -1365,7 +1365,7 @@ def test_jax_jit_tracer_guard_and_passthrough():
 # ---------------------------------------------------------------------------
 
 
-def test_bopp_and_array_output_validation_errors(rng: np.random.Generator):
+def test_bopp_output_validation_errors(rng: np.random.Generator):
     bopp = pytest.importorskip("bopp")
 
     def _make_single_bopp_plugin(spec: BoppOutputSpec, ret_val: Any) -> Plugin:
@@ -1440,6 +1440,33 @@ def test_bopp_and_array_output_validation_errors(rng: np.random.Generator):
             BoppOutputSpec(description="d", payload="beat", groupings=frozenset({"meter"})), valid_beat
         ).annotate(y, 22050)
 
+    # Bad get_params() return type and _json_sanitize edge cases (bytes PathLike, tuple, custom object)
+    class _BytesPath:
+        def __fspath__(self) -> bytes:
+            return b"weights/model.bin"
+
+    class _CustomObj:
+        def __repr__(self) -> str:
+            return "CustomObj(42)"
+
+    class _BadParamsBopp(_CremaChordPlugin):
+        def get_params(self) -> Any:
+            return "not-a-mapping"
+
+    with pytest.raises(ParameterTypeError, match=r"get_params\(\) must return a Mapping"):
+        Plugin(_BadParamsBopp()).annotate(np.zeros(44100, dtype=np.float32), 44100)
+
+    class _RichParamsBopp(_CremaChordPlugin):
+        def get_params(self) -> dict[str, Any]:
+            return {"bpath": _BytesPath(), "pair": (1, 2), "custom": _CustomObj()}
+
+    ann_rich: Any = Plugin(_RichParamsBopp()).annotate(np.zeros(44100, dtype=np.float32), 44100)
+    assert ann_rich.metadata.parameters == {"bpath": "weights/model.bin", "pair": [1, 2], "custom": "CustomObj(42)"}
+
+
+def test_array_and_input_validation_errors(rng: np.random.Generator):
+    y = rng.standard_normal(512).astype(np.float32)
+
     # Array output validation errors
     class _BadArrayPlugin:
         name: ClassVar[str] = "bad-arr"
@@ -1461,6 +1488,10 @@ def test_bopp_and_array_output_validation_errors(rng: np.random.Generator):
         Plugin(_BadArrayPlugin({})).run(y, 22050)
     with pytest.raises(ParameterTypeError, match="expected an Array API array"):
         Plugin(_BadArrayPlugin({"feat": "not-an-array"})).extract(y, 22050)
+    with pytest.raises(ParameterTypeError, match="must be an Array API array"):
+        Plugin(_BadArrayPlugin({"feat": "not-an-array"})).extract(
+            np.zeros((2, 64), dtype=np.float32), 22050, channel_mode="independent"
+        )
     with pytest.raises(ParameterShapeError, match="expected at least 2 core"):
         Plugin(_BadArrayPlugin({"feat": np.zeros(10, dtype=np.float32)})).extract(y, 22050)
 
@@ -1482,9 +1513,12 @@ def test_bopp_and_array_output_validation_errors(rng: np.random.Generator):
             np.zeros((2, 64), dtype=np.float32), 22050, channel_mode="independent"
         )
 
-    # Input & argument validation
+    # Input & argument validation (including plain Python sequence input and output deduplication)
     p = Plugin(_FramedRatePlugin())
     assert p.run(y, 16000, outputs=[]) == {}
+    dedup = p.run([0.0] * 320, 16000, outputs=["frames", "frames"])
+    assert list(dedup.keys()) == ["frames"]
+    assert dedup["frames"].shape == (3, 2)
     with pytest.raises(ParameterTypeError, match="outputs must be a sequence"):
         p.run(y, 16000, outputs="frames")
     with pytest.raises(ParameterTypeError, match="output must be a str"):
@@ -1550,29 +1584,6 @@ def test_bopp_and_array_output_validation_errors(rng: np.random.Generator):
         Plugin(_InconsistentSlicePlugin(bad_type=True)).extract(
             np.zeros((2, 16), dtype=np.float32), 22050, channel_mode="independent"
         )
-
-    # Bad get_params() return type and _json_sanitize edge cases (bytes PathLike, tuple, custom object)
-    class _BytesPath:
-        def __fspath__(self) -> bytes:
-            return b"weights/model.bin"
-
-    class _CustomObj:
-        def __repr__(self) -> str:
-            return "CustomObj(42)"
-
-    class _BadParamsBopp(_CremaChordPlugin):
-        def get_params(self) -> Any:
-            return "not-a-mapping"
-
-    with pytest.raises(ParameterTypeError, match=r"get_params\(\) must return a Mapping"):
-        Plugin(_BadParamsBopp()).annotate(np.zeros(44100, dtype=np.float32), 44100)
-
-    class _RichParamsBopp(_CremaChordPlugin):
-        def get_params(self) -> dict[str, Any]:
-            return {"bpath": _BytesPath(), "pair": (1, 2), "custom": _CustomObj()}
-
-    ann_rich: Any = Plugin(_RichParamsBopp()).annotate(np.zeros(44100, dtype=np.float32), 44100)
-    assert ann_rich.metadata.parameters == {"bpath": "weights/model.bin", "pair": [1, 2], "custom": "CustomObj(42)"}
 
 
 def test_array_only_plugin_never_imports_bopp_and_missing_bopp_error():
