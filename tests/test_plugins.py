@@ -197,10 +197,10 @@ _FAKE_XP = _FakeXPNamespace()
 # ---------------------------------------------------------------------------
 
 
-class _CremaChordPlugin:
-    """(a) Single-output BOPP estimator (crema-like)."""
+class _ChordEstimatorPlugin:
+    """(a) Single-output BOPP chord estimator."""
 
-    name: ClassVar[str] = "crema"
+    name: ClassVar[str] = "chord-estimator"
     description: ClassVar[str] = "Chord estimator returning a BOPP chord annotation."
     input_spec: ClassVar[PluginInputSpec] = PluginInputSpec(
         namespaces=frozenset({"numpy"}),
@@ -267,12 +267,12 @@ class _CremaChordPlugin:
         if self.preset_metadata:
             extra["metadata"] = bopp.create_metadata(
                 "algorithm",
-                algorithm_id="custom-crema",
+                algorithm_id="custom-chord-model",
                 version="9.9.9",
                 parameters={"preset": True},
             )
         ann = bopp.create(
-            media_id="audio:crema_test",
+            media_id="audio:chord_test",
             payload_type="chord",
             value=["C:maj", "G:maj"],
             extent_type="time_interval",
@@ -290,10 +290,10 @@ class _CremaChordPlugin:
         return {"chords": ann}
 
 
-class _BeatThisPlugin:
-    """(b) Multi-output heterogeneous plugin (beat_this-like) with intra-dict parents."""
+class _BeatEstimatorPlugin:
+    """(b) Multi-output heterogeneous beat, tempo, and activation plugin with intra-dict parents."""
 
-    name: ClassVar[str] = "beat-this"
+    name: ClassVar[str] = "beat-estimator"
     description: ClassVar[str] = "Multi-output beat, tempo, and activation estimator."
     input_spec: ClassVar[PluginInputSpec] = PluginInputSpec(
         namespaces=frozenset({"numpy"}),
@@ -346,7 +346,7 @@ class _BeatThisPlugin:
         beats_ann = None
         if "beats" in requested or "tempo" in requested:
             beats_ann = bopp.create(
-                media_id="audio:beat_this",
+                media_id="audio:beat_test",
                 payload_type="beat",
                 value=[1, 2, 3, 4],
                 extent_type="time",
@@ -363,7 +363,7 @@ class _BeatThisPlugin:
         if "tempo" in requested:
             assert beats_ann is not None
             out["tempo"] = bopp.create(
-                media_id="audio:beat_this",
+                media_id="audio:beat_test",
                 payload_type="tempo",
                 value=[120.0],
                 extent_type="time",
@@ -380,10 +380,10 @@ class _BeatThisPlugin:
         return out
 
 
-class _HTDemucsPlugin:
-    """(c) Stereo audio separator (htdemucs-like): channels=2, rate='input'."""
+class _StereoSeparatorPlugin:
+    """(c) Stereo audio separator: channels=2, rate='input'."""
 
-    name: ClassVar[str] = "htdemucs"
+    name: ClassVar[str] = "stereo-separator"
     description: ClassVar[str] = "4-stem stereo audio source separator."
     input_spec: ClassVar[PluginInputSpec] = PluginInputSpec(
         namespaces=frozenset({"numpy"}),
@@ -488,11 +488,11 @@ class _FramedRatePlugin:
 
 
 # ---------------------------------------------------------------------------
-# 1. Single-output BOPP estimator (crema-like): metadata & conditioning parents
+# 1. Single-output BOPP chord estimator: metadata & conditioning parents
 # ---------------------------------------------------------------------------
 
 
-def test_crema_single_bopp_metadata_resampling_and_conditioning_parents(
+def test_chord_single_bopp_metadata_resampling_and_conditioning_parents(
     monkeypatch: pytest.MonkeyPatch,
     rng: np.random.Generator,
 ):
@@ -501,17 +501,22 @@ def test_crema_single_bopp_metadata_resampling_and_conditioning_parents(
         monkeypatch,
         [
             _MockEntryPoint(
-                "crema", "crema_pkg:Crema", loader=_CremaChordPlugin, dist_name="crema-pkg", dist_version="2.0.1"
+                "chord-estimator",
+                "chord_pkg:ChordEstimator",
+                loader=_ChordEstimatorPlugin,
+                dist_name="chord-pkg",
+                dist_version="2.0.1",
             )
         ],
     )
 
-    plugin = librosa.plugins.load("crema", threshold=0.75, model_path=Path("models/model.pt"))
+    model_path = Path("models/model.pt")
+    plugin = librosa.plugins.load("chord-estimator", threshold=0.75, model_path=model_path)
 
     # Power-of-2 resampling (22050 -> 44100 via kaiser2x) + stereo downmix in channel_mode="mono"
     y_stereo = rng.standard_normal((2, 22050)).astype(np.float32)
     cond = bopp.create(
-        media_id="audio:crema_test",
+        media_id="audio:chord_test",
         payload_type="beat",
         value=[1, 2],
         extent_type="time",
@@ -520,7 +525,7 @@ def test_crema_single_bopp_metadata_resampling_and_conditioning_parents(
         exhaustive=False,
     )
     cond_unset_id = bopp.create(
-        media_id="audio:crema_test",
+        media_id="audio:chord_test",
         payload_type="tempo",
         value=[120.0],
         extent_type="time",
@@ -538,16 +543,16 @@ def test_crema_single_bopp_metadata_resampling_and_conditioning_parents(
         extra_conditioning={"priors": [cond_unset_id, cond]},
     )
 
-    assert isinstance(plugin.backend, _CremaChordPlugin)
+    assert isinstance(plugin.backend, _ChordEstimatorPlugin)
     assert plugin.backend.last_sr == 44100
     assert plugin.backend.last_shape == (44100,)
     assert bopp.validate(ann)
     assert bopp.validate_annotation_id(ann)
-    assert ann.metadata.algorithm_id == "crema-pkg:_CremaChordPlugin"
+    assert ann.metadata.algorithm_id == "chord-pkg:_ChordEstimatorPlugin"
     assert ann.metadata.version == "2.0.1"
     assert ann.metadata.parameters == {
         "threshold": pytest.approx(0.75),
-        "model_path": "models/model.pt",
+        "model_path": str(model_path),
         "tags": ["pop", "rock"],
         "non_finite": "nan",
     }
@@ -570,41 +575,45 @@ def test_crema_single_bopp_metadata_resampling_and_conditioning_parents(
     assert bopp.validate(echoed) and bopp.validate_annotation_id(echoed)
 
     # Non-power-of-2 resampling (16000 -> 44100 via soxr_hq) and preserving preset metadata
-    plugin_preset = librosa.plugins.load("crema", preset_metadata=True)
+    plugin_preset = librosa.plugins.load("chord-estimator", preset_metadata=True)
     y_16k = rng.standard_normal(16000).astype(np.float32)
     ann_preset: Any = plugin_preset.annotate(y_16k, 16000)
-    assert isinstance(plugin_preset.backend, _CremaChordPlugin)
+    assert isinstance(plugin_preset.backend, _ChordEstimatorPlugin)
     assert plugin_preset.backend.last_sr == 44100
-    assert ann_preset.metadata.algorithm_id == "custom-crema"
+    assert ann_preset.metadata.algorithm_id == "custom-chord-model"
     assert ann_preset.metadata.version == "9.9.9"
     assert bopp.validate_annotation_id(ann_preset)
 
     # Fallback to init_kwargs when backend has no get_params()
-    class _NoGetParamsCrema(_CremaChordPlugin):
-        name: ClassVar[str] = "crema-init"
+    class _NoGetParamsChord(_ChordEstimatorPlugin):
+        name: ClassVar[str] = "chord-init"
         get_params = None  # type: ignore[assignment]
 
     _patch_entry_points(
         monkeypatch,
         [
             _MockEntryPoint(
-                "crema-init", "crema_pkg:Crema", loader=_NoGetParamsCrema, dist_name=None, dist_version=None
+                "chord-init",
+                "chord_pkg:ChordEstimator",
+                loader=_NoGetParamsChord,
+                dist_name=None,
+                dist_version=None,
             )
         ],
     )
-    p_init = librosa.plugins.load("crema-init", threshold=0.25)
+    p_init = librosa.plugins.load("chord-init", threshold=0.25)
     ann_init: Any = p_init.annotate(rng.standard_normal(44100).astype(np.float32), 44100)
-    assert ann_init.metadata.algorithm_id == _NoGetParamsCrema.__qualname__
+    assert ann_init.metadata.algorithm_id == _NoGetParamsChord.__qualname__
     assert ann_init.metadata.version == "unknown"
     assert ann_init.metadata.parameters == {"threshold": 0.25}
 
 
 # ---------------------------------------------------------------------------
-# 2. Multi-output heterogeneous plugin (beat_this-like) & intra-dict parents
+# 2. Multi-output heterogeneous beat plugin & intra-dict parents
 # ---------------------------------------------------------------------------
 
 
-def test_beat_this_multi_output_parents_remapping_and_strict_accessors(
+def test_beat_multi_output_parents_remapping_and_strict_accessors(
     monkeypatch: pytest.MonkeyPatch,
     rng: np.random.Generator,
 ):
@@ -613,17 +622,21 @@ def test_beat_this_multi_output_parents_remapping_and_strict_accessors(
         monkeypatch,
         [
             _MockEntryPoint(
-                "beat-this", "bt:BeatThis", loader=_BeatThisPlugin, dist_name="beat-this", dist_version="0.4.0"
+                "beat-estimator",
+                "beat_pkg:BeatEstimator",
+                loader=_BeatEstimatorPlugin,
+                dist_name="beat-pkg",
+                dist_version="0.4.0",
             )
         ],
     )
 
-    plugin = librosa.plugins.load("beat-this", dbn=True)
+    plugin = librosa.plugins.load("beat-estimator", dbn=True)
     y = rng.standard_normal(22050 * 2).astype(np.float32)
 
     # Conditioning annotation forces ID updates AND metadata injection also updates beats.id
     cond = bopp.create(
-        media_id="audio:beat_this",
+        media_id="audio:beat_test",
         payload_type="key_mode",
         value=["C:major"],
         extent_type="time",
@@ -639,7 +652,7 @@ def test_beat_this_multi_output_parents_remapping_and_strict_accessors(
     acts = res["activations"]
 
     # beats.id changed due to metadata injection + conditioning parent; tempo.parents MUST point to new beats.id!
-    assert isinstance(plugin.backend, _BeatThisPlugin)
+    assert isinstance(plugin.backend, _BeatEstimatorPlugin)
     assert str(beats_ann.id) != plugin.backend.last_old_beats_id
     assert beats_ann.parents == [str(cond.id)]
     assert tempo_ann.parents == [str(beats_ann.id), str(cond.id)]
@@ -670,9 +683,9 @@ def test_beat_this_multi_output_parents_remapping_and_strict_accessors(
     with pytest.raises(TypeError, match="BoppOutputSpec"):
         plugin.extract(y, 22050, output="beats")
     with pytest.raises(ParameterError, match="no ArrayOutputSpec"):
-        Plugin(_CremaChordPlugin()).extract(y, 22050)
+        Plugin(_ChordEstimatorPlugin()).extract(y, 22050)
     with pytest.raises(ParameterError, match="no BoppOutputSpec"):
-        Plugin(_HTDemucsPlugin()).annotate(rng.standard_normal((2, 1000)).astype(np.float32), 44100)
+        Plugin(_StereoSeparatorPlugin()).annotate(rng.standard_normal((2, 1000)).astype(np.float32), 44100)
 
 
 def test_bopp_three_hop_intra_dict_parent_chain_remapping():
@@ -738,19 +751,19 @@ def test_bopp_three_hop_intra_dict_parent_chain_remapping():
 
 
 # ---------------------------------------------------------------------------
-# 3. Stereo separator (htdemucs-like): channels=2, rate='input', shape[-1]
+# 3. Stereo separator: channels=2, rate='input', shape[-1]
 # ---------------------------------------------------------------------------
 
 
-def test_htdemucs_stereo_promotion_no_downmix_and_rate_input_restoration(
+def test_stereo_separator_promotion_no_downmix_and_rate_input_restoration(
     monkeypatch: pytest.MonkeyPatch,
     rng: np.random.Generator,
 ):
     _patch_entry_points(
         monkeypatch,
-        [_MockEntryPoint("htdemucs", "demucs:HTDemucs", loader=_HTDemucsPlugin)],
+        [_MockEntryPoint("stereo-separator", "sep_pkg:StereoSeparator", loader=_StereoSeparatorPlugin)],
     )
-    plugin = librosa.plugins.load("htdemucs", n_stems=4)
+    plugin = librosa.plugins.load("stereo-separator", n_stems=4)
 
     # rate() with rate="input"
     with pytest.raises(ParameterValueError, match="pass sr="):
@@ -762,7 +775,7 @@ def test_htdemucs_stereo_promotion_no_downmix_and_rate_input_restoration(
     # resampled back to 16 kHz, trimmed/padded to exact original length, and stereo NOT downmixed!
     y_mono = rng.standard_normal(1003).astype(np.float32)
     stems = plugin.extract(y_mono, 16000)
-    assert isinstance(plugin.backend, _HTDemucsPlugin)
+    assert isinstance(plugin.backend, _StereoSeparatorPlugin)
     assert plugin.backend.last_sr == 44100
     assert plugin.backend.last_input_shape is not None
     assert plugin.backend.last_input_shape[0] == 2
@@ -781,12 +794,12 @@ def test_htdemucs_stereo_promotion_no_downmix_and_rate_input_restoration(
     assert stems_st.shape == (4, 2, 2048)
 
     # Padding & trimming on axis -1 when backend shifts output length
-    plugin_short = librosa.plugins.load("htdemucs", n_stems=2, trim_delta=-7)
+    plugin_short = librosa.plugins.load("stereo-separator", n_stems=2, trim_delta=-7)
     out_padded = plugin_short.extract(y_stereo, 44100)
     assert out_padded.shape == (2, 2, 2048)
     np.testing.assert_array_equal(out_padded[..., -7:], 0.0)
 
-    plugin_long = librosa.plugins.load("htdemucs", n_stems=2, trim_delta=9)
+    plugin_long = librosa.plugins.load("stereo-separator", n_stems=2, trim_delta=9)
     out_trimmed = plugin_long.extract(y_stereo, 44100)
     assert out_trimmed.shape == (2, 2, 2048)
 
@@ -888,16 +901,16 @@ def test_channel_modes_independent_batchable_nonbatchable_and_bopp(
 
     # BOPP independent channel_mode checks
     bopp = pytest.importorskip("bopp")
-    crema = Plugin(_CremaChordPlugin())
+    chord_plugin = Plugin(_ChordEstimatorPlugin())
     y_2d = rng.standard_normal((2, 44100)).astype(np.float32)
     y_3d_bopp = rng.standard_normal((2, 2, 44100)).astype(np.float32)
 
     with pytest.raises(ParameterError, match="at most 2D"):
-        crema.annotate(y_3d_bopp, 44100, channel_mode="independent")
+        chord_plugin.annotate(y_3d_bopp, 44100, channel_mode="independent")
 
     if not hasattr(bopp, "concat"):
         with pytest.raises(NotImplementedError, match=r"bopp>=0\.2"):
-            crema.annotate(y_2d, 44100, channel_mode="independent")
+            chord_plugin.annotate(y_2d, 44100, channel_mode="independent")
 
     # Simulate bopp>=0.2 with bopp.concat(..., group_key="channel"), including mixed Bopp + Array outputs
     concat_calls: list[tuple[list[Any], str]] = []
@@ -907,17 +920,17 @@ def test_channel_modes_independent_batchable_nonbatchable_and_bopp(
         return anns[0]
 
     monkeypatch.setattr(bopp, "concat", _fake_concat, raising=False)
-    merged = crema.annotate(y_2d, 44100, channel_mode="independent")
+    merged = chord_plugin.annotate(y_2d, 44100, channel_mode="independent")
     assert len(concat_calls) == 1
     anns_passed, gkey = concat_calls[0]
     assert gkey == "channel"
     assert len(anns_passed) == 2
-    assert all(bopp.validate(a) and a.metadata.algorithm_id == "_CremaChordPlugin" for a in anns_passed)
+    assert all(bopp.validate(a) and a.metadata.algorithm_id == "_ChordEstimatorPlugin" for a in anns_passed)
     assert merged is anns_passed[0]
 
     # Mixed Bopp + Array outputs under channel_mode="independent" with bopp.concat
-    beat_this = Plugin(_BeatThisPlugin())
-    mixed_res = beat_this.run(rng.standard_normal((2, 22050)).astype(np.float32), 22050, channel_mode="independent")
+    beat_plugin = Plugin(_BeatEstimatorPlugin())
+    mixed_res = beat_plugin.run(rng.standard_normal((2, 22050)).astype(np.float32), 22050, channel_mode="independent")
     assert set(mixed_res) == {"beats", "tempo", "activations"}
     assert mixed_res["activations"].shape == (2, 2, 50)
 
@@ -949,12 +962,12 @@ def test_fake_array_api_container_roundtrip_strict_and_fallback(rng: np.random.G
     assert out_int.shape == (2, 10)
 
     # (2) NumPy-only plugin with CPU DLPack-capable _FakeArray at matching sr -> zero warning even in strict mode!
-    demucs = Plugin(_HTDemucsPlugin(n_stems=2))
+    sep_plugin = Plugin(_StereoSeparatorPlugin(n_stems=2))
     y_fake_44k = _FakeArray(rng.standard_normal(4410).astype(np.float32))
     y_fake_1ch = _FakeArray(rng.standard_normal((1, 4410)).astype(np.float32))
     with config_context(strict_array_api=True):
-        stems_fake = demucs.extract(y_fake_44k, 44100)
-        stems_1ch = demucs.extract(y_fake_1ch, 44100)
+        stems_fake = sep_plugin.extract(y_fake_44k, 44100)
+        stems_1ch = sep_plugin.extract(y_fake_1ch, 44100)
     assert isinstance(stems_fake, _FakeArray)
     assert stems_fake.shape == (2, 2, 4410)
     assert isinstance(stems_1ch, _FakeArray)
@@ -963,9 +976,9 @@ def test_fake_array_api_container_roundtrip_strict_and_fallback(rng: np.random.G
     # (3) Resampling non-NumPy input emits ONE ArrayAPIFallbackWarning pointing to caller (no redundant bounce)
     y_fake_22k = _FakeArray(rng.standard_normal(2205).astype(np.float32))
     with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError, match="resampling"):
-        demucs.extract(y_fake_22k, 22050)
+        sep_plugin.extract(y_fake_22k, 22050)
     with pytest.warns(ArrayAPIFallbackWarning, match="resampling") as rec_extract:
-        stems_resampled = demucs.extract(y_fake_22k, 22050)
+        stems_resampled = sep_plugin.extract(y_fake_22k, 22050)
     assert isinstance(stems_resampled, _FakeArray)
     assert stems_resampled.shape == (2, 2, 2205)
     assert len(rec_extract) == 1
@@ -973,7 +986,7 @@ def test_fake_array_api_container_roundtrip_strict_and_fallback(rng: np.random.G
 
     # Verify warning stacklevel points to caller for run() and channel_mode="independent" too
     with pytest.warns(ArrayAPIFallbackWarning, match="resampling") as rec_run:
-        demucs.run(y_fake_22k, 22050)
+        sep_plugin.run(y_fake_22k, 22050)
     assert len(rec_run) == 1
     assert rec_run[0].filename == __file__
 
@@ -982,7 +995,7 @@ def test_fake_array_api_container_roundtrip_strict_and_fallback(rng: np.random.G
         rng.standard_normal(2205).astype(np.float32), device=_FakeDevice("cuda:0"), allow_dlpack=False
     )
     with pytest.warns(ArrayAPIFallbackWarning, match="resampling") as rec_single_bounce:
-        out_single_bounce = demucs.extract(y_fake_cuda_22k, 22050, xp="numpy")
+        out_single_bounce = sep_plugin.extract(y_fake_cuda_22k, 22050, xp="numpy")
     assert isinstance(out_single_bounce, np.ndarray)
     assert len(rec_single_bounce) == 1
     assert rec_single_bounce[0].filename == __file__
@@ -1008,9 +1021,9 @@ def test_fake_array_api_container_roundtrip_strict_and_fallback(rng: np.random.G
 
     # (5) Explicit xp overrides (string "numpy", string "array_api", module _FAKE_XP) & device transfer
     with config_context(strict_array_api=True):
-        stems_np = demucs.extract(y_fake_44k, 44100, xp="numpy")
-        stems_any = demucs.extract(y_fake_44k, 44100, xp="array_api")
-        stems_mod = demucs.extract(rng.standard_normal(4410).astype(np.float32), 44100, xp=_FAKE_XP)
+        stems_np = sep_plugin.extract(y_fake_44k, 44100, xp="numpy")
+        stems_any = sep_plugin.extract(y_fake_44k, 44100, xp="array_api")
+        stems_mod = sep_plugin.extract(rng.standard_normal(4410).astype(np.float32), 44100, xp=_FAKE_XP)
     assert isinstance(stems_np, np.ndarray)
     assert isinstance(stems_any, np.ndarray)
     assert isinstance(stems_mod, _FakeArray)
@@ -1053,7 +1066,7 @@ def test_fake_array_api_container_roundtrip_strict_and_fallback(rng: np.random.G
         rng.standard_normal(4410).astype(np.float32), device=_FakeDevice("cuda:0"), allow_dlpack=False
     )
     with pytest.warns(ArrayAPIFallbackWarning):
-        out_no_dl = demucs.extract(y_no_dl, 44100)
+        out_no_dl = sep_plugin.extract(y_no_dl, 44100)
     assert isinstance(out_no_dl, _FakeArray)
     assert out_no_dl.device == _FakeDevice("cuda:0")
 
@@ -1074,19 +1087,19 @@ def test_array_api_strict_container_roundtrip_and_strict_mode(rng: np.random.Gen
     assert out_indep.shape == (2, 3, 10)
 
     # NumPy plugin bridged via DLPack preserves array_api_strict container-in == container-out
-    demucs = Plugin(_HTDemucsPlugin(n_stems=2))
+    sep_plugin = Plugin(_StereoSeparatorPlugin(n_stems=2))
     y_strict_44k = strict_xp.asarray(rng.standard_normal(4410).astype(np.float32))
     with config_context(strict_array_api=True):
-        stems = demucs.extract(y_strict_44k, 44100)
+        stems = sep_plugin.extract(y_strict_44k, 44100)
     assert stems.__array_namespace__() is strict_xp
     assert stems.shape == (2, 2, 4410)
 
     # Resampling array_api_strict triggers ArrayAPIFallbackWarning / strict mode error
     y_strict_22k = strict_xp.asarray(rng.standard_normal(2205).astype(np.float32))
     with config_context(strict_array_api=True), pytest.raises(LibrosaNotImplementedError, match="resampling"):
-        demucs.extract(y_strict_22k, 22050)
+        sep_plugin.extract(y_strict_22k, 22050)
     with pytest.warns(ArrayAPIFallbackWarning, match="resampling"):
-        stems_22k = demucs.extract(y_strict_22k, 22050)
+        stems_22k = sep_plugin.extract(y_strict_22k, 22050)
     assert stems_22k.__array_namespace__() is strict_xp
     assert stems_22k.shape == (2, 2, 2205)
 
@@ -1226,7 +1239,7 @@ def test_torch_requires_grad_and_dlpack_buffers(rng: np.random.Generator):
     assert t_44k_grad.grad is not None and torch.allclose(t_44k_grad.grad, torch.full_like(t_44k_grad, 2.0))
 
     # 6. Torch tensor into NumPy plugin rejects requires_grad=True even if grad_capable=True (cross-framework)
-    class _CrossGradNumpyPlugin(_HTDemucsPlugin):
+    class _CrossGradNumpyPlugin(_StereoSeparatorPlugin):
         grad_capable: ClassVar[bool] = True
 
     with pytest.raises(ParameterTypeError, match="requires_grad=True"):
@@ -1449,14 +1462,14 @@ def test_bopp_output_validation_errors(rng: np.random.Generator):
         def __repr__(self) -> str:
             return "CustomObj(42)"
 
-    class _BadParamsBopp(_CremaChordPlugin):
+    class _BadParamsBopp(_ChordEstimatorPlugin):
         def get_params(self) -> Any:
             return "not-a-mapping"
 
     with pytest.raises(ParameterTypeError, match=r"get_params\(\) must return a Mapping"):
         Plugin(_BadParamsBopp()).annotate(np.zeros(44100, dtype=np.float32), 44100)
 
-    class _RichParamsBopp(_CremaChordPlugin):
+    class _RichParamsBopp(_ChordEstimatorPlugin):
         def get_params(self) -> dict[str, Any]:
             return {"bpath": _BytesPath(), "pair": (1, 2), "custom": _CustomObj()}
 
