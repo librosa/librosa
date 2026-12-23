@@ -338,6 +338,45 @@ def test_xaxis_log_yaxis_none(S_abs, S_signed):
     return plt.gcf()
 
 
+@pytest.mark.parametrize(
+    "axis,transpose",
+    [("x_axis", True), ("y_axis", False)],
+)
+def test_specshow_lin_threshold(S_abs, axis, transpose):
+    data = S_abs.T if transpose else S_abs
+    fig, ax = plt.subplots()
+    librosa.display.specshow(data, ax=ax, **{axis: "log", "lin_threshold": 200.0})
+
+    scale_axis = ax.xaxis if axis == "x_axis" else ax.yaxis
+    assert scale_axis.get_scale() == "symlog"
+    assert scale_axis._scale.linthresh == 200.0
+    plt.close(fig)
+
+
+def test_specshow_lin_threshold_default(S_abs):
+    fig, ax = plt.subplots()
+    librosa.display.specshow(S_abs, ax=ax, y_axis="log")
+
+    assert ax.yaxis._scale.linthresh == float(librosa.note_to_hz("C2"))
+    plt.close(fig)
+
+
+def test_specshow_lin_threshold_mel_unchanged(S_abs):
+    fig, ax = plt.subplots()
+    librosa.display.specshow(S_abs, ax=ax, y_axis="mel", lin_threshold=200.0)
+
+    assert ax.yaxis._scale.linthresh == 1000.0
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("bad", [0, -1])
+def test_specshow_lin_threshold_bad(S_abs, bad):
+    fig, ax = plt.subplots()
+    with pytest.raises(librosa.ParameterValueError):
+        librosa.display.specshow(S_abs, ax=ax, y_axis="log", lin_threshold=bad)
+    plt.close(fig)
+
+
 @pytest.mark.mpl_image_compare(baseline_images=["x_time_y_none"], extensions=["png"], style=STYLE)
 def test_xaxis_time_yaxis_none(S_abs):
 

@@ -1482,7 +1482,7 @@ def _check_axes(axes: mplaxes.Axes | None) -> mplaxes.Axes:
     return axes
 
 
-def _scale_axes(axes, ax_type, which, tempo_min, tempo_max):
+def _scale_axes(axes, ax_type, which, tempo_min, tempo_max, lin_threshold=None):
     """Set the axis scaling"""
     kwargs = dict()
     thresh = "linthresh"
@@ -1528,7 +1528,7 @@ def _scale_axes(axes, ax_type, which, tempo_min, tempo_max):
     elif ax_type in ["log", "fft_note", "fft_svara", "log_oct3"]:
         mode = "symlog"
         kwargs[base] = 2
-        kwargs[thresh] = float(core.note_to_hz("C2"))
+        kwargs[thresh] = float(core.note_to_hz("C2")) if lin_threshold is None else lin_threshold
         kwargs[scale] = 0.5
 
     elif ax_type in ["tempo", "fourier_tempo"]:
