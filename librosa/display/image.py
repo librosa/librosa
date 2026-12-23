@@ -91,6 +91,7 @@ def specshow(
     intervals: str | np.ndarray | None = None,
     unison: str | None = None,
     top_db: float | None = 80.0,
+    lin_threshold: float | None = None,
     cmap_seq: str | colors.Colormap = "magma",
     cmap_bool: str | colors.Colormap = "gray_r",
     cmap_div: str | colors.Colormap = "coolwarm",
@@ -366,6 +367,20 @@ def specshow(
         If using a decibel scale, how many dB below the peak to allow
         before clipping.
 
+    lin_threshold : float or None
+        Linear range threshold (in Hz) for symlog-scaled frequency axes
+        (``'log'``, ``'fft_note'``, ``'fft_svara'``, ``'log_oct3'``).
+
+        Frequencies below this value are mapped linearly, and frequencies
+        above it are mapped logarithmically.  By default, this threshold is
+        set to C2 (~65.4 Hz) to retain low-frequency bins without the
+        singularity at 0 Hz.  Setting it to a small value (e.g., 5) will
+        approach a true logarithmic axis at the cost of linear distortion
+        below the threshold.
+
+        This parameter has no effect on other axis types (e.g., ``'mel'``,
+        ``'cqt_hz'``).
+
     cmap_seq : str or matplotlib.colors.Colormap
         The name of the sequential colormap to use for decibel scales.
         Default is 'magma'.
@@ -556,6 +571,9 @@ def specshow(
         kwargs.setdefault("vmin", -np.pi)
         kwargs.setdefault("vmax", np.pi)
 
+    if lin_threshold is not None and lin_threshold <= 0:
+        raise ParameterValueError(f"lin_threshold must be a positive number. Got lin_threshold={lin_threshold}")
+
     axes = _check_axes(ax)
 
     if fifths_order is not None:
@@ -569,8 +587,22 @@ def specshow(
     _set_current_image(ax, out)
 
     # Set up axis scaling
-    _scale_axes(axes, x_axis, "x", tempo_min=tempo_min, tempo_max=tempo_max)
-    _scale_axes(axes, y_axis, "y", tempo_min=tempo_min, tempo_max=tempo_max)
+    _scale_axes(
+        axes,
+        x_axis,
+        "x",
+        tempo_min=tempo_min,
+        tempo_max=tempo_max,
+        lin_threshold=lin_threshold,
+    )
+    _scale_axes(
+        axes,
+        y_axis,
+        "y",
+        tempo_min=tempo_min,
+        tempo_max=tempo_max,
+        lin_threshold=lin_threshold,
+    )
 
     # Construct tickers and locators
     _decorate_axis(

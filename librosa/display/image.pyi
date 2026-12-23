@@ -37,6 +37,7 @@ def specshow(
     intervals: str | np.ndarray | None = None,
     unison: str | None = None,
     top_db: float | None = 80.0,
+    lin_threshold: float | None = None,
     cmap_seq: str | colors.Colormap = "magma",
     cmap_bool: str | colors.Colormap = "gray_r",
     cmap_div: str | colors.Colormap = "coolwarm",
