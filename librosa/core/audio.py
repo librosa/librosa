@@ -1090,6 +1090,7 @@ def lpc[FloatT: np.floating](y: NDArray[FloatT], *, order: int, axis: int = -1) 
         - If ``y`` is not valid audio as per `librosa.util.valid_audio`
     ParameterValueError
         - If ``order < 1`` or not integer
+        - If ``order`` is not less than the number of samples along ``axis``
     FloatingPointError
         - If ``y`` is ill-conditioned
 
@@ -1129,6 +1130,13 @@ def lpc[FloatT: np.floating](y: NDArray[FloatT], *, order: int, axis: int = -1) 
 
     # Move the lpc axis around front, because numba is silly
     y = y.swapaxes(axis, 0)
+
+    # Burg's recursion drops one sample from the prediction error arrays per step,
+    # so an order that reaches the end of the signal runs the jitted helper past them
+    if order >= y.shape[0]:
+        raise ParameterValueError(
+            f"order={order} must be less than the number of samples ({y.shape[0]}) along axis={axis}"
+        )
 
     dtype = y.dtype
 
