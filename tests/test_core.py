@@ -3397,6 +3397,25 @@ def test_lpc_bad_order(y_chirp_lpc, order):
         librosa.lpc(y_chirp_lpc, order=order)
 
 
+@pytest.mark.parametrize("order", [1, 2, 5])
+def test_lpc_order_too_long(order):
+    with pytest.raises(librosa.ParameterValueError, match="must be less than the number of samples"):
+        librosa.lpc(np.zeros(order, dtype=np.float32), order=order)
+
+
+@pytest.mark.parametrize("axis", [0, -1])
+def test_lpc_order_too_long_multi(axis):
+    with pytest.raises(librosa.ParameterValueError, match="must be less than the number of samples"):
+        librosa.lpc(np.zeros((2, 4), dtype=np.float32), order=4, axis=axis)
+
+
+def test_lpc_order_max(y_chirp_lpc):
+    y = y_chirp_lpc[:64]
+    a = librosa.lpc(y, order=len(y) - 1)
+    assert a.shape == (len(y),)
+    assert np.all(np.isfinite(a))
+
+
 def test_piptrack_missing_fmin_fmax():
     y = np.zeros(22050)
     with pytest.raises(librosa.ParameterValueError, match='both "fmin" and "fmax" must be provided'):
