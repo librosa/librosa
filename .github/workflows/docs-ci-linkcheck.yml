@@ -25,7 +25,7 @@ jobs:
           echo "pr_number=$(cat pr_number.txt)" >> $GITHUB_OUTPUT
 
       - name: Find existing failure comment
-        uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4.0.0
+        uses: peter-evans/find-comment@7bb51b3866e660a7eb06e08a0cf7d91463c82b67 # v4.0.1
         id: find_comment
         with:
           issue-number: ${{ steps.data.outputs.pr_number }}
@@ -43,7 +43,7 @@ jobs:
 
       - name: Post or update PR comment (Failure)
         if: steps.data.outputs.outcome == 'failure'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v3
         with:
           number: ${{ steps.data.outputs.pr_number }}
           header: linkcheck-failure-log
@@ -51,7 +51,7 @@ jobs:
 
       - name: Update PR comment (Success)
         if: steps.data.outputs.outcome == 'success' && steps.find_comment.outputs.comment-id != ''
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v3
         with:
           number: ${{ steps.data.outputs.pr_number }}
           header: linkcheck-failure-log
